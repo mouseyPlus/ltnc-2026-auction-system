@@ -1,0 +1,152 @@
+package com.auction.model;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Instant;
+import org.junit.jupiter.api.Test;
+
+class ItemTest {
+
+  private static final Instant CREATED_AT =
+      Instant.parse("2026-01-01T00:00:00Z");
+
+  @Test
+  void newItemHasNoIdAndAllowsNullDescription() {
+    Item item = new Item("Painting", 7L, null, "art");
+
+    assertNull(item.getId());
+    assertEquals(7L, item.getOwnerId());
+    assertEquals("Painting", item.getName());
+    assertNull(item.getDescription());
+    assertEquals("ART", item.getCategory());
+    assertTrue(item.isActive());
+    assertNotNull(item.getCreatedAtUtc());
+  }
+
+  @Test
+  void compatibleConstructorAcceptsNullIdAndNormalizesCategory() {
+    Item item = new Item(null, "Painting", 7L, "Oil on canvas", "  art ");
+
+    assertNull(item.getId());
+    assertEquals("ART", item.getCategory());
+  }
+
+  @Test
+  void persistedConstructorRestoresAllImmutableAndMutableState() {
+    Item item =
+        new Item(
+            12L,
+            "Painting",
+            7L,
+            "Oil on canvas",
+            "ART",
+            CREATED_AT,
+            false);
+
+    assertEquals(12L, item.getId());
+    assertEquals(7L, item.getOwnerId());
+    assertEquals("Painting", item.getName());
+    assertEquals("Oil on canvas", item.getDescription());
+    assertEquals("ART", item.getCategory());
+    assertEquals(CREATED_AT, item.getCreatedAtUtc());
+    assertFalse(item.isActive());
+  }
+
+  @Test
+  void constructorsRejectInvalidIdOwnerNameCategoryAndTimestamp() {
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new Item(0L, "Painting", 7L, null, "ART"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new Item(-1L, "Painting", 7L, null, "ART"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new Item("Painting", null, null, "ART"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new Item("Painting", 0L, null, "ART"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new Item("Painting", -1L, null, "ART"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new Item("  ", 7L, null, "ART"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new Item("Painting", 7L, null, "VEHICLES"));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new Item(
+                12L,
+                "Painting",
+                7L,
+                null,
+                "ART",
+                null,
+                true));
+  }
+
+  @Test
+  void mutationMethodsValidateValuesAndNormalizeCategory() {
+    Item item = createNewItem();
+
+    item.setName("Sculpture");
+    item.setOwnerId(8L);
+    item.setDescription(null);
+    item.setCategory(" electronics ");
+
+    assertEquals("Sculpture", item.getName());
+    assertEquals(8L, item.getOwnerId());
+    assertNull(item.getDescription());
+    assertEquals("ELECTRONICS", item.getCategory());
+    assertThrows(NullPointerException.class, () -> item.setName(null));
+    assertThrows(IllegalArgumentException.class, () -> item.setName(" "));
+    assertThrows(IllegalArgumentException.class, () -> item.setOwnerId(0L));
+    assertThrows(IllegalArgumentException.class, () -> item.setCategory("FOOD"));
+  }
+
+  @Test
+  void generatedIdCanOnlyBeAssignedOnceAndMustBePositive() {
+    Item item = createNewItem();
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> item.assignGeneratedId(null));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> item.assignGeneratedId(0L));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> item.assignGeneratedId(-1L));
+
+    item.assignGeneratedId(42L);
+
+    assertEquals(42L, item.getId());
+    assertThrows(
+        IllegalStateException.class,
+        () -> item.assignGeneratedId(43L));
+  }
+
+  @Test
+  void activateAndDeactivateChangeActiveState() {
+    Item item =
+        new Item(12L, "Painting", 7L, null, "ART", CREATED_AT, false);
+
+    item.activate();
+    assertTrue(item.isActive());
+
+    item.deactivate();
+    assertFalse(item.isActive());
+  }
+
+  private Item createNewItem() {
+    return new Item("Painting", 7L, "Oil on canvas", "ART");
+  }
+}
