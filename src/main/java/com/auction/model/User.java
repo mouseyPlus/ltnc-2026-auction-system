@@ -94,6 +94,47 @@ public class User {
         roles);
   }
 
+  /**
+   * Creates or reconstructs a user using the argument order used by Backend
+   * Core subclasses.
+   *
+   * @param id persisted positive ID, or null for a new user
+   * @param username username for the account
+   * @param phone phone number for the account
+   * @param passwordHash already-hashed password value
+   * @param email email address for the account
+   * @param displayName display name for the account
+   * @param isActive whether the account is active
+   * @param createdAtUtc UTC creation timestamp
+   * @param roles complete role set for the account
+   */
+  public User(
+      Long id,
+      String username,
+      String phone,
+      String passwordHash,
+      String email,
+      String displayName,
+      boolean isActive,
+      Instant createdAtUtc,
+      Set<Role> roles) {
+    if (id != null && id <= 0) {
+      throw new IllegalArgumentException("User id must be positive");
+    }
+    this.passwordHash =
+        Objects.requireNonNull(passwordHash, "passwordHash");
+    this.createdAtUtc =
+        Objects.requireNonNull(createdAtUtc, "createdAtUtc");
+    initialize(
+        id,
+        username,
+        email,
+        phone,
+        displayName,
+        isActive,
+        roles);
+  }
+
   private void initialize(
       Long id,
       String username,
@@ -189,6 +230,17 @@ public class User {
    */
   public void replaceRoles(Set<Role> roles) {
     this.roles = copyRoles(roles);
+  }
+
+  /**
+   * Adds a role while retaining the existing role set.
+   *
+   * @param role role to add
+   */
+  public void addRole(Role role) {
+    Set<Role> updatedRoles = new LinkedHashSet<>(roles);
+    updatedRoles.add(Objects.requireNonNull(role, "role"));
+    this.roles = Collections.unmodifiableSet(updatedRoles);
   }
 
   /** Marks this user inactive. */

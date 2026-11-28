@@ -2,6 +2,7 @@ package com.auction.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -144,6 +145,22 @@ class ItemTest {
 
     item.deactivate();
     assertFalse(item.isActive());
+  }
+
+  @Test
+  void factoryCreatesMatchingItemSubclasses() {
+    assertInstanceOf(
+        Art.class,
+        com.auction.factory.ItemFactory.createItem(
+            null, "Painting", 7L, null, "ART", CREATED_AT, true));
+    assertInstanceOf(
+        Electronics.class,
+        com.auction.factory.ItemFactory.createItem(
+            null, "Phone", 7L, null, "ELECTRONICS", CREATED_AT, true));
+    assertInstanceOf(
+        Vehicle.class,
+        com.auction.factory.ItemFactory.createItem(
+            null, "Car", 7L, null, "VEHICLE", CREATED_AT, true));
   }
 
   private Item createNewItem() {
