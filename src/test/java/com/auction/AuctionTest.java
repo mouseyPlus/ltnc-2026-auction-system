@@ -1,5 +1,5 @@
 package com.auction;
-
+import com.auction.pattern.Observer;
 import com.auction.enums.AuctionStatus;
 import com.auction.exceptions.AuctionClosedException;
 import com.auction.exceptions.InvalidBidException;
@@ -9,10 +9,27 @@ import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
-
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import static org.junit.jupiter.api.Assertions.*;
 class AuctionTest {
     private Auction auction;
+    private static class TestObserver implements Observer {
+        private int notificationCount = 0;
+        private Bid lastBid;
+        @Override
+        public void update(Bid bid) {
+            notificationCount++;
+            lastBid = bid;
+        }
+        public int getNotificationCount() {
+            return notificationCount;
+        }
+        public Bid getLastBid() {
+            return lastBid;
+        }
+    }
     @BeforeEach
     void setup() {
         auction = new Auction(
@@ -110,6 +127,68 @@ class AuctionTest {
         assertThrows(
                 InvalidBidException.class,
                 () -> auction.placeBid(bid)
+        );
+    }
+    @Test
+    void concurrentBidShouldNotLoseUpdates()
+            throws InterruptedException {
+        int threadCount = 50;
+        ExecutorService executor =
+                Executors.newFixedThreadPool(threadCount);
+        CountDownLatch latch =
+                new CountDownLatch(threadCount);
+        for (int i = 0; i < threadCount; i++) {
+            long bidderId = 1000L + i;
+            long amount = 1_010_000L + (i * 20_000L);
+            executor.submit(() -> {
+                try {
+                    Bid bid = new Bid(
+                            System.nanoTime(),
+                            1L,
+                            bidderId,
+                            amount,
+                            Instant.now()
+                    );
+                    auction.placeBid(bid);
+                } catch (Exception e) {
+                    fail(e);
+
+                } finally {
+                    latch.countDown();
+                }
+            });
+        }
+        assertTrue(
+                latch.await(10, TimeUnit.SECONDS)
+        );
+        executor.shutdown();
+        assertEquals(
+                threadCount,
+                auction.getBids().size()
+        );
+    }
+    @Test
+    void observerShouldBeNotifiedWhenBidPlaced() {
+        TestObserver observer =
+                new TestObserver();
+        auction.addObserver(observer);
+        Bid bid = new Bid(
+                1L,
+                1L,
+                20L,
+                1_010_000L,
+                Instant.now()
+        );
+        assertDoesNotThrow(
+                () -> auction.placeBid(bid)
+        );
+        assertEquals(
+                1,
+                observer.getNotificationCount()
+        );
+        assertEquals(
+                bid,
+                observer.getLastBid()
         );
     }
 }

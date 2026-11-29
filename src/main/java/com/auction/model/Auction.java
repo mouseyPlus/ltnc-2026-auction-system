@@ -29,7 +29,6 @@ public class Auction {
     private Instant endTimeUtc;
     private List<Bid> bids;
     private AuctionStatus status;
-    private ReentrantLock bidlock = new ReentrantLock();
     private List<Observer> observers;
     public Auction(Long id, Long itemId,Long sellerId, Long startingPrice, Instant startTimeUtc, Instant endTimeUtc, AuctionStatus status) {
         if (startingPrice <= 0) {
@@ -45,81 +44,14 @@ public class Auction {
         this.startTimeUtc = startTimeUtc;
         this.endTimeUtc = endTimeUtc;
     }
-    public Long getCurrentPrice() {
-        if (bids.isEmpty()) {
-            return startingPrice;
-        }
-        return bids.get(bids.size() - 1).getAmount();
-    }
-    private long calculateMinimumIncrement() {
-        long increment = (long) Math.ceil(getCurrentPrice() * 0.01);
-        return Math.max(1L, increment);
-    }
-    private boolean isValidBid(Bid bid) {
-        long currentPrice = getCurrentPrice();
-        long minimumBid = currentPrice
-                + calculateMinimumIncrement();
-        return bid.getAmount() >= minimumBid;
-    }
-    public boolean placeBid(Bid bid) throws InvalidBidException, AuctionClosedException {
-        bidlock.lock();
-        try {
-            if (status != AuctionStatus.OPEN
-                    && status != AuctionStatus.RUNNING) {
-                throw new AuctionClosedException("Auction is not running");
-            }
-            if (bid.getBidderId().equals(this.sellerId)) {
-                throw new InvalidBidException("Seller cannot bid on own auction");
-            }
-            if (!bid.getAuctionId().equals(id)) {
-                throw new InvalidBidException("Bid does not belong to this auction");
-            }
-            if (Instant.now().isAfter(endTimeUtc)) {
-                throw new AuctionClosedException("Auction has expired");
-            }
-            if (!isValidBid(bid)) {
-                throw new InvalidBidException("Bid amount must be greater than current price");
-            }
-            bids.add(bid);
-            notifyObservers(bid);
-            return true;
-        }
-        finally {
-            bidlock.unlock();
-        }
-    }
-    public void startAuction() {
-        if (status != AuctionStatus.OPEN) {
-            throw new IllegalStateException("Auction should be OPEN first");
-        }
-        status = AuctionStatus.RUNNING;
-    }
-    public void finishAuction() {
-        if (status != AuctionStatus.RUNNING) {
-            throw new IllegalStateException("Auction isn't RUNNING");
-        }
-        status = AuctionStatus.FINISHED;
-    }
-    public void markAsPaid() {
-        if (status != AuctionStatus.FINISHED) {
-            throw new IllegalStateException("Only FINISHED auctions can be paid");
-        }
-        status = AuctionStatus.PAID;
-    }
-    public void cancelAuction() {
-        if (status == AuctionStatus.PAID || status == AuctionStatus.FINISHED) {
-            throw new IllegalStateException("Cannot cancel completed auction");
-        }
 
-        status = AuctionStatus.CANCELED;
-    }
     public void addObserver(Observer observer) {
         observers.add(observer);
     }
     public void removeObserver(Observer observer) {
         observers.remove(observer);
     }
-    private void notifyObservers(Bid bid) {
+    public void notifyObservers(Bid bid) {
         for (Observer observer : observers) {
             observer.update(bid);
         }
@@ -175,5 +107,8 @@ public class Auction {
 
     public List<Bid> getBids() {
         return Collections.unmodifiableList(bids);
+    }
+    public Long getId() {
+        return id;
     }
 }
