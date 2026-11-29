@@ -1,4 +1,6 @@
 package com.auction.model;
+import com.auction.enums.ItemType;
+
 import java.time.Instant;
 /*
  * ITEMS
@@ -17,10 +19,10 @@ public abstract class Item {
     protected String name;
     protected Long ownerId;
     protected String description;
-    protected String category;
+    protected ItemType category;
     protected Instant createdAtUtc;
     protected boolean isActive;
-    public Item(Long id, String name, Long ownerId, String description, String category,Instant createdAtUtc, boolean isActive) {
+    public Item(Long id, String name, Long ownerId, String description, ItemType category,Instant createdAtUtc, boolean isActive) {
         this.itemId = id;
         this.name = name;
         this.ownerId = ownerId;
@@ -55,11 +57,11 @@ public abstract class Item {
         this.description = description;
     }
 
-    public String getCategory() {
+    public ItemType getCategory() {
         return category;
     }
 
-    public void setCategory(String category) {
+    public void setCategory(ItemType category) {
         this.category = category;
     }
 }

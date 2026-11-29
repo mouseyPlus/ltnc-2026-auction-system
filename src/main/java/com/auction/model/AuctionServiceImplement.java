@@ -9,8 +9,13 @@ import java.time.Instant;
 import java.util.concurrent.locks.ReentrantLock;
 
 public class AuctionServiceImplement implements AuctionService {
-    private ReentrantLock bidlock = new ReentrantLock();
+    private final ReentrantLock bidLock = new ReentrantLock();
     public void startAuction(Auction auction) {
+        if (Instant.now().isBefore(auction.getStartTimeUtc())) {
+            throw new IllegalStateException(
+                    "Auction cannot start yet"
+            );
+        }
         if (auction.getStatus() != AuctionStatus.OPEN) {
             throw new IllegalStateException("Auction should be OPEN first");
         }
@@ -22,14 +27,8 @@ public class AuctionServiceImplement implements AuctionService {
         }
         auction.setStatus(AuctionStatus.FINISHED);
     }
-    public void markAsPaid(Auction auction) {
-        if (auction.getStatus() != AuctionStatus.FINISHED) {
-            throw new IllegalStateException("Only FINISHED auctions can be paid");
-        }
-        auction.setStatus(AuctionStatus.PAID);
-    }
     public void cancelAuction(Auction auction) {
-        if (auction.getStatus() == AuctionStatus.PAID || auction.getStatus() == AuctionStatus.FINISHED) {
+        if (auction.getStatus() == AuctionStatus.FINISHED) {
             throw new IllegalStateException("Cannot cancel completed auction");
         }
         auction.setStatus(AuctionStatus.CANCELED);
@@ -41,40 +40,103 @@ public class AuctionServiceImplement implements AuctionService {
         return auction.getBids().get(auction.getBids().size() - 1).getAmount();
     }
     private long calculateMinimumIncrement(Auction auction) {
-        long increment = (long) Math.ceil(getCurrentPrice(auction) * 0.01);
+        long currentPrice = getCurrentPrice(auction);
+        long increment = (currentPrice + 99) / 100;
         return Math.max(1L, increment);
     }
     private boolean isValidBid(Bid bid, Auction auction ) {
         long currentPrice = getCurrentPrice(auction);
-        long minimumBid = currentPrice + calculateMinimumIncrement(auction);
+        long minimumBid = Math.addExact(currentPrice,calculateMinimumIncrement(auction));
         return (bid.getAmount() >= minimumBid);
     }
-    @Override
-    public boolean placeBid(Auction auction, Bid bid) throws InvalidBidException, AuctionClosedException {
-        bidlock.lock();
+    private void validateStatus(Auction auction)
+            throws AuctionClosedException {
+        AuctionStatus status =
+                auction.getStatus();
+        if (status != AuctionStatus.RUNNING) {
+
+            throw new AuctionClosedException(
+                    "Auction is not running"
+            );
+        }
+    }
+    private void validateAuctionExpiration(
+            Auction auction)
+            throws AuctionClosedException {
+        if (Instant.now().isAfter(auction.getEndTimeUtc())) {
+            throw new AuctionClosedException(
+                    "Auction has expired"
+            );
+        }
+    }
+    private void validateBidAuction(
+            Auction auction,
+            Bid bid)
+            throws InvalidBidException {
+        if (!bid.getAuctionId()
+                .equals(
+                        auction.getId()
+                )) {
+            throw new InvalidBidException(
+                    "Bid does not belong to this auction"
+            );
+        }
+    }
+    private void validateSellerBid(
+            Auction auction,
+            Bid bid)
+            throws InvalidBidException {
+        if (bid.getBidderId()
+                .equals(auction.getSellerId())) {
+            throw new InvalidBidException(
+                    "Seller cannot bid on own auction"
+            );
+        }
+    }
+    private void validateBidIncrement(
+            Auction auction,
+            Bid bid)
+            throws InvalidBidException {
+        if (!isValidBid(bid, auction)) {
+            throw new InvalidBidException(
+                    "Bid amount must satisfy minimum increment rule"
+            );
+        }
+    }
+    public void validateBid(
+            Auction auction,
+            Bid bid)
+            throws InvalidBidException,
+            AuctionClosedException {
+        validateStatus(auction);
+
+        validateAuctionExpiration(auction);
+
+        validateBidAuction(auction, bid);
+
+        validateSellerBid(auction, bid);
+
+        validateBidIncrement(auction, bid);
+    }
+    public boolean placeBid(Auction auction, Bid bid)
+            throws InvalidBidException,
+            AuctionClosedException {
+        bidLock.lock();
         try {
-            if (auction.getStatus() != AuctionStatus.OPEN
-                    && auction.getStatus() != AuctionStatus.RUNNING) {
-                throw new AuctionClosedException("Auction is not running");
-            }
-            if (bid.getBidderId().equals(auction.getSellerId())) {
-                throw new InvalidBidException("Seller cannot bid on own auction");
-            }
-            if (!bid.getAuctionId().equals(auction.getId())) {
-                throw new InvalidBidException("Bid does not belong to this auction");
-            }
-            if (Instant.now().isAfter(auction.getEndTimeUtc())) {
-                throw new AuctionClosedException("Auction has expired");
-            }
-            if (!isValidBid(bid, auction)) {
-                throw new InvalidBidException("Bid amount must be greater than current price");
-            }
-            auction.getBids().add(bid);
-            auction.notifyObservers(bid);
+            validateBid(auction, bid);
             return true;
+        } finally {
+            bidLock.unlock();
         }
-        finally {
-            bidlock.unlock();
-        }
+    }
+    public void recordPersistedBid(
+            Auction auction,
+            Bid bid) {
+        auction.getBids().add(bid);
+    }
+    public void publishBidAccepted(
+            Auction auction,
+            Bid bid) {
+        auction.notifyObservers(bid);
     }
 }
