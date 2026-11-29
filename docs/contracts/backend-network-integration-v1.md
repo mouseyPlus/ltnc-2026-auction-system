@@ -205,7 +205,8 @@ Event chỉ được phát sau khi thay đổi tương ứng đã được persi
 - UTF-8 cho cả hai chiều.
 - Gửi bằng `BufferedWriter`; ghi JSON, ghi `\n`, rồi `flush()`.
 - Nhận theo từng dòng; không dùng Java Object Serialization, `ObjectInputStream`/`ObjectOutputStream`, `writeUTF()`/`readUTF()`.
-- Giới hạn một message tối đa **64 KiB**; receiver phải từ chối line vượt giới hạn và đóng hoặc xử lý connection theo protocol error.
+- Giới hạn phần JSON của một message tối đa **65.536 bytes (64 KiB)**, không tính byte kết thúc dòng `\n` (và `\r` nếu dùng CRLF).
+- Receiver phải giới hạn dữ liệu **ngay trong lúc đọc**: đọc byte theo byte hoặc dùng bounded line reader với buffer tối đa 65.536 bytes; nếu vượt giới hạn thì dừng đọc, từ chối message và đóng connection. Không dùng `BufferedReader.readLine()` không giới hạn rồi mới kiểm tra độ dài, vì khi đó dữ liệu quá lớn đã có thể được buffer vào memory. Sau khi nhận đủ một dòng, decode UTF-8 nghiêm ngặt rồi mới parse JSON.
 - JSON không hợp lệ, thiếu trường bắt buộc hoặc `version` không hỗ trợ phải nhận `ERROR` phù hợp; không làm sập server.
 - Mỗi socket connection chỉ có một luồng ghi logic. Nếu nhiều thread cùng gửi tới một client, phải serialize write bằng queue hoặc lock riêng cho connection.
 
@@ -235,6 +236,7 @@ Mọi message dùng chung cấu trúc:
 | Type | Payload tối thiểu | Yêu cầu |
 |---|---|---|
 | `AUTHENTICATE` | `username`, `password` | Xác thực và tạo session cho connection |
+| `CREATE_AUCTION` | `itemId`, `startingPrice`, `startTimeUtc`, `endTimeUtc` | Tạo auction; seller ID lấy từ session, Backend phải kiểm tra quyền sở hữu item |
 | `GET_AUCTION` | `auctionId` | Lấy trạng thái auction |
 | `JOIN_AUCTION` | `auctionId` | Subscribe nhận event và trả snapshot hiện tại |
 | `LEAVE_AUCTION` | `auctionId` | Unsubscribe |
@@ -248,6 +250,7 @@ Mọi message dùng chung cấu trúc:
 | Type | Ý nghĩa |
 |---|---|
 | `AUTH_RESULT` | Kết quả xác thực; thành công có `userId`, `role`, `displayName` |
+| `AUCTION_CREATED` | Snapshot của auction vừa tạo; echo `requestId` |
 | `AUCTION_STATE` | Snapshot auction trả lời `GET_AUCTION` |
 | `JOIN_RESULT` | Xác nhận join và gửi snapshot hiện tại |
 | `LEAVE_RESULT` | Xác nhận leave |
@@ -258,6 +261,24 @@ Mọi message dùng chung cấu trúc:
 | `ERROR` | Protocol, authentication, authorization hoặc server error |
 
 ### 3.5. Ví dụ message
+
+**Request tạo auction:**
+
+```json
+{
+  "version": 1,
+  "type": "CREATE_AUCTION",
+  "requestId": "req-create-001",
+  "payload": {
+    "itemId": 15,
+    "startingPrice": 1000000,
+    "startTimeUtc": "2026-11-30T02:00:00Z",
+    "endTimeUtc": "2026-11-30T04:00:00Z"
+  }
+}
+```
+
+Server lấy seller ID từ session đã xác thực; không nhận `sellerId` từ payload. Khi tạo thành công, trả `AUCTION_CREATED` với `requestId` tương ứng và payload là `AuctionSnapshot`.
 
 **Request đặt giá:**
 
@@ -436,7 +457,7 @@ Scheduler thuộc Backend/service vì nó điều phối lifecycle nghiệp vụ
 ### 5.2. Network tests
 
 - Encode/decode JSON round-trip cho mọi message type.
-- Từ chối JSON sai, thiếu field, version không hỗ trợ và message vượt 64 KiB.
+- Từ chối JSON sai, thiếu field, version không hỗ trợ và message vượt 64 KiB; kiểm thử xác nhận giới hạn được áp dụng trong lúc đọc, không phải sau khi buffer cả dòng.
 - Request/response giữ đúng `requestId`.
 - Client chưa xác thực không được đặt giá hoặc subscribe.
 - Client không thể giả mạo bidder ID/role qua payload.
