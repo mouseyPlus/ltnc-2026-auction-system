@@ -18,7 +18,7 @@ public class LoginController {
     @FXML private TextField visiblePasswordField;
     @FXML private Label messageLabel;
     @FXML private Button togglePasswordButton;
-
+    @FXML private Button closeButton;
 
     @FXML
     private void initialize() {
@@ -31,6 +31,8 @@ public class LoginController {
 
         passwordField.setVisible(true);
         passwordField.setManaged(true);
+
+        closeButton.setOnAction(event -> handleClose());
     }
 
     @FXML
@@ -100,5 +102,27 @@ public class LoginController {
 
         stage.setScene(scene);
         stage.setTitle("Online Auction - Sign Up");
+    }
+
+    private void handleClose() {
+        try {
+            FXMLLoader loader = new FXMLLoader(
+                    getClass().getResource(
+                            "/com/auction/fxml/home.fxml"
+                    )
+            );
+
+            Scene scene = closeButton.getScene();
+            Stage stage = (Stage) scene.getWindow();
+
+            scene.setRoot(loader.load());
+
+            stage.setTitle("Online Auction - Home");
+
+        } catch (IOException e) {
+            throw new IllegalStateException(
+                    "Cannot load home.fxml", e
+            );
+        }
     }
 }

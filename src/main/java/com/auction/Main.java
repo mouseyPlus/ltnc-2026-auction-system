@@ -17,7 +17,8 @@ public class Main extends Application {
                 "CormorantGaramond-SemiBold.ttf",
                 "Inter_18pt-Regular.ttf",
                 "Inter_18pt-Medium.ttf",
-                "Inter_18pt-SemiBold.ttf"
+                "Inter_18pt-SemiBold.ttf",
+                "Inter_18pt-Italic.ttf"
         };
 
         for (String font : fonts) {
