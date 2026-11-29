@@ -24,6 +24,6 @@ public record Auction(
 
     public boolean isPast() {
         return status == AuctionStatus.FINISHED
-                || status == AuctionStatus.PAID;
+                || status == AuctionStatus.FINISHED;
     }
 }
