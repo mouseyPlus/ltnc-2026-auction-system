@@ -49,6 +49,33 @@ class AuctionTest {
                 Instant.now());
         assertDoesNotThrow(() -> auction.placeBid(bid));
     }
+
+    @Test
+    void shouldRejectBidWhenAuctionIsOpenWithoutChangingAuctionState() {
+        Instant startTime = Instant.now().minusSeconds(1);
+        Auction openAuction =
+                new Auction(
+                        null,
+                        100L,
+                        10L,
+                        1_000L,
+                        startTime,
+                        startTime.plusSeconds(3_600),
+                        AuctionStatus.OPEN);
+        openAuction.assignGeneratedId(1L);
+        Bid bid = new Bid(null, 1L, 1L, 1_010L, Instant.now());
+        AtomicInteger observerUpdates = new AtomicInteger();
+        openAuction.addObserver(ignored -> observerUpdates.incrementAndGet());
+
+        assertThrows(
+                AuctionClosedException.class,
+                () -> openAuction.placeBid(bid));
+
+        assertTrue(openAuction.getBids().isEmpty());
+        assertEquals(1_000L, openAuction.getCurrentPrice());
+        assertEquals(0, observerUpdates.get());
+    }
+
     @Test
     void shouldRejectSellerBid() {
         Bid sellerBid = new Bid(

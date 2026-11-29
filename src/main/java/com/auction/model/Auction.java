@@ -146,8 +146,8 @@ public class Auction {
    * @return {@code true} when the bid is accepted
    * @throws InvalidBidException if the bid is null, belongs to another auction,
    *     is from the seller, or does not meet the minimum increment
-   * @throws AuctionClosedException if the auction is not open or running, or
-   *     its end time has been reached
+   * @throws AuctionClosedException if the auction is not running or its end
+   *     time has been reached
    */
   public boolean placeBid(Bid bid)
       throws InvalidBidException, AuctionClosedException {
@@ -157,7 +157,7 @@ public class Auction {
       if (bid == null) {
         throw new InvalidBidException("Bid must not be null");
       }
-      if (status != AuctionStatus.OPEN && status != AuctionStatus.RUNNING) {
+      if (status != AuctionStatus.RUNNING) {
         throw new AuctionClosedException("Auction is not running");
       }
       if (bid.getBidderId().equals(sellerId)) {
