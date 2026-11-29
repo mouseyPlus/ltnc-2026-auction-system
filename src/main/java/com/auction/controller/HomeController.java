@@ -21,6 +21,8 @@ import javafx.scene.image.ImageView;
 import javafx.scene.layout.GridPane;
 import javafx.scene.shape.Rectangle;
 import javafx.geometry.Rectangle2D;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.layout.GridPane;
 
 import java.util.List;
 
@@ -31,6 +33,21 @@ public class HomeController {
 
     @FXML
     private GridPane auctionGrid;
+
+    @FXML
+    private ScrollPane mainScrollPane;
+
+    @FXML
+    private VBox pageContent;
+
+    @FXML
+    private VBox heroSection;
+
+    @FXML
+    private HBox filterBar;
+
+    @FXML
+    private HBox auctionContent;
 
     private final MockAuctionService auctionService =
             new MockAuctionService();
@@ -52,6 +69,7 @@ public class HomeController {
     private void initialize() {
         renderMonths();
         renderAuctions();
+        setupStickyScroll();
     }
 
     public void setUsername(String username) {
@@ -330,6 +348,50 @@ public class HomeController {
             container.setPrefHeight(height);
             container.setMaxHeight(height);
         }
+    }
+
+    private void setupStickyScroll() {
+        filterBar.setViewOrder(-2);
+        monthSidebar.setViewOrder(-1);
+
+        mainScrollPane.vvalueProperty().addListener(
+                (obs, oldValue, newValue) -> updateStickyScroll()
+        );
+
+        mainScrollPane.viewportBoundsProperty().addListener(
+                (obs, oldValue, newValue) -> updateStickyScroll()
+        );
+
+        pageContent.heightProperty().addListener(
+                (obs, oldValue, newValue) -> updateStickyScroll()
+        );
+    }
+
+    private void updateStickyScroll() {
+        double scrollableHeight = Math.max(
+                0,
+                pageContent.getHeight()
+                        - mainScrollPane.getViewportBounds().getHeight()
+        );
+
+        double scrollY = mainScrollPane.getVvalue()
+                * scrollableHeight;
+
+        double filterY = filterBar.getLayoutY();
+
+        filterBar.setTranslateY(
+                Math.max(0, scrollY - filterY)
+        );
+
+        double sidebarY = auctionContent.getLayoutY()
+                + monthSidebar.getLayoutY();
+
+        double sidebarOffset = Math.max(
+                0,
+                scrollY + filterBar.getHeight() + 40 - sidebarY
+        );
+
+        monthSidebar.setTranslateY(sidebarOffset);
     }
 
 }

@@ -50,3 +50,89 @@
 .label, .text, .button, .text-field, .menu-button {
     -fx-font-smoothing-type: gray;
 }
+
+
+.auction-scroll {
+    -fx-background-color: transparent;
+    -fx-border-width: 0;
+    -fx-padding: 0;
+}
+
+.auction-scroll > .viewport {
+    -fx-background-color: white;
+}
+
+.auction-scroll .scroll-bar:vertical {
+    -fx-background-color: transparent;
+    -fx-pref-width: 8px;
+    -fx-padding: 0 0 0 2px;
+}
+
+.auction-scroll .scroll-bar:vertical .track {
+    -fx-background-color: transparent;
+}
+
+.auction-scroll .scroll-bar:vertical .thumb {
+    -fx-background-color: #CCCCCC;
+    -fx-background-radius: 10px;
+    -fx-background-insets: 0;
+}
+
+.auction-scroll .scroll-bar:vertical .thumb:hover {
+    -fx-background-color: #999999;
+}
+
+.auction-scroll .scroll-bar .increment-button,
+.auction-scroll .scroll-bar .decrement-button {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.auction-scroll .scroll-bar .increment-arrow,
+.auction-scroll .scroll-bar .decrement-arrow {
+    -fx-shape: "";
+    -fx-padding: 0;
+}
+
+.main-scroll-pane {
+    -fx-background-color: white;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+    -fx-border-width: 0;
+}
+
+.main-scroll-pane > .viewport {
+    -fx-background-color: white;
+}
+
+.main-scroll-pane .scroll-bar:vertical {
+    -fx-background-color: transparent;
+    -fx-pref-width: 8px;
+    -fx-padding: 0 1px 0 1px;
+}
+
+.main-scroll-pane .scroll-bar:vertical .track {
+    -fx-background-color: #F5F5F5;
+    -fx-background-radius: 10px;
+}
+
+.main-scroll-pane .scroll-bar:vertical .thumb {
+    -fx-background-color: #C4C4C4;
+    -fx-background-radius: 10px;
+}
+
+.main-scroll-pane .scroll-bar:vertical .thumb:hover {
+    -fx-background-color: #888888;
+}
+
+.main-scroll-pane .scroll-bar .increment-button,
+.main-scroll-pane .scroll-bar .decrement-button {
+    -fx-padding: 0;
+}
+
+.main-scroll-pane .scroll-bar .increment-arrow,
+.main-scroll-pane .scroll-bar .decrement-arrow {
+    -fx-padding: 0;
+    -fx-shape: "";
+}
+
