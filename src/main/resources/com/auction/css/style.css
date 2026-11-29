@@ -42,3 +42,11 @@
     -fx-text-fill: #475569;
     -fx-font-size: 13px;
 }
+
+.root {
+    -fx-font-smoothing-type: gray;
+}
+
+.label, .text, .button, .text-field, .menu-button {
+    -fx-font-smoothing-type: gray;
+}

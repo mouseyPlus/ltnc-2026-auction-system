@@ -4,11 +4,41 @@ import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Scene;
 import javafx.stage.Stage;
+import javafx.scene.text.Font;
 
 public class Main extends Application {
 
+
+    private void loadFonts() {
+        String[] fonts = {
+                "BodoniModa_28pt-Regular.ttf",
+                "BodoniModa_28pt-Medium.ttf",
+                "CormorantGaramond-Regular.ttf",
+                "CormorantGaramond-SemiBold.ttf",
+                "Inter_18pt-Regular.ttf",
+                "Inter_18pt-Medium.ttf",
+                "Inter_18pt-SemiBold.ttf"
+        };
+
+        for (String font : fonts) {
+            Font loadedFont = Font.loadFont(
+                    getClass().getResourceAsStream(
+                            "/com/auction/fonts/" + font
+                    ), 16
+            );
+
+            if (loadedFont != null) {
+                System.out.println("Loaded: " + loadedFont.getName());
+            } else {
+                System.out.println("Failed: " + font);
+            }
+        }
+    }
+
+
     @Override
     public void start(Stage stage) throws Exception {
+        loadFonts();
         FXMLLoader loader = new FXMLLoader(
                 Main.class.getResource("/com/auction/fxml/login.fxml")
         );
