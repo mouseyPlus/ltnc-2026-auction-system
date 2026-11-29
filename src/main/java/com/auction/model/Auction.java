@@ -278,32 +278,14 @@ public class Auction {
   }
 
   /**
-   * Transitions this auction from {@link AuctionStatus#FINISHED} to
-   * {@link AuctionStatus#PAID}.
+   * Cancels this auction unless it is already finished.
    *
-   * @throws IllegalStateException if the auction is not finished
-   */
-  public void markAsPaid() {
-    bidLock.lock();
-    try {
-      if (status != AuctionStatus.FINISHED) {
-        throw new IllegalStateException("Only FINISHED auctions can be paid");
-      }
-      status = AuctionStatus.PAID;
-    } finally {
-      bidLock.unlock();
-    }
-  }
-
-  /**
-   * Cancels this auction unless it is already finished or paid.
-   *
-   * @throws IllegalStateException if the auction is finished or paid
+   * @throws IllegalStateException if the auction is finished
    */
   public void cancelAuction() {
     bidLock.lock();
     try {
-      if (status == AuctionStatus.PAID || status == AuctionStatus.FINISHED) {
+      if (status == AuctionStatus.FINISHED) {
         throw new IllegalStateException("Cannot cancel completed auction");
       }
       status = AuctionStatus.CANCELED;

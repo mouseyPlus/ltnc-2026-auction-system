@@ -1,6 +1,7 @@
 package com.auction;
 
 import com.auction.enums.AuctionStatus;
+import com.auction.enums.PaymentStatus;
 import com.auction.exceptions.AuctionClosedException;
 import com.auction.exceptions.InvalidBidException;
 import com.auction.model.Auction;
@@ -344,8 +345,6 @@ class AuctionTest {
         assertEquals(AuctionStatus.RUNNING, lifecycleAuction.getStatus());
         lifecycleAuction.finishAuction();
         assertEquals(AuctionStatus.FINISHED, lifecycleAuction.getStatus());
-        lifecycleAuction.markAsPaid();
-        assertEquals(AuctionStatus.PAID, lifecycleAuction.getStatus());
         assertThrows(IllegalStateException.class, lifecycleAuction::cancelAuction);
         assertThrows(IllegalStateException.class, lifecycleAuction::finishAuction);
 
@@ -358,6 +357,23 @@ class AuctionTest {
         cancellableAuction.startAuction();
         cancellableAuction.cancelAuction();
         assertEquals(AuctionStatus.CANCELED, cancellableAuction.getStatus());
+    }
+
+    @Test
+    void auctionAndPaymentStatusesHaveSeparateValues() {
+        assertEquals(
+                List.of(
+                        AuctionStatus.OPEN,
+                        AuctionStatus.RUNNING,
+                        AuctionStatus.FINISHED,
+                        AuctionStatus.CANCELED),
+                List.of(AuctionStatus.values()));
+        assertEquals(
+                List.of(
+                        PaymentStatus.PENDING,
+                        PaymentStatus.PAID,
+                        PaymentStatus.EXPIRED),
+                List.of(PaymentStatus.values()));
     }
 
     @Test

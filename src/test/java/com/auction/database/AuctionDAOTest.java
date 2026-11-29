@@ -144,7 +144,7 @@ class AuctionDAOTest {
     insertItem(support, 11, 1);
     dao.createAuction(createAuction(10L, 1L, 100L, AuctionStatus.FINISHED));
     dao.createAuction(createAuction(11L, 1L, 200L, AuctionStatus.FINISHED));
-    dao.createAuction(createAuction(10L, 1L, 300L, AuctionStatus.PAID));
+    dao.createAuction(createAuction(10L, 1L, 300L, AuctionStatus.CANCELED));
 
     List<Auction> auctions = dao.findByItemId(10L);
 
@@ -169,7 +169,7 @@ class AuctionDAOTest {
     insertItem(support, 11, 2);
     dao.createAuction(createAuction(10L, 1L, 100L, AuctionStatus.FINISHED));
     dao.createAuction(createAuction(11L, 2L, 200L, AuctionStatus.FINISHED));
-    dao.createAuction(createAuction(10L, 1L, 300L, AuctionStatus.PAID));
+    dao.createAuction(createAuction(10L, 1L, 300L, AuctionStatus.CANCELED));
 
     List<Auction> auctions = dao.findBySellerId(1L);
 
@@ -199,7 +199,7 @@ class AuctionDAOTest {
     assertEquals(AuctionStatus.FINISHED, auctions.get(0).getStatus());
     assertEquals(AuctionStatus.FINISHED, auctions.get(1).getStatus());
     assertTrue(auctions.get(0).getId() < auctions.get(1).getId());
-    assertTrue(dao.findByStatus(AuctionStatus.PAID).isEmpty());
+    assertTrue(dao.findByStatus(AuctionStatus.CANCELED).isEmpty());
     assertThrows(IllegalArgumentException.class, () -> dao.findByStatus(null));
   }
 
