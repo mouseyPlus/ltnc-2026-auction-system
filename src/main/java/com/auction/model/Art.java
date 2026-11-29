@@ -1,5 +1,7 @@
 package com.auction.model;
 
+import com.auction.enums.ItemType;
+
 import java.time.Instant;
 
 /** Item subtype for works of art. */
@@ -21,7 +23,7 @@ public class Art extends Item {
       String name,
       Long ownerId,
       String description,
-      String category,
+      ItemType category,
       Instant createdAtUtc,
       boolean isActive) {
     super(id, name, ownerId, description, category, createdAtUtc, isActive);
