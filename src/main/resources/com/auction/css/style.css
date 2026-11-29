@@ -1,0 +1,221 @@
+.login-container {
+    -fx-background-color: white;
+}
+
+.login-button {
+    -fx-background-color: #142B50;
+    -fx-background-radius: 30;
+    -fx-text-fill: white;
+    -fx-cursor: hand;
+}
+
+.auth-link {
+    -fx-font-family: "Inter";
+    -fx-font-style: italic;
+    -fx-font-size: 13px;
+    -fx-font-weight: normal;
+    -fx-text-fill: #142B50;
+    -fx-border-color: transparent;
+    -fx-cursor: hand;
+}
+
+.error-label {
+    -fx-text-fill: #B42318;
+    -fx-font-size: 12px;
+}
+
+.hint-label {
+    -fx-text-fill: #888888;
+}
+.root {
+    -fx-font-smoothing-type: gray;
+}
+
+.label, .text, .button, .text-field, .menu-button {
+    -fx-font-smoothing-type: gray;
+}
+
+
+.auction-scroll {
+    -fx-background-color: transparent;
+    -fx-border-width: 0;
+    -fx-padding: 0;
+}
+
+.auction-scroll > .viewport {
+    -fx-background-color: white;
+}
+
+.auction-scroll .scroll-bar:vertical {
+    -fx-background-color: transparent;
+    -fx-pref-width: 8px;
+    -fx-padding: 0 0 0 2px;
+}
+
+.auction-scroll .scroll-bar:vertical .track {
+    -fx-background-color: transparent;
+}
+
+.auction-scroll .scroll-bar:vertical .thumb {
+    -fx-background-color: #CCCCCC;
+    -fx-background-radius: 10px;
+    -fx-background-insets: 0;
+}
+
+.auction-scroll .scroll-bar:vertical .thumb:hover {
+    -fx-background-color: #999999;
+}
+
+.auction-scroll .scroll-bar .increment-button,
+.auction-scroll .scroll-bar .decrement-button {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.auction-scroll .scroll-bar .increment-arrow,
+.auction-scroll .scroll-bar .decrement-arrow {
+    -fx-shape: "";
+    -fx-padding: 0;
+}
+
+.main-scroll-pane {
+    -fx-background-color: white;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+    -fx-border-width: 0;
+}
+
+.main-scroll-pane > .viewport {
+    -fx-background-color: white;
+}
+
+.main-scroll-pane .scroll-bar:vertical {
+    -fx-background-color: transparent;
+    -fx-pref-width: 8px;
+    -fx-padding: 0 1px 0 1px;
+}
+
+.main-scroll-pane .scroll-bar:vertical .track {
+    -fx-background-color: #F5F5F5;
+    -fx-background-radius: 10px;
+}
+
+.main-scroll-pane .scroll-bar:vertical .thumb {
+    -fx-background-color: #C4C4C4;
+    -fx-background-radius: 10px;
+}
+
+.main-scroll-pane .scroll-bar:vertical .thumb:hover {
+    -fx-background-color: #888888;
+}
+
+.main-scroll-pane .scroll-bar .increment-button,
+.main-scroll-pane .scroll-bar .decrement-button {
+    -fx-padding: 0;
+}
+
+.main-scroll-pane .scroll-bar .increment-arrow,
+.main-scroll-pane .scroll-bar .decrement-arrow {
+    -fx-padding: 0;
+    -fx-shape: "";
+}
+
+
+.context-menu {
+    -fx-background-color: white;
+    -fx-background-radius: 12;
+    -fx-border-color: #EEEEEE;
+    -fx-border-radius: 12;
+    -fx-border-width: 1;
+    -fx-padding: 10;
+    -fx-effect: dropshadow(
+            gaussian, rgba(0, 0, 0, 0.12), 24, 0.05, 0, 5
+    );
+}
+
+.filter-menu-item {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.filter-menu-item:focused {
+    -fx-background-color: transparent;
+}
+
+.filter-option {
+    -fx-background-color: transparent;
+    -fx-background-radius: 6;
+    -fx-min-height: 54;
+    -fx-padding: 0 14 0 14;
+}
+
+.filter-option:hover {
+    -fx-background-color: #F5F5F5;
+}
+
+.filter-checkbox {
+    -fx-font-family: "Inter";
+    -fx-font-size: 14px;
+    -fx-text-fill: #171717;
+    -fx-graphic-text-gap: 16;
+    -fx-cursor: hand;
+    -fx-padding: 12 0 12 0;
+}
+
+.filter-checkbox > .box {
+    -fx-background-color: white;
+    -fx-background-radius: 2;
+    -fx-border-color: #999999;
+    -fx-border-radius: 2;
+    -fx-border-width: 1;
+    -fx-padding: 4;
+}
+
+.filter-checkbox:selected > .box {
+    -fx-background-color: #142B50;
+    -fx-border-color: #142B50;
+}
+
+.filter-checkbox:selected > .box > .mark {
+    -fx-background-color: white;
+}
+
+.filter-checkbox:focused > .box {
+    -fx-border-color: #142B50;
+}
+
+.signup-checkbox {
+    -fx-font-family: "Inter";
+    -fx-font-size: 13px;
+    -fx-text-fill: #555555;
+    -fx-cursor: hand;
+    -fx-label-padding: 0 0 0 8;
+}
+
+.signup-checkbox > .box {
+    -fx-background-color: white;
+    -fx-background-insets: 0;
+    -fx-background-radius: 3;
+    -fx-border-color: #B0B0B0;
+    -fx-border-radius: 3;
+    -fx-border-width: 1;
+    -fx-padding: 3;
+}
+
+.signup-checkbox > .box > .mark {
+    -fx-background-color: transparent;
+}
+
+.signup-checkbox:hover > .box {
+    -fx-border-color: #142B50;
+}
+
+.signup-checkbox:selected > .box {
+    -fx-background-color: #142B50;
+    -fx-border-color: #142B50;
+}
+
+.signup-checkbox:selected > .box > .mark {
+    -fx-background-color: white;
+}
+

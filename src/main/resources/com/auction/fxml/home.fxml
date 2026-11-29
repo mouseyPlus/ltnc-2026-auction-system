@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.MenuButton?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.image.Image?>
+<?import javafx.scene.image.ImageView?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.ColumnConstraints?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.text.Font?>
+
+
+<BorderPane prefHeight="900.0" prefWidth="1440.0" style="-fx-background-color: #FFFFFF;" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.auction.controller.HomeController">
+   <top>
+      <VBox maxHeight="-Infinity" prefHeight="80.0" prefWidth="100.0" BorderPane.alignment="CENTER">
+         <children>
+            <HBox alignment="CENTER_LEFT" maxHeight="80.0" minHeight="80.0" prefHeight="80.0" spacing="24.0" style="-fx-background-color: #FFFFFF; -fx-border-color: transparent transparent #E5E5E5 transparent;">
+               <padding>
+                  <Insets bottom="15.0" left="40.0" right="40.0" top="15.0" />
+               </padding>
+               <children>
+                  <Label text="AUCTIONFLOW" textFill="#142b50">
+                     <font>
+                        <Font name="Bodoni Moda 28pt Regular" size="30.0" />
+                     </font>
+                  </Label>
+                  <Button mnemonicParsing="false" style="-fx-background-color: transparent; -fx-cursor: hand; -fx-padding: 10 0 10 0;" text="AUCTIONS" textFill="#171717">
+                     <font>
+                        <Font name="Inter 18pt Regular" size="15.0" />
+                     </font>
+                  </Button>
+                  <Button mnemonicParsing="false" style="-fx-background-color: transparent; -fx-cursor: hand; -fx-padding: 10 0 10 0;" text="SELL" textFill="#171717">
+                     <font>
+                        <Font name="Inter 18pt Regular" size="15.0" />
+                     </font>
+                  </Button>
+                  <Region maxWidth="1.7976931348623157E308" minWidth="0.0" prefHeight="200.0" prefWidth="0.0" HBox.hgrow="ALWAYS" />
+                  <HBox alignment="CENTER_LEFT" prefHeight="40.0" prefWidth="250.0" style="-fx-border-color: transparent transparent #999999 transparent; -fx-border-width: 0 0 1 0;">
+                     <children>
+                        <TextField maxWidth="300.0" minWidth="150.0" prefHeight="40.0" prefWidth="250.0" promptText="Search by keyword" style="-fx-background-color: transparent; -fx-background-radius: 0; -fx-border-color: transparent; -fx-border-width: 0; -fx-padding: 8 0 8 0;" HBox.hgrow="ALWAYS">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="14.0" />
+                           </font>
+                        </TextField>
+                        <Button contentDisplay="GRAPHIC_ONLY" mnemonicParsing="false" prefHeight="36.0" prefWidth="36.0" style="-fx-background-color: transparent; -fx-cursor: hand; -fx-padding: 0;" text="Search">
+                           <graphic>
+                              <ImageView fitHeight="22.0" fitWidth="22.0" pickOnBounds="true" preserveRatio="true">
+                                 <image>
+                                    <Image url="@../image/search.png" />
+                                 </image>
+                              </ImageView>
+                           </graphic>
+                        </Button>
+                     </children>
+                  </HBox>
+                  <Button contentDisplay="GRAPHIC_ONLY" minHeight="36.0" minWidth="36.0" mnemonicParsing="false" prefHeight="36.0" prefWidth="36.0" style="-fx-background-color: transparent; -fx-cursor: hand; -fx-padding: 0;" text="Favorites">
+                     <graphic>
+                        <ImageView fitHeight="24.0" fitWidth="24.0" pickOnBounds="true" preserveRatio="true">
+                           <image>
+                              <Image url="@../image/heart.png" />
+                           </image>
+                        </ImageView>
+                     </graphic>
+                  </Button>
+                  <Button contentDisplay="GRAPHIC_ONLY" minHeight="36.0" minWidth="36.0" mnemonicParsing="false" prefHeight="36.0" prefWidth="36.0" style="-fx-background-color: transparent; -fx-cursor: hand; -fx-padding: 0;" text="Cart">
+                     <graphic>
+                        <ImageView fitHeight="24.0" fitWidth="24.0" pickOnBounds="true" preserveRatio="true">
+                           <image>
+                              <Image url="@../image/handbag.png" />
+                           </image>
+                        </ImageView>
+                     </graphic>
+                  </Button>
+                  <Button fx:id="accountButton" contentDisplay="GRAPHIC_ONLY" minHeight="36.0" minWidth="36.0" mnemonicParsing="false" onAction="#handleAccount" prefHeight="36.0" prefWidth="36.0" style="-fx-background-color: transparent; -fx-cursor: hand; -fx-padding: 0;" text="Account">
+                     <graphic>
+                        <ImageView fitHeight="24.0" fitWidth="24.0" pickOnBounds="true" preserveRatio="true">
+                           <image>
+                              <Image url="@../image/user-round.png" />
+                           </image>
+                        </ImageView>
+                     </graphic>
+                  </Button>
+               </children>
+            </HBox>
+         </children>
+      </VBox>
+   </top>
+   <center>
+      <ScrollPane fx:id="mainScrollPane" fitToWidth="true" hbarPolicy="NEVER" maxHeight="1.7976931348623157E308" maxWidth="1.7976931348623157E308" minHeight="0.0" minWidth="0.0" styleClass="main-scroll-pane" BorderPane.alignment="TOP_LEFT">
+         <content>
+            <VBox fx:id="pageContent" maxWidth="1.7976931348623157E308" minHeight="-Infinity">
+               <children>
+                  <VBox fx:id="heroSection" alignment="CENTER" minHeight="200.0" prefHeight="200.0" prefWidth="100.0" spacing="16.0" style="-fx-background-color: #F8F6F2;">
+                     <opaqueInsets>
+                        <Insets />
+                     </opaqueInsets>
+                     <children>
+                        <Label text="What's on" textFill="#171717">
+                           <font>
+                              <Font name="Cormorant Garamond Regular" size="52.0" />
+                           </font>
+                        </Label>
+                        <Label text="Explore upcoming auctions and discover exceptional collections." textFill="#333333">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="15.0" />
+                           </font>
+                        </Label>
+                     </children>
+                     <padding>
+                        <Insets bottom="35.0" left="40.0" right="40.0" top="35.0" />
+                     </padding>
+                  </VBox>
+                  <HBox fx:id="filterBar" alignment="CENTER_LEFT" minWidth="80.0" prefHeight="80.0" prefWidth="200.0" spacing="40.0" style="-fx-background-color: #FFFFFF; -fx-border-color: transparent transparent #E5E5E5 transparent; -fx-border-width: 0 0 1 0;">
+                     <padding>
+                        <Insets bottom="15.0" left="40.0" right="40.0" top="15.0" />
+                     </padding>
+                     <children>
+                        <MenuButton fx:id="statusMenuButton" graphicTextGap="12.0" maxWidth="1.7976931348623157E308" mnemonicParsing="false" prefHeight="45.0" prefWidth="240.0" style="-fx-background-color: transparent; -fx-background-radius: 0; -fx-border-color: transparent transparent #CCCCCC transparent; -fx-border-width: 0 0 1 0; -fx-cursor: hand; -fx-padding: 10 0 10 0;" text="Filters" textFill="#171717" HBox.hgrow="ALWAYS">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="14.0" />
+                           </font>
+                           <graphic>
+                              <ImageView fitHeight="22.0" fitWidth="22.0" pickOnBounds="true" preserveRatio="true">
+                                 <image>
+                                    <Image url="@../image/sliders-horizontal.png" />
+                                 </image>
+                              </ImageView>
+                           </graphic>
+                        </MenuButton>
+                        <MenuButton fx:id="locationMenuButton" graphicTextGap="12.0" maxWidth="1.7976931348623157E308" mnemonicParsing="false" prefHeight="45.0" prefWidth="240.0" style="-fx-background-color: transparent; -fx-background-radius: 0; -fx-border-color: transparent transparent #CCCCCC transparent; -fx-border-width: 0 0 1 0; -fx-cursor: hand; -fx-padding: 10 0 10 0;" text="Location" textFill="#171717" HBox.hgrow="ALWAYS">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="14.0" />
+                           </font>
+                           <graphic>
+                              <ImageView fitHeight="22.0" fitWidth="22.0" pickOnBounds="true" preserveRatio="true">
+                                 <image>
+                                    <Image url="@../image/map-pin.png" />
+                                 </image>
+                              </ImageView>
+                           </graphic>
+                        </MenuButton>
+                        <MenuButton fx:id="categoryMenuButton" graphicTextGap="12.0" maxWidth="1.7976931348623157E308" mnemonicParsing="false" prefHeight="45.0" prefWidth="240.0" style="-fx-background-color: transparent; -fx-background-radius: 0; -fx-border-color: transparent transparent #CCCCCC transparent; -fx-border-width: 0 0 1 0; -fx-cursor: hand; -fx-padding: 10 0 10 0;" text="Category" textFill="#171717" HBox.hgrow="ALWAYS">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="14.0" />
+                           </font>
+                           <graphic>
+                              <ImageView fitHeight="22.0" fitWidth="22.0" pickOnBounds="true" preserveRatio="true">
+                                 <image>
+                                    <Image url="@../image/layout-dashboard.png" />
+                                 </image>
+                              </ImageView>
+                           </graphic>
+                        </MenuButton>
+                     </children>
+                  </HBox>
+                  <HBox fx:id="auctionContent" prefHeight="100.0" prefWidth="200.0" spacing="40.0" style="-fx-background-color: #FFFFFF;">
+                     <children>
+                        <VBox fx:id="monthSidebar" maxHeight="-Infinity" maxWidth="280.0" minWidth="280.0" prefHeight="200.0" prefWidth="280.0" spacing="8.0" style="-fx-background-color: #FFFFFF; -fx-border-color: #E5E5E5; -fx-border-width: 1; -fx-border-radius: 8; -fx-background-radius: 8;" HBox.hgrow="NEVER">
+                           <padding>
+                              <Insets bottom="20.0" left="20.0" right="20.0" top="20.0" />
+                           </padding>
+                        </VBox>
+                        <GridPane fx:id="auctionGrid" hgap="30.0" maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="0.0" style="-fx-background-color: white;" vgap="30.0" HBox.hgrow="ALWAYS">
+                           <columnConstraints>
+                              <ColumnConstraints hgrow="ALWAYS" maxWidth="1.7976931348623157E308" minWidth="0.0" percentWidth="50.0" />
+                              <ColumnConstraints hgrow="ALWAYS" maxWidth="1.7976931348623157E308" minWidth="0.0" percentWidth="50.0" />
+                           </columnConstraints>
+                        </GridPane>
+                     </children>
+                     <padding>
+                        <Insets bottom="30.0" left="40.0" right="40.0" top="40.0" />
+                     </padding>
+                  </HBox>
+               </children>
+            </VBox>
+         </content>
+      </ScrollPane>
+   </center>
+</BorderPane>
