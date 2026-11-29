@@ -1,15 +1,28 @@
-package com.auction.model;
+package com.auction.service;
 import com.auction.enums.AuctionStatus;
 import com.auction.exceptions.AuctionClosedException;
 import com.auction.exceptions.InvalidBidException;
-import com.auction.pattern.AuctionService;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
+
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.concurrent.locks.ReentrantLock;
 
 public class AuctionServiceImplement implements AuctionService {
     private final ReentrantLock bidLock = new ReentrantLock();
+    //Ready to integrate
+    /*private final AuctionDAO auctionDAO;
+
+    private final BidDAO bidDAO;
+
+    public AuctionServiceImpl(
+            AuctionDAO auctionDAO,
+            BidDAO bidDAO) {
+
+        this.auctionDAO = auctionDAO;
+        this.bidDAO = bidDAO;
+    } */
     public void startAuction(Auction auction) {
         if (Instant.now().isBefore(auction.getStartTimeUtc())) {
             throw new IllegalStateException(
@@ -26,6 +39,9 @@ public class AuctionServiceImplement implements AuctionService {
             throw new IllegalStateException("Auction isn't RUNNING");
         }
         auction.setStatus(AuctionStatus.FINISHED);
+    }
+    public Bid determineWinner(Auction auction) {
+        return auction.getBids().stream().max(Comparator.comparing(Bid::getAmount)).orElse(null);
     }
     public void cancelAuction(Auction auction) {
         if (auction.getStatus() == AuctionStatus.FINISHED) {
@@ -117,6 +133,7 @@ public class AuctionServiceImplement implements AuctionService {
         validateSellerBid(auction, bid);
 
         validateBidIncrement(auction, bid);
+        Bid winner = determineWinner(auction);
     }
     public boolean placeBid(Auction auction, Bid bid)
             throws InvalidBidException,

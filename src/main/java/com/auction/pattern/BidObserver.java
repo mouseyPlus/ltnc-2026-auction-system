@@ -2,6 +2,6 @@ package com.auction.pattern;
 
 import com.auction.model.Bid;
 
-public interface Observer {
+public interface BidObserver {
     void update(Bid bid);
 }

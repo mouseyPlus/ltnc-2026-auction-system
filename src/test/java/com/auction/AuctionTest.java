@@ -1,13 +1,14 @@
 package com.auction;
-import com.auction.pattern.Observer;
+import com.auction.pattern.BidObserver;
 import com.auction.enums.AuctionStatus;
 import com.auction.exceptions.AuctionClosedException;
 import com.auction.exceptions.InvalidBidException;
 import com.auction.model.*;
+import com.auction.service.AuctionService;
+import com.auction.service.AuctionServiceImplement;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import java.time.Instant;
-import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -15,7 +16,8 @@ import java.util.concurrent.Executors;
 import static org.junit.jupiter.api.Assertions.*;
 class AuctionTest {
     private Auction auction;
-    private static class TestObserver implements Observer {
+    AuctionService auctionService = new AuctionServiceImplement();
+    private static class TestBidObserver implements BidObserver {
         private int notificationCount = 0;
         private Bid lastBid;
         @Override
@@ -41,6 +43,7 @@ class AuctionTest {
                 Instant.now().plusSeconds(3600),
                 AuctionStatus.RUNNING
         );
+        auctionService.startAuction(auction);
     }
     @Test
     void shouldAcceptValidBid() {
@@ -50,7 +53,7 @@ class AuctionTest {
                 20L,
                 1_010_000L,
                 Instant.now());
-        assertDoesNotThrow(() -> auction.placeBid(bid));
+        assertDoesNotThrow(() -> auctionService.placeBid(auction,bid));
     }
     @Test
     void shouldRejectSellerBid() {
@@ -62,7 +65,7 @@ class AuctionTest {
                 Instant.now()
         );
         assertThrows(
-                InvalidBidException.class, () -> auction.placeBid(sellerBid)
+                InvalidBidException.class, () -> auctionService.placeBid(auction, sellerBid)
         );
     }
     @Test
@@ -74,7 +77,7 @@ class AuctionTest {
                 1_010_000L,
                 Instant.now()
         );
-        assertThrows(InvalidBidException.class, () -> auction.placeBid(wrongAuctionBid)
+        assertThrows(InvalidBidException.class, () -> auctionService.placeBid(auction, wrongAuctionBid)
         );
     }
     @Test
@@ -169,8 +172,8 @@ class AuctionTest {
     }
     @Test
     void observerShouldBeNotifiedWhenBidPlaced() {
-        TestObserver observer =
-                new TestObserver();
+        TestBidObserver observer =
+                new TestBidObserver();
         auction.addObserver(observer);
         Bid bid = new Bid(
                 1L,

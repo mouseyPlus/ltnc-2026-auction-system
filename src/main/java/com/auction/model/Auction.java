@@ -1,11 +1,8 @@
 package com.auction.model;
-import com.auction.exceptions.AuctionClosedException;
-import com.auction.exceptions.InvalidBidException;
-import com.auction.pattern.Observer;
+import com.auction.pattern.BidObserver;
 import com.auction.enums.AuctionStatus;
 
 import java.util.Collections;
-import java.util.concurrent.locks.ReentrantLock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,7 +26,7 @@ public class Auction {
     private Instant endTimeUtc;
     private List<Bid> bids;
     private AuctionStatus status;
-    private List<Observer> observers;
+    private List<BidObserver> bidObservers;
     public Auction(Long id, Long itemId,Long sellerId, Long startingPrice, Instant startTimeUtc, Instant endTimeUtc, AuctionStatus status) {
         if (startingPrice <= 0) {
             throw new IllegalArgumentException("Must be higher than 0" );
@@ -39,20 +36,20 @@ public class Auction {
         this.sellerId = sellerId;
         this.startingPrice = startingPrice;
         this.bids = new ArrayList<>();
-        this.observers = new ArrayList<>();
+        this.bidObservers = new ArrayList<>();
         this.status = status;
         this.startTimeUtc = startTimeUtc;
         this.endTimeUtc = endTimeUtc;
     }
 
-    public void addObserver(Observer observer) {
-        observers.add(observer);
+    public void addObserver(BidObserver observer) {
+        bidObservers.add(observer);
     }
-    public void removeObserver(Observer observer) {
-        observers.remove(observer);
+    public void removeObserver(BidObserver observer) {
+        bidObservers.remove(observer);
     }
     public void notifyObservers(Bid bid) {
-        for (Observer observer : observers) {
+        for (BidObserver observer : bidObservers) {
             observer.update(bid);
         }
     }
