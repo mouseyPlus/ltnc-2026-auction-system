@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.text.Font?>
+
+<HBox fx:id="monthRow" alignment="CENTER_LEFT" minHeight="36.0" prefHeight="36.0" spacing="12.0" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1">
+   <children>
+      <Region fx:id="selectionIndicator" maxHeight="28.0" maxWidth="5.0" minHeight="28.0" prefHeight="28.0" prefWidth="5.0" style="-fx-background-color: #142B50;" />
+      <Label fx:id="monthLabel" minWidth="-Infinity" text="November" textFill="#171717">
+         <font>
+            <Font name="Cormorant Garamond Regular" size="24.0" />
+         </font>
+      </Label>
+      <Region maxWidth="1.7976931348623157E308" minWidth="0.0" prefHeight="200.0" prefWidth="0.0" HBox.hgrow="ALWAYS" />
+      <Label fx:id="yearLabel" minWidth="-Infinity" text="2026" textFill="#888888">
+         <font>
+            <Font name="Inter 18pt Regular" size="13.0" />
+         </font>
+      </Label>
+   </children>
+</HBox>
