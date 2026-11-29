@@ -5,9 +5,14 @@ on:
     branches:
       - dev
       - 'feature/**'
+      - 'bugfix/**'
+      - 'chore/**'
+      - 'integration/auction-persistence'
+
   pull_request:
     branches:
       - dev
+      - 'integration/auction-persistence'
 
 permissions:
   contents: read
