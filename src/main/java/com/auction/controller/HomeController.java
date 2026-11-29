@@ -22,7 +22,14 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.shape.Rectangle;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.control.ScrollPane;
-import javafx.scene.layout.GridPane;
+import com.auction.enums.AuctionStatus;
+import javafx.scene.control.MenuButton;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.CustomMenuItem;
+import java.util.HashSet;
+import java.util.Set;
+import javafx.scene.Scene;
+import javafx.stage.Stage;
 
 import java.util.List;
 
@@ -49,6 +56,22 @@ public class HomeController {
     @FXML
     private HBox auctionContent;
 
+    @FXML
+    private MenuButton statusMenuButton;
+
+    @FXML
+    private MenuButton locationMenuButton;
+
+    @FXML
+    private MenuButton categoryMenuButton;
+
+    @FXML
+    private Button accountButton;
+
+    private final Set<AuctionStatus> selectedStatuses = new HashSet<>();
+    private final Set<String> selectedLocations = new HashSet<>();
+    private final Set<String> selectedCategories = new HashSet<>();
+
     private final MockAuctionService auctionService =
             new MockAuctionService();
 
@@ -67,9 +90,12 @@ public class HomeController {
 
     @FXML
     private void initialize() {
+        setupFilters();
         renderMonths();
         renderAuctions();
         setupStickyScroll();
+
+        accountButton.setOnAction(event -> handleAccount());
     }
 
     public void setUsername(String username) {
@@ -185,18 +211,33 @@ public class HomeController {
         }
     }
 
+
     private void renderAuctions() {
         auctionGrid.getChildren().clear();
 
         List<Auction> auctions = auctionService.getAllAuctions()
                 .stream()
                 .filter(auction ->
-                        !auction.startTime().isAfter(
+                        auction.startTime().isBefore(
                                 selectedMonth.plusMonths(1)
-                                        .atDay(1).atStartOfDay().minusNanos(1))
+                                        .atDay(1).atStartOfDay()
+                        )
                                 &&
                                 auction.endTime().isAfter(
-                                        selectedMonth.atDay(1).atStartOfDay())
+                                        selectedMonth.atDay(1).atStartOfDay()
+                                )
+                )
+                .filter(auction ->
+                        selectedStatuses.isEmpty()
+                                || selectedStatuses.contains(auction.status())
+                )
+                .filter(auction ->
+                        selectedLocations.isEmpty()
+                                || selectedLocations.contains(auction.location())
+                )
+                .filter(auction ->
+                        selectedCategories.isEmpty()
+                                || selectedCategories.contains(auction.category())
                 )
                 .toList();
 
@@ -208,7 +249,7 @@ public class HomeController {
 
         if (auctions.isEmpty()) {
             Label emptyLabel = new Label(
-                    "No auctions available for this month."
+                    "No auctions match your selection."
             );
 
             emptyLabel.setStyle(
@@ -392,6 +433,126 @@ public class HomeController {
         );
 
         monthSidebar.setTranslateY(sidebarOffset);
+    }
+
+
+    private void setupFilters() {
+        statusMenuButton.getItems().clear();
+        locationMenuButton.getItems().clear();
+        categoryMenuButton.getItems().clear();
+
+        addFilterOption(statusMenuButton, "Filters",
+                "Open", AuctionStatus.OPEN, selectedStatuses);
+
+        addFilterOption(statusMenuButton, "Filters",
+                "Happening now", AuctionStatus.RUNNING, selectedStatuses);
+
+        addFilterOption(statusMenuButton, "Filters",
+                "Finished", AuctionStatus.FINISHED, selectedStatuses);
+
+        addFilterOption(statusMenuButton, "Filters",
+                "Canceled", AuctionStatus.CANCELED, selectedStatuses);
+
+        for (String location : List.of(
+                "Hanoi",
+                "Ho Chi Minh City",
+                "Hai Phong",
+                "Da Nang",
+                "Can Tho"
+        )) {
+            addFilterOption(locationMenuButton, "Location",
+                    location, location, selectedLocations);
+        }
+
+        for (String category : List.of(
+                "Art", "Jewelry", "Vehicles"
+        )) {
+            addFilterOption(categoryMenuButton, "Category",
+                    category, category, selectedCategories);
+        }
+    }
+
+    private <T> void addFilterOption(
+            MenuButton menuButton,
+            String defaultText,
+            String text,
+            T value,
+            Set<T> selectedValues
+    ) {
+        CheckBox checkBox = new CheckBox(text);
+
+        checkBox.getStyleClass().add("filter-checkbox");
+
+        checkBox.setMaxWidth(Double.MAX_VALUE);
+        checkBox.setSelected(selectedValues.contains(value));
+
+        HBox row = new HBox(checkBox);
+
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.setPrefWidth(300);
+        row.getStyleClass().add("filter-option");
+
+        CustomMenuItem item = new CustomMenuItem(row);
+
+        item.setHideOnClick(false);
+        item.getStyleClass().add("filter-menu-item");
+
+        checkBox.selectedProperty().addListener(
+                (obs, oldValue, selected) -> {
+                    if (selected) {
+                        selectedValues.add(value);
+                    } else {
+                        selectedValues.remove(value);
+                    }
+
+                    menuButton.setText(
+                            selectedValues.isEmpty()
+                                    ? defaultText
+                                    : defaultText + " (" +
+                                    selectedValues.size() + ")"
+                    );
+
+                    renderAuctions();
+                }
+        );
+
+        menuButton.getItems().add(item);
+    }
+
+
+    @FXML
+    private void handleAccount() {
+        if (username != null && !username.isBlank()) {
+            System.out.println("Logged in as: " + username);
+            return;
+        }
+
+        try {
+            FXMLLoader loader = new FXMLLoader(
+                    getClass().getResource(
+                            "/com/auction/fxml/login.fxml"
+                    )
+            );
+
+            Scene scene = new Scene(loader.load());
+
+            scene.getStylesheets().add(
+                    getClass().getResource(
+                            "/com/auction/css/style.css"
+                    ).toExternalForm()
+            );
+
+            Stage stage = (Stage)
+                    accountButton.getScene().getWindow();
+
+            stage.setScene(scene);
+            stage.setTitle("Online Auction - Sign In");
+
+        } catch (IOException e) {
+            throw new IllegalStateException(
+                    "Cannot load login.fxml", e
+            );
+        }
     }
 
 }

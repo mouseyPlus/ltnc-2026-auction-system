@@ -4,7 +4,6 @@
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.MenuButton?>
-<?import javafx.scene.control.MenuItem?>
 <?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.image.Image?>
@@ -79,7 +78,7 @@
                         </ImageView>
                      </graphic>
                   </Button>
-                  <Button contentDisplay="GRAPHIC_ONLY" minHeight="36.0" minWidth="36.0" mnemonicParsing="false" prefHeight="36.0" prefWidth="36.0" style="-fx-background-color: transparent; -fx-cursor: hand; -fx-padding: 0;" text="Account">
+                  <Button fx:id="accountButton" contentDisplay="GRAPHIC_ONLY" minHeight="36.0" minWidth="36.0" mnemonicParsing="false" onAction="#handleAccount" prefHeight="36.0" prefWidth="36.0" style="-fx-background-color: transparent; -fx-cursor: hand; -fx-padding: 0;" text="Account">
                      <graphic>
                         <ImageView fitHeight="24.0" fitWidth="24.0" pickOnBounds="true" preserveRatio="true">
                            <image>
@@ -124,10 +123,6 @@
                      </padding>
                      <children>
                         <MenuButton fx:id="statusMenuButton" graphicTextGap="12.0" maxWidth="1.7976931348623157E308" mnemonicParsing="false" prefHeight="45.0" prefWidth="240.0" style="-fx-background-color: transparent; -fx-background-radius: 0; -fx-border-color: transparent transparent #CCCCCC transparent; -fx-border-width: 0 0 1 0; -fx-cursor: hand; -fx-padding: 10 0 10 0;" text="Filters" textFill="#171717" HBox.hgrow="ALWAYS">
-                          <items>
-                            <MenuItem mnemonicParsing="false" text="Action 1" />
-                            <MenuItem mnemonicParsing="false" text="Action 2" />
-                          </items>
                            <font>
                               <Font name="Inter 18pt Regular" size="14.0" />
                            </font>
@@ -140,10 +135,6 @@
                            </graphic>
                         </MenuButton>
                         <MenuButton fx:id="locationMenuButton" graphicTextGap="12.0" maxWidth="1.7976931348623157E308" mnemonicParsing="false" prefHeight="45.0" prefWidth="240.0" style="-fx-background-color: transparent; -fx-background-radius: 0; -fx-border-color: transparent transparent #CCCCCC transparent; -fx-border-width: 0 0 1 0; -fx-cursor: hand; -fx-padding: 10 0 10 0;" text="Location" textFill="#171717" HBox.hgrow="ALWAYS">
-                           <items>
-                              <MenuItem mnemonicParsing="false" text="Action 1" />
-                              <MenuItem mnemonicParsing="false" text="Action 2" />
-                           </items>
                            <font>
                               <Font name="Inter 18pt Regular" size="14.0" />
                            </font>
@@ -156,10 +147,6 @@
                            </graphic>
                         </MenuButton>
                         <MenuButton fx:id="categoryMenuButton" graphicTextGap="12.0" maxWidth="1.7976931348623157E308" mnemonicParsing="false" prefHeight="45.0" prefWidth="240.0" style="-fx-background-color: transparent; -fx-background-radius: 0; -fx-border-color: transparent transparent #CCCCCC transparent; -fx-border-width: 0 0 1 0; -fx-cursor: hand; -fx-padding: 10 0 10 0;" text="Category" textFill="#171717" HBox.hgrow="ALWAYS">
-                           <items>
-                              <MenuItem mnemonicParsing="false" text="Action 1" />
-                              <MenuItem mnemonicParsing="false" text="Action 2" />
-                           </items>
                            <font>
                               <Font name="Inter 18pt Regular" size="14.0" />
                            </font>

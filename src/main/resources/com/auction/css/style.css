@@ -136,3 +136,68 @@
     -fx-shape: "";
 }
 
+
+.context-menu {
+    -fx-background-color: white;
+    -fx-background-radius: 12;
+    -fx-border-color: #EEEEEE;
+    -fx-border-radius: 12;
+    -fx-border-width: 1;
+    -fx-padding: 10;
+    -fx-effect: dropshadow(
+            gaussian, rgba(0, 0, 0, 0.12), 24, 0.05, 0, 5
+    );
+}
+
+.filter-menu-item {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.filter-menu-item:focused {
+    -fx-background-color: transparent;
+}
+
+.filter-option {
+    -fx-background-color: transparent;
+    -fx-background-radius: 6;
+    -fx-min-height: 54;
+    -fx-padding: 0 14 0 14;
+}
+
+.filter-option:hover {
+    -fx-background-color: #F5F5F5;
+}
+
+.filter-checkbox {
+    -fx-font-family: "Inter";
+    -fx-font-size: 14px;
+    -fx-text-fill: #171717;
+    -fx-graphic-text-gap: 16;
+    -fx-cursor: hand;
+    -fx-padding: 12 0 12 0;
+}
+
+.filter-checkbox > .box {
+    -fx-background-color: white;
+    -fx-background-radius: 2;
+    -fx-border-color: #999999;
+    -fx-border-radius: 2;
+    -fx-border-width: 1;
+    -fx-padding: 4;
+}
+
+.filter-checkbox:selected > .box {
+    -fx-background-color: #142B50;
+    -fx-border-color: #142B50;
+}
+
+.filter-checkbox:selected > .box > .mark {
+    -fx-background-color: white;
+}
+
+.filter-checkbox:focused > .box {
+    -fx-border-color: #142B50;
+}
+
+

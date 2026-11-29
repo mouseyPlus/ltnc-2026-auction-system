@@ -1,5 +1,7 @@
 package com.auction.ui.model;
 
+import com.auction.enums.AuctionStatus;
+
 import java.time.LocalDateTime;
 
 public record Auction(
@@ -9,21 +11,19 @@ public record Auction(
         String category,
         String imagePath,
         LocalDateTime startTime,
-        LocalDateTime endTime
+        LocalDateTime endTime,
+        AuctionStatus status
 ) {
     public boolean isHappeningNow() {
-        LocalDateTime now = LocalDateTime.now();
-
-        return !now.isBefore(startTime)
-                && now.isBefore(endTime);
+        return status == AuctionStatus.RUNNING;
     }
 
     public boolean isUpcoming() {
-        return LocalDateTime.now().isBefore(startTime);
+        return status == AuctionStatus.OPEN;
     }
 
     public boolean isPast() {
-        return !LocalDateTime.now().isBefore(endTime);
+        return status == AuctionStatus.FINISHED
+                || status == AuctionStatus.PAID;
     }
 }
-

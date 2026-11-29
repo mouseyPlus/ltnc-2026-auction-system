@@ -1,5 +1,7 @@
+
 package com.auction.ui.service;
 
+import com.auction.enums.AuctionStatus;
 import com.auction.ui.model.Auction;
 
 import java.time.LocalDateTime;
@@ -21,7 +23,8 @@ public class MockAuctionService {
                     "Jewelry",
                     IMAGE_PATH + "jewel1.jpg",
                     now.minusDays(5),
-                    now.plusDays(3)
+                    now.plusDays(3),
+                    AuctionStatus.RUNNING
             ),
 
             new Auction(
@@ -31,17 +34,19 @@ public class MockAuctionService {
                     "Art",
                     IMAGE_PATH + "art1.jpg",
                     now.plusDays(2),
-                    now.plusDays(10)
+                    now.plusDays(10),
+                    AuctionStatus.OPEN
             ),
 
             new Auction(
                     10003,
-                    "Rare and Exceptional Watches",
+                    "Classic & Collector Cars",
                     "Da Nang",
-                    "Watches",
-                    IMAGE_PATH + "watch1.jpg",
+                    "Vehicles",
+                    IMAGE_PATH + "vehicle1.jpg",
                     now.minusDays(10),
-                    now.minusDays(2)
+                    now.minusDays(2),
+                    AuctionStatus.FINISHED
             ),
 
             new Auction(
@@ -51,7 +56,8 @@ public class MockAuctionService {
                     "Art",
                     IMAGE_PATH + "art2.jpg",
                     now.plusMonths(1),
-                    now.plusMonths(1).plusDays(7)
+                    now.plusMonths(1).plusDays(7),
+                    AuctionStatus.OPEN
             ),
 
             new Auction(
@@ -61,17 +67,30 @@ public class MockAuctionService {
                     "Jewelry",
                     IMAGE_PATH + "jewel2.jpg",
                     now.plusMonths(1).plusDays(3),
-                    now.plusMonths(1).plusDays(12)
+                    now.plusMonths(1).plusDays(12),
+                    AuctionStatus.OPEN
             ),
 
             new Auction(
                     10006,
-                    "Important Watches",
+                    "Luxury & Performance Cars",
                     "Hanoi",
-                    "Watches",
-                    IMAGE_PATH + "watch2.jpg",
+                    "Vehicles",
+                    IMAGE_PATH + "vehicle2.jpg",
                     now.plusMonths(2),
-                    now.plusMonths(2).plusDays(10)
+                    now.plusMonths(2).plusDays(10),
+                    AuctionStatus.OPEN
+            ),
+
+            new Auction(
+                    10007,
+                    "Exclusive Jewelry Collection",
+                    "Ho Chi Minh City",
+                    "Jewelry",
+                    IMAGE_PATH + "jewel1.jpg",
+                    now.plusDays(1),
+                    now.plusDays(5),
+                    AuctionStatus.CANCELED
             )
     );
 
