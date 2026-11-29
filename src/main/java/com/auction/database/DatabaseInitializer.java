@@ -14,7 +14,7 @@ import java.util.Set;
 public final class DatabaseInitializer {
 
   private static final String SCHEMA_RESOURCE = "/db/schema.sql";
-  private static final int CURRENT_SCHEMA_VERSION = 1;
+  private static final int CURRENT_SCHEMA_VERSION = 2;
   private static final Set<String> APPLICATION_TABLES =
       Set.of("USERS", "USER_ROLES", "ITEMS", "AUCTIONS", "BIDS");
   private static final Map<String, Set<String>> REQUIRED_COLUMNS =
@@ -106,11 +106,20 @@ public final class DatabaseInitializer {
               + "the database schema and user_version have not been modified.");
     }
 
-    validateCurrentSchema(connection);
-
-    if (version == 0) {
-      updateUserVersion(connection, CURRENT_SCHEMA_VERSION);
-    } else if (version != CURRENT_SCHEMA_VERSION) {
+    if (version == 1) {
+      validateCurrentSchema(connection, true);
+      migrateVersionOneToTwo(connection);
+    } else if (version == 0) {
+      boolean hasLegacyPaidStatus = hasLegacyPaidStatusConstraint(connection);
+      validateCurrentSchema(connection, hasLegacyPaidStatus);
+      if (hasLegacyPaidStatus) {
+        migrateVersionOneToTwo(connection);
+      } else {
+        updateUserVersion(connection, CURRENT_SCHEMA_VERSION);
+      }
+    } else if (version == CURRENT_SCHEMA_VERSION) {
+      validateCurrentSchema(connection, false);
+    } else {
       throw incompatibleDatabase(
           "unsupported schema version " + version);
     }
@@ -125,7 +134,7 @@ public final class DatabaseInitializer {
         statement.executeUpdate(schemaSql);
       }
 
-      validateCurrentSchema(connection);
+      validateCurrentSchema(connection, false);
       setUserVersion(connection, CURRENT_SCHEMA_VERSION);
       connection.commit();
     } catch (SQLException exception) {
@@ -192,7 +201,9 @@ public final class DatabaseInitializer {
     return columns;
   }
 
-  private static void validateCurrentSchema(Connection connection) throws SQLException {
+  private static void validateCurrentSchema(
+      Connection connection,
+      boolean allowPaidAuctionStatus) throws SQLException {
     Set<String> tables = findApplicationTables(connection);
     Set<String> missingTables = new LinkedHashSet<>(APPLICATION_TABLES);
     missingTables.removeAll(tables);
@@ -243,7 +254,7 @@ public final class DatabaseInitializer {
     validateUsersChecks(connection);
     validateUserRolesConstraints(connection);
     validateItemsChecks(connection);
-    validateAuctionsChecks(connection);
+    validateAuctionsChecks(connection, allowPaidAuctionStatus);
     validateActiveAuctionIndex(connection);
     validateForeignKey(
         connection, "ITEMS", "owner_id", "USERS", "user_id");
@@ -347,11 +358,16 @@ public final class DatabaseInitializer {
     }
   }
 
-  private static void validateAuctionsChecks(Connection connection) throws SQLException {
+  private static void validateAuctionsChecks(
+      Connection connection,
+      boolean allowPaidStatus) throws SQLException {
     String normalized = normalizeSql(findCreateTableSql(connection, "AUCTIONS"));
+    String expectedStatuses =
+        allowPaidStatus
+            ? "'open','running','finished','paid','canceled'"
+            : "'open','running','finished','canceled'";
     if (!normalized.contains(
-        "statustextnotnullcheck(statusin("
-            + "'open','running','finished','paid','canceled'))")) {
+        "statustextnotnullcheck(statusin(" + expectedStatuses + "))")) {
       throw incompatibleDatabase(
           "AUCTIONS.status does not have the required CHECK constraint");
     }
@@ -359,6 +375,118 @@ public final class DatabaseInitializer {
       throw incompatibleDatabase(
           "AUCTIONS.end_time_utc > start_time_utc "
               + "CHECK constraint is missing");
+    }
+  }
+
+  private static boolean hasLegacyPaidStatusConstraint(Connection connection)
+      throws SQLException {
+    return normalizeSql(findCreateTableSql(connection, "AUCTIONS"))
+        .contains("'paid'");
+  }
+
+  private static void migrateVersionOneToTwo(Connection connection)
+      throws SQLException {
+    boolean originalAutoCommit = connection.getAutoCommit();
+    boolean foreignKeysEnabled = areForeignKeysEnabled(connection);
+    if (!originalAutoCommit) {
+      throw new SQLException("Schema migration requires an auto-commit connection");
+    }
+
+    setForeignKeys(connection, false);
+    try {
+      connection.setAutoCommit(false);
+      try {
+        try (Statement statement = connection.createStatement()) {
+          statement.execute(
+              """
+              CREATE TABLE AUCTIONS_v2 (
+                  auction_id INTEGER PRIMARY KEY,
+                  item_id INTEGER NOT NULL,
+                  seller_id INTEGER NOT NULL,
+                  starting_price_vnd INTEGER NOT NULL
+                      CHECK (starting_price_vnd >= 0),
+                  start_time_utc TEXT NOT NULL,
+                  end_time_utc TEXT NOT NULL,
+                  status TEXT NOT NULL
+                      CHECK (status IN ('OPEN', 'RUNNING', 'FINISHED', 'CANCELED')),
+                  CHECK (end_time_utc > start_time_utc),
+                  FOREIGN KEY (item_id) REFERENCES ITEMS (item_id)
+                      ON DELETE RESTRICT,
+                  FOREIGN KEY (seller_id) REFERENCES USERS (user_id)
+                      ON DELETE RESTRICT
+              )
+              """);
+          statement.execute(
+              """
+              INSERT INTO AUCTIONS_v2 (
+                  auction_id, item_id, seller_id, starting_price_vnd,
+                  start_time_utc, end_time_utc, status
+              )
+              SELECT auction_id, item_id, seller_id, starting_price_vnd,
+                     start_time_utc, end_time_utc,
+                     CASE status WHEN 'PAID' THEN 'FINISHED' ELSE status END
+              FROM AUCTIONS
+              """);
+          statement.execute("DROP TABLE AUCTIONS");
+          statement.execute("ALTER TABLE AUCTIONS_v2 RENAME TO AUCTIONS");
+          statement.execute(
+              """
+              CREATE UNIQUE INDEX ux_auctions_active_item
+                  ON AUCTIONS (item_id)
+                  WHERE status IN ('OPEN', 'RUNNING')
+              """);
+          statement.execute(
+              "CREATE INDEX idx_auctions_item_id ON AUCTIONS (item_id)");
+          statement.execute(
+              """
+              CREATE INDEX idx_auctions_status_start_time
+                  ON AUCTIONS (status, start_time_utc)
+              """);
+        }
+
+        validateCurrentSchema(connection, false);
+        validateForeignKeyIntegrity(connection);
+        setUserVersion(connection, CURRENT_SCHEMA_VERSION);
+        connection.commit();
+      } catch (SQLException failure) {
+        rollback(connection, failure);
+        throw failure;
+      }
+    } finally {
+      try {
+        connection.setAutoCommit(originalAutoCommit);
+      } finally {
+        setForeignKeys(connection, foreignKeysEnabled);
+      }
+    }
+  }
+
+  private static boolean areForeignKeysEnabled(Connection connection)
+      throws SQLException {
+    try (Statement statement = connection.createStatement();
+        var resultSet = statement.executeQuery("PRAGMA foreign_keys")) {
+      if (!resultSet.next()) {
+        throw new SQLException("Unable to read SQLite foreign-key setting");
+      }
+      return resultSet.getInt(1) != 0;
+    }
+  }
+
+  private static void setForeignKeys(Connection connection, boolean enabled)
+      throws SQLException {
+    try (Statement statement = connection.createStatement()) {
+      statement.execute("PRAGMA foreign_keys = " + (enabled ? "ON" : "OFF"));
+    }
+  }
+
+  private static void validateForeignKeyIntegrity(Connection connection)
+      throws SQLException {
+    try (Statement statement = connection.createStatement();
+        var violations = statement.executeQuery("PRAGMA foreign_key_check")) {
+      if (violations.next()) {
+        throw incompatibleDatabase(
+            "foreign-key violation found during schema migration");
+      }
     }
   }
 

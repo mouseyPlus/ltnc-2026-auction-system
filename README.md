@@ -24,7 +24,7 @@ Hệ thống được phát triển bằng ngôn ngữ **Java**, xây dựng gia
 * **Quản lý người dùng (User Management):** Phân quyền vai trò người dùng bao gồm `Bidder` (Người mua), `Seller` (Người bán) và `Admin` (Quản trị viên).
 * **Quản lý sản phẩm (Product Management):** Đăng mới, chỉnh sửa, xóa và quản lý trạng thái các mặt hàng đấu giá (Điện tử, Nghệ thuật, Phương tiện...).
 * **Tham gia đấu giá (Bidding Engine):** Đặt giá realtime, kiểm tra tính hợp lệ của bước giá, cập nhật người dẫn đầu tự động.
-* **Kết thúc phiên đấu giá:** Tự động đóng phiên khi hết thời gian, chuyển trạng thái phiên (`OPEN` $\rightarrow$ `RUNNING` $\rightarrow$ `FINISHED` $\rightarrow$ `PAID`/`CANCELED`) và xác định người thắng cuộc.
+* **Kết thúc phiên đấu giá:** Tự động đóng phiên khi hết thời gian, chuyển trạng thái phiên (`OPEN` $\rightarrow$ `RUNNING` $\rightarrow$ `FINISHED`, hoặc `CANCELED`) và xác định người thắng cuộc. Trạng thái thanh toán của đơn hàng được quản lý riêng.
 * **Xử lý đồng thời (Concurrency Handling):** Đảm bảo an toàn luồng (Thread-safe) tránh race condition, lost update khi nhiều người dùng cùng bấm đặt giá tại một mốc thời gian.
 * **Realtime Updates:** Cập nhật thông tin phiên đấu giá tới tất cả các Client đang theo dõi ngay lập tức thông qua giao tiếp Socket + Observer Pattern.
 * **Xử lý ngoại lệ & Kiểm thử:** Xây dựng bộ Custom Exceptions chuyên biệt và viết Unit Test (JUnit 5) đảm bảo logic nghiệp vụ hoạt động chính xác.

@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS AUCTIONS (
     start_time_utc TEXT NOT NULL,
     end_time_utc TEXT NOT NULL,
     status TEXT NOT NULL CHECK (
-        status IN ('OPEN', 'RUNNING', 'FINISHED', 'PAID', 'CANCELED')
+        status IN ('OPEN', 'RUNNING', 'FINISHED', 'CANCELED')
     ),
     CHECK (end_time_utc > start_time_utc),
     FOREIGN KEY (item_id) REFERENCES ITEMS (item_id) ON DELETE RESTRICT,

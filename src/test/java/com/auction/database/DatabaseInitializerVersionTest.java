@@ -90,12 +90,12 @@ class DatabaseInitializerVersionTest {
         ResultSet version =
             statement.executeQuery("PRAGMA user_version")) {
       assertTrue(version.next());
-      assertEquals(1, version.getInt(1));
+      assertEquals(2, version.getInt(1));
     }
   }
 
   @Test
-  void freshDatabaseInitializesAtVersionOne(@TempDir Path temporaryDirectory)
+  void freshDatabaseInitializesAtVersionTwo(@TempDir Path temporaryDirectory)
       throws Exception {
     DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
 
@@ -104,7 +104,7 @@ class DatabaseInitializerVersionTest {
         ResultSet resultSet =
             statement.executeQuery("PRAGMA user_version")) {
       assertTrue(resultSet.next());
-      assertEquals(1, resultSet.getInt(1));
+      assertEquals(2, resultSet.getInt(1));
     }
   }
 
@@ -123,7 +123,7 @@ class DatabaseInitializerVersionTest {
         ResultSet resultSet =
             statement.executeQuery("PRAGMA user_version")) {
       assertTrue(resultSet.next());
-      assertEquals(1, resultSet.getInt(1));
+      assertEquals(2, resultSet.getInt(1));
     }
   }
 
@@ -157,7 +157,131 @@ class DatabaseInitializerVersionTest {
       try (ResultSet versionResult =
           statement.executeQuery("PRAGMA user_version")) {
         assertTrue(versionResult.next());
-        assertEquals(1, versionResult.getInt(1));
+        assertEquals(2, versionResult.getInt(1));
+      }
+    }
+  }
+
+  @Test
+  void versionOneMigrationPreservesAuctionBidAndIndexData(
+      @TempDir Path temporaryDirectory) throws Exception {
+    try (Connection connection =
+        java.sql.DriverManager.getConnection(
+            "jdbc:sqlite:"
+                + temporaryDirectory.resolve("migration.db").toAbsolutePath());
+        Statement statement = connection.createStatement()) {
+      statement.executeUpdate(loadVersionOneSchema());
+      statement.executeUpdate(
+          "INSERT INTO USERS (user_id, username, email, phone, password_hash, "
+              + "display_name, created_at_utc) VALUES "
+              + "(1, 'user1', 'user1@example.com', '0900000001', 'hash', "
+              + "'User 1', '2026-01-01T00:00:00Z')");
+      statement.executeUpdate(
+          "INSERT INTO ITEMS (item_id, owner_id, name, category, created_at_utc) "
+              + "VALUES (10, 1, 'Item 10', 'ART', '2026-01-01T00:00:00Z')");
+      statement.executeUpdate(
+          "INSERT INTO AUCTIONS (auction_id, item_id, seller_id, "
+              + "starting_price_vnd, start_time_utc, end_time_utc, status) "
+              + "VALUES (20, 10, 1, 100, '2026-01-01T00:00:00Z', "
+              + "'2026-01-02T00:00:00Z', 'PAID'), "
+              + "(21, 10, 1, 200, '2026-01-01T00:00:00Z', "
+              + "'2026-01-02T00:00:00Z', 'FINISHED')");
+      statement.executeUpdate(
+          "INSERT INTO BIDS (bid_id, auction_id, bidder_id, amount_vnd, "
+              + "bid_time_utc) VALUES "
+              + "(30, 20, 1, 300, '2026-01-01T12:00:00Z')");
+      statement.execute("PRAGMA user_version = 1");
+
+      DatabaseInitializer.initialize(connection);
+
+      try (ResultSet auctions =
+          statement.executeQuery(
+              "SELECT auction_id, status FROM AUCTIONS ORDER BY auction_id")) {
+        assertTrue(auctions.next());
+        assertEquals(20, auctions.getInt("auction_id"));
+        assertEquals("FINISHED", auctions.getString("status"));
+        assertTrue(auctions.next());
+        assertEquals(21, auctions.getInt("auction_id"));
+        assertEquals("FINISHED", auctions.getString("status"));
+        assertFalse(auctions.next());
+      }
+      try (ResultSet bids =
+          statement.executeQuery(
+              "SELECT bid_id, auction_id FROM BIDS WHERE bid_id = 30")) {
+        assertTrue(bids.next());
+        assertEquals(30, bids.getInt("bid_id"));
+        assertEquals(20, bids.getInt("auction_id"));
+      }
+      try (ResultSet indexes =
+          statement.executeQuery(
+              "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' "
+                  + "AND name IN ('ux_auctions_active_item', "
+                  + "'idx_auctions_item_id', "
+                  + "'idx_auctions_status_start_time', "
+                  + "'idx_bids_auction_time', 'idx_bids_bidder_time', "
+                  + "'idx_bids_auction_amount')")) {
+        assertTrue(indexes.next());
+        assertEquals(6, indexes.getInt(1));
+      }
+      try (ResultSet violations =
+          statement.executeQuery("PRAGMA foreign_key_check")) {
+        assertFalse(violations.next());
+      }
+      try (ResultSet version =
+          statement.executeQuery("PRAGMA user_version")) {
+        assertTrue(version.next());
+        assertEquals(2, version.getInt(1));
+      }
+    }
+  }
+
+  @Test
+  void failedVersionOneMigrationRollsBackAllChanges(
+      @TempDir Path temporaryDirectory) throws Exception {
+    try (Connection connection =
+        java.sql.DriverManager.getConnection(
+            "jdbc:sqlite:"
+                + temporaryDirectory.resolve("migration-rollback.db").toAbsolutePath());
+        Statement statement = connection.createStatement()) {
+      statement.executeUpdate(loadVersionOneSchema());
+      statement.executeUpdate(
+          "INSERT INTO USERS (user_id, username, email, phone, password_hash, "
+              + "display_name, created_at_utc) VALUES "
+              + "(1, 'user1', 'user1@example.com', '0900000001', 'hash', "
+              + "'User 1', '2026-01-01T00:00:00Z')");
+      statement.executeUpdate(
+          "INSERT INTO ITEMS (item_id, owner_id, name, category, created_at_utc) "
+              + "VALUES (10, 1, 'Item 10', 'ART', '2026-01-01T00:00:00Z')");
+      statement.executeUpdate(
+          "INSERT INTO AUCTIONS (auction_id, item_id, seller_id, "
+              + "starting_price_vnd, start_time_utc, end_time_utc, status) "
+              + "VALUES (20, 10, 1, 100, '2026-01-01T00:00:00Z', "
+              + "'2026-01-02T00:00:00Z', 'PAID')");
+      statement.execute("PRAGMA foreign_keys = OFF");
+      statement.executeUpdate(
+          "INSERT INTO BIDS (bid_id, auction_id, bidder_id, amount_vnd, "
+              + "bid_time_utc) VALUES "
+              + "(30, 999, 1, 300, '2026-01-01T12:00:00Z')");
+      statement.execute("PRAGMA foreign_keys = ON");
+      statement.execute("PRAGMA user_version = 1");
+
+      assertThrows(SQLException.class, () -> DatabaseInitializer.initialize(connection));
+
+      try (ResultSet auction =
+          statement.executeQuery(
+              "SELECT status FROM AUCTIONS WHERE auction_id = 20")) {
+        assertTrue(auction.next());
+        assertEquals("PAID", auction.getString("status"));
+      }
+      try (ResultSet version =
+          statement.executeQuery("PRAGMA user_version")) {
+        assertTrue(version.next());
+        assertEquals(1, version.getInt(1));
+      }
+      try (ResultSet foreignKeys =
+          statement.executeQuery("PRAGMA foreign_keys")) {
+        assertTrue(foreignKeys.next());
+        assertEquals(1, foreignKeys.getInt(1));
       }
     }
   }
@@ -244,7 +368,7 @@ class DatabaseInitializerVersionTest {
 
     try (Connection connection = support.openConnection();
         Statement statement = connection.createStatement()) {
-      statement.execute("PRAGMA user_version = 2");
+      statement.execute("PRAGMA user_version = 3");
 
       SQLException failure =
           assertThrows(
@@ -254,13 +378,13 @@ class DatabaseInitializerVersionTest {
       try (ResultSet resultSet =
           statement.executeQuery("PRAGMA user_version")) {
         assertTrue(resultSet.next());
-        assertEquals(2, resultSet.getInt(1));
+        assertEquals(3, resultSet.getInt(1));
       }
     }
   }
 
   @Test
-  void versionOneDatabaseWithMissingUsersPrimaryKeyIsRejected(
+  void versionTwoDatabaseWithMissingUsersPrimaryKeyIsRejected(
       @TempDir Path temporaryDirectory) throws Exception {
     try (Connection connection =
         java.sql.DriverManager.getConnection(
@@ -270,7 +394,7 @@ class DatabaseInitializerVersionTest {
       String schema = loadSchema().replace(
           "user_id INTEGER PRIMARY KEY,", "user_id INTEGER,");
       statement.executeUpdate(schema);
-      statement.execute("PRAGMA user_version = 1");
+      statement.execute("PRAGMA user_version = 2");
 
       SQLException failure =
           assertThrows(
@@ -280,13 +404,13 @@ class DatabaseInitializerVersionTest {
       try (ResultSet version =
           statement.executeQuery("PRAGMA user_version")) {
         assertTrue(version.next());
-        assertEquals(1, version.getInt(1));
+        assertEquals(2, version.getInt(1));
       }
     }
   }
 
   @Test
-  void versionOneDatabaseWithMissingUserRolesForeignKeyIsRejected(
+  void versionTwoDatabaseWithMissingUserRolesForeignKeyIsRejected(
       @TempDir Path temporaryDirectory) throws Exception {
     try (Connection connection =
         java.sql.DriverManager.getConnection(
@@ -301,7 +425,7 @@ class DatabaseInitializerVersionTest {
               + "role TEXT NOT NULL "
               + "CHECK (role IN ('BIDDER', 'SELLER', 'ADMIN')), "
               + "PRIMARY KEY (user_id, role))");
-      statement.execute("PRAGMA user_version = 1");
+      statement.execute("PRAGMA user_version = 2");
 
       SQLException failure =
           assertThrows(
@@ -311,7 +435,7 @@ class DatabaseInitializerVersionTest {
       try (ResultSet version =
           statement.executeQuery("PRAGMA user_version")) {
         assertTrue(version.next());
-        assertEquals(1, version.getInt(1));
+        assertEquals(2, version.getInt(1));
       }
     }
   }
@@ -335,7 +459,7 @@ class DatabaseInitializerVersionTest {
               + "ON DELETE RESTRICT)");
       statement.execute(
           "PRAGMA foreign_key_check");
-      statement.execute("PRAGMA user_version = 1");
+      statement.execute("PRAGMA user_version = 2");
 
       SQLException failure =
           assertThrows(
@@ -361,7 +485,7 @@ class DatabaseInitializerVersionTest {
       statement.execute(
           "CREATE UNIQUE INDEX ux_phone_partial "
               + "ON USERS (phone) WHERE phone <> ''");
-      statement.execute("PRAGMA user_version = 1");
+      statement.execute("PRAGMA user_version = 2");
 
       SQLException failure =
           assertThrows(
@@ -385,7 +509,7 @@ class DatabaseInitializerVersionTest {
           "CREATE UNIQUE INDEX ux_auctions_active_item "
               + "ON AUCTIONS (item_id) "
               + "WHERE status IN ('OPEN', 'RUNNING') AND 1 = 0");
-      statement.execute("PRAGMA user_version = 1");
+      statement.execute("PRAGMA user_version = 2");
 
       SQLException failure =
           assertThrows(
@@ -414,7 +538,7 @@ class DatabaseInitializerVersionTest {
       throws Exception {
     String original =
         "status TEXT NOT NULL CHECK (\n"
-            + "        status IN ('OPEN', 'RUNNING', 'FINISHED', 'PAID', 'CANCELED')\n"
+            + "        status IN ('OPEN', 'RUNNING', 'FINISHED', 'CANCELED')\n"
             + "    )";
     assertSchemaCheckIsRequired(
         temporaryDirectory,
@@ -462,7 +586,7 @@ class DatabaseInitializerVersionTest {
           "Malformed schema still contains replaced constraint");
 
       statement.executeUpdate(malformedSchema);
-      statement.execute("PRAGMA user_version = 1");
+      statement.execute("PRAGMA user_version = 2");
 
       SQLException failure =
           assertThrows(
@@ -504,5 +628,17 @@ class DatabaseInitializerVersionTest {
       }
       return new String(input.readAllBytes(), StandardCharsets.UTF_8);
     }
+  }
+
+  private String loadVersionOneSchema() throws IOException {
+    String schema = loadSchema();
+    String currentStatuses =
+        "status IN ('OPEN', 'RUNNING', 'FINISHED', 'CANCELED')";
+    String versionOneStatuses =
+        "status IN ('OPEN', 'RUNNING', 'FINISHED', 'PAID', 'CANCELED')";
+    if (!schema.contains(currentStatuses)) {
+      throw new IOException("Current auction status constraint was not found");
+    }
+    return schema.replace(currentStatuses, versionOneStatuses);
   }
 }

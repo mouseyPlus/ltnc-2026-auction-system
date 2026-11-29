@@ -108,7 +108,6 @@ Các quy tắc sau là chuẩn chung cho Backend và Network:
 | `OPEN` | Đang chờ đến thời điểm bắt đầu; **không nhận bid** |
 | `RUNNING` | Đang diễn ra; nhận bid nếu còn trong thời gian đấu giá |
 | `FINISHED` | Đã kết thúc; không nhận bid |
-| `PAID` | Đã hoàn tất thanh toán; không nhận bid |
 | `CANCELED` | Đã hủy; không nhận bid |
 | Thời gian nhận bid | `startTimeUtc <= now < endTimeUtc` và status phải là `RUNNING` |
 | Bidder | Không được là Seller của chính auction |
@@ -169,7 +168,25 @@ Yêu cầu bổ sung:
 
 **Điểm cần sửa trong domain hiện tại:** tách bước validate bid khỏi bước ghi nhận bid đã persist. `Auction.placeBid()` không được tự notify Observer trước khi Service xác nhận database commit thành công. Có thể bổ sung API nội bộ như `validateBid(...)` và `recordPersistedBid(...)`; tên cụ thể do implementation quyết định nhưng phải giữ đúng semantics trên.
 
-### 2.5. Lifecycle và Scheduler
+### 2.5. Auction order và thanh toán (MVP)
+
+- Khi auction kết thúc và có người thắng, Service tạo đúng một `AuctionOrder` cho auction,
+  với `PaymentStatus.PENDING`. Auction không có người thắng thì không tạo order.
+- `paymentDueAt` là `endTimeUtc` cộng 24 giờ. Thanh toán thành công chỉ hợp lệ khi thời điểm
+  hiện tại còn trước deadline và chỉ chuyển `PENDING → PAID`.
+- Nếu hiện tại lớn hơn hoặc bằng `paymentDueAt` mà order chưa thanh toán, order chuyển
+  `PENDING → EXPIRED`. `PAID` và `EXPIRED` là trạng thái cuối; order `EXPIRED` không được
+  thanh toán muộn.
+- Auction luôn giữ `FINISHED` sau khi kết thúc, bất kể order đang `PENDING`, `PAID` hay
+  `EXPIRED`. Trạng thái thanh toán không thay đổi `AuctionStatus`.
+- Mỗi auction có tối đa một order. MVP không có refund, trạng thái `FAILED`, hoặc tự động
+  trao sản phẩm cho bidder xếp thứ hai.
+- Sau khi order `EXPIRED`, seller có thể tự tạo auction mới cho sản phẩm; hệ thống không tự
+  tạo auction mới.
+- Chưa tích hợp payment gateway hoặc UI cart. Các quy tắc này là hợp đồng chuẩn bị cho
+  `AuctionService`, không yêu cầu xây payment subsystem trong giai đoạn này.
+
+### 2.6. Lifecycle và Scheduler
 
 - Backend Service sở hữu logic `startAuction` và `closeAuction`.
 - Scheduler chỉ làm nhiệm vụ tìm các auction đến hạn rồi gọi Service; không tự sửa `Auction.status` và không truy cập DAO để tự xử lý nghiệp vụ.
@@ -179,7 +196,7 @@ Yêu cầu bổ sung:
 - Khoảng polling mặc định 1 giây, có thể cấu hình. Dùng `Clock` có thể inject để unit test thời gian ổn định.
 - Nếu cần truy vấn auction đến hạn, bổ sung method phù hợp trong DAO thay vì load toàn bộ dữ liệu ở mỗi tick.
 
-### 2.6. Observer / event
+### 2.7. Observer / event
 
 Backend phát các event tối thiểu:
 

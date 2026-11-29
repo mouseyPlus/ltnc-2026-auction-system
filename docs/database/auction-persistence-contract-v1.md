@@ -1,10 +1,10 @@
-# Auction and Bid Persistence Contract v1
+# Auction and Bid Persistence Contract
 
 This contract defines the persistence boundary between the Backend and Database
-modules. The `Auction`, `Bid`, and `AuctionStatus` models already exist in the
-Backend Core feature branch; their persistence implementations belong to the
-Database feature branch. Column mappings and database constraints below reflect
-`src/main/resources/db/schema.sql`, which remains unchanged.
+modules. The `Auction`, `Bid`, and status models are part of the Backend;
+their persistence implementations belong to the Database module. Column
+mappings and database constraints below reflect
+`src/main/resources/db/schema.sql` (schema version 2).
 
 ## Field mappings
 
@@ -18,7 +18,7 @@ Database feature branch. Column mappings and database constraints below reflect
 | `starting_price_vnd` | `startingPrice: Long` | `NOT NULL`; must be `>= 0` |
 | `start_time_utc` | `startTimeUtc: Instant` | `NOT NULL`; UTC text |
 | `end_time_utc` | `endTimeUtc: Instant` | `NOT NULL`; must be after `start_time_utc` |
-| `status` | `status: AuctionStatus` | `NOT NULL`; text restricted to the values below |
+| `status` | `status: AuctionStatus` | `NOT NULL`; `OPEN`, `RUNNING`, `FINISHED`, or `CANCELED` |
 
 The Backend `Auction` constructor must apply the same starting-price rule as the
 schema: zero is allowed; negative values are not. The Auction constructor and database schema both allow a
@@ -69,13 +69,40 @@ internal list. These model methods must be implemented in the Backend Core branc
 Persist `AuctionStatus` by its exact, case-sensitive enum name; reconstruct it
 from the same text. Do not persist ordinal values.
 
-| Enum value | Database text |
+| `AuctionStatus` value | Database text |
 |---|---|
 | `OPEN` | `OPEN` |
 | `RUNNING` | `RUNNING` |
 | `FINISHED` | `FINISHED` |
-| `PAID` | `PAID` |
 | `CANCELED` | `CANCELED` |
+
+`PaymentStatus` belongs to an `AuctionOrder`, not to an Auction. Its values
+are `PENDING`, `PAID`, and `EXPIRED`; the auction status remains `FINISHED`
+regardless of payment progress.
+
+### MVP order and payment rules
+
+When an auction ends with a winning bidder, the system creates at most one
+`AuctionOrder` for that auction with `PaymentStatus.PENDING`. The payment
+deadline (`paymentDueAt`) is 24 hours after the auction's `endTimeUtc`.
+Successful payment is allowed only before the deadline and changes status from
+`PENDING` to `PAID`. At or after the deadline, an unpaid order changes from
+`PENDING` to `EXPIRED` and cannot be paid late. `PAID` and `EXPIRED` are
+terminal states.
+
+An auction without a winner does not create an order. The MVP has no refunds,
+`FAILED` payment state, or automatic award to the next-highest bidder. After an
+order expires, the seller may manually create a new auction for the product;
+the system does not create one automatically. Payment gateway and cart/UI
+integration are outside this contract's current implementation scope.
+
+### Schema migration
+
+Fresh databases are initialized directly at schema version 2. Initialization
+migrates version 1 by rebuilding `AUCTIONS` transactionally, converting legacy
+`PAID` auction statuses to `FINISHED`, preserving auction IDs, bids, foreign-key
+relationships, and schema indexes, and updating `user_version` only on commit.
+On migration failure, changes are rolled back.
 
 ## Constraints and DAO contract
 
@@ -83,7 +110,7 @@ The schema requires Auction start and end times and enforces
 `end_time_utc > start_time_utc`. It permits at most one `OPEN` or `RUNNING` auction per item;
 historical auctions in other statuses may coexist. Auction item/seller and Bid
 auction/bidder references must exist. Bid amounts must be positive. These foreign
-keys use `ON DELETE RESTRI CT`, so persistence must not physically delete
+keys use `ON DELETE RESTRICT`, so persistence must not physically delete
 referenced auctions or bids. SQLite foreign-key enforcement must be enabled for
 each connection.
 

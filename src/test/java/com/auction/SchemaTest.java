@@ -137,6 +137,17 @@ class SchemaTest {
         }
     }
 
+    @Test
+    void auctionStatusRejectsPaid() throws Exception {
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+            executeSchema(connection);
+            insertValidUser(connection, 1, "0900000001");
+            insertValidItem(connection, 1, 1);
+
+            assertThrows(SQLException.class, () -> insertAuction(connection, 1, 1, "PAID"));
+        }
+    }
+
     private void insertValidUser(Connection connection, int userId, String phone) throws SQLException {
         executeUpdate(connection, """
                 INSERT INTO USERS (
