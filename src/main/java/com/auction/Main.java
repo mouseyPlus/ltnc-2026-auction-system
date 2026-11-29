@@ -29,7 +29,10 @@ public class Main extends Application {
             );
 
             if (loadedFont != null) {
-                System.out.println("Loaded: " + loadedFont.getName());
+                System.out.println(
+                        "Loaded: " + loadedFont.getName()
+                                + " | Family: " + loadedFont.getFamily()
+                );
             } else {
                 System.out.println("Failed: " + font);
             }
@@ -44,7 +47,7 @@ public class Main extends Application {
                 Main.class.getResource("/com/auction/fxml/home.fxml")
         );
 
-        Scene scene = new Scene(loader.load(), 900, 600);
+        Scene scene = new Scene(loader.load(), 1440, 900);
 
         scene.getStylesheets().add(
                 Main.class.getResource("/com/auction/css/style.css")

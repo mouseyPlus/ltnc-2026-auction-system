@@ -309,19 +309,21 @@ public class SignUpController {
 
     private void openLogin(ActionEvent event) throws IOException {
         FXMLLoader loader = new FXMLLoader(
-                getClass().getResource("/com/auction/fxml/login.fxml")
+                getClass().getResource(
+                        "/com/auction/fxml/login.fxml"
+                )
         );
 
-        Scene scene = new Scene(loader.load(), 900, 600);
-        scene.getStylesheets().add(
-                getClass().getResource("/com/auction/css/style.css")
-                        .toExternalForm()
-        );
+        Scene scene = ((Node) event.getSource()).getScene();
+        Stage stage = (Stage) scene.getWindow();
 
-        Stage stage = (Stage) ((Node) event.getSource())
-                .getScene().getWindow();
+        scene.setRoot(loader.load());
 
-        stage.setScene(scene);
-        stage.setTitle("Online Auction - Login");
+        stage.setTitle("Online Auction - Sign In");
+    }
+
+    @FXML
+    private void handleClose(ActionEvent event) throws IOException {
+        openLogin(event);
     }
 }

@@ -8,150 +8,157 @@
 <?import javafx.scene.control.PasswordField?>
 <?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.control.TextField?>
+<?import javafx.scene.image.Image?>
+<?import javafx.scene.image.ImageView?>
+<?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
 <?import javafx.scene.text.Font?>
 
-<HBox prefHeight="680.0" prefWidth="1050.0" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.auction.controller.SignUpController">
-   <children>
-      <VBox prefHeight="680.0" prefWidth="420.0" spacing="20.0" style="-fx-background-color: #142B50;">
+
+<BorderPane prefHeight="900.0" prefWidth="1440.0" style="-fx-background-color: #FFFFFF;" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.auction.controller.SignUpController">
+   <center>
+      <HBox alignment="CENTER" prefHeight="900.0" prefWidth="1440.0" style="-fx-background-color: #FFFFFF;">
          <children>
-            <HBox prefHeight="2.0" prefWidth="380.0">
-               <children>
-                  <Label lineSpacing="10.0" text="⚒ " textFill="WHITE">
-                     <font>
-                        <Font size="19.0" />
-                     </font>
-                  </Label>
-                  <Label alignment="TOP_LEFT" text="AUCTIONFLOW" textFill="WHITE">
-                     <font>
-                        <Font name="Segoe UI Bold" size="18.0" />
-                     </font>
-                  </Label>
-               </children>
-            </HBox>
-            <Region prefHeight="158.0" prefWidth="380.0" VBox.vgrow="ALWAYS" />
-            <Label prefHeight="39.0" prefWidth="183.0" text="Bid smarter." textFill="WHITE">
-               <font>
-                  <Font name="Segoe UI Bold" size="30.0" />
-               </font>
-            </Label>
-            <Label text="Win better." textFill="WHITE">
-               <font>
-                  <Font name="Segoe UI Bold" size="30.0" />
-               </font>
-            </Label>
-            <Label lineSpacing="8.0" maxHeight="60.0" maxWidth="360.0" prefHeight="60.0" prefWidth="300.0" text="Discover valuable items and join live auctions with confidence." textFill="WHITE" textOverrun="CLIP" wrapText="true">
-               <font>
-                  <Font name="Segoe UI" size="14.0" />
-               </font>
-            </Label>
-            <Region prefHeight="200.0" prefWidth="200.0" VBox.vgrow="ALWAYS" />
-            <Label text="ONLINE AUCTION SYSTEM" textFill="#93c5fd">
-               <font>
-                  <Font name="Segoe UI" size="13.0" />
-               </font>
-            </Label>
+            <ScrollPane fitToHeight="true" fitToWidth="true" hbarPolicy="NEVER" maxWidth="1.7976931348623157E308" prefHeight="900.0" prefWidth="1440.0" style="-fx-background-color: white; -fx-border-width: 0; -fx-padding: 0;" styleClass="main-scroll-pane" HBox.hgrow="ALWAYS">
+               <content>
+                  <VBox alignment="TOP_CENTER" prefWidth="1440.0" spacing="20.0" style="-fx-background-color: #FFFFFF;" styleClass="login-container">
+                  
+                      <padding>
+                          <Insets bottom="40.0" left="40.0" right="40.0" top="40.0" />
+                      </padding>
+                  
+                      <Label styleClass="app-title" text="Create an account" textFill="#171717">
+                        <font>
+                           <Font name="Cormorant Garamond Regular" size="46.0" />
+                        </font>
+                     </Label>
+                      <Label styleClass="subtitle" text="Join AuctionFlow and discover exceptional collections." textFill="#666666">
+                        <font>
+                           <Font name="Inter 18pt Italic" size="12.0" />
+                        </font>
+                     </Label>
+                  
+                      <VBox maxWidth="-Infinity" prefWidth="560.0" spacing="12.0">
+                          <TextField fx:id="usernameField" maxWidth="1.7976931348623157E308" prefHeight="48.0" prefWidth="560.0" promptText="Username" style="-fx-background-color: transparent; -fx-background-radius: 0; -fx-border-color: transparent transparent #CCCCCC transparent; -fx-border-radius: 5; -fx-border-width: 0 0 1 0; -fx-padding: 12 0 12 0;">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="14.0" />
+                           </font>
+                        </TextField>
+                        <Label fx:id="usernameErrorLabel" textFill="#b42318" wrapText="true" />
+                          <TextField fx:id="phoneField" focusTraversable="false" prefHeight="32.0" promptText="Phone number" style="-fx-background-color: transparent; -fx-background-radius: 0; -fx-border-color: transparent transparent #CCCCCC transparent; -fx-border-width: 0 0 1 0; -fx-padding: 12 0 12 0;">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="14.0" />
+                           </font>
+                        </TextField>
+                        <Label fx:id="phoneErrorLabel" textFill="#b42318" wrapText="true" />
+                          <TextField fx:id="emailField" prefHeight="32.0" promptText="Email address" style="-fx-background-color: transparent; -fx-background-radius: 0; -fx-border-color: transparent transparent #CCCCCC transparent; -fx-border-width: 0 0 1 0; -fx-padding: 12 0 12 0;">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="14.0" />
+                           </font>
+                        </TextField>
+                        <Label fx:id="emailErrorLabel" textFill="#b42318" wrapText="true" />
+                  
+                          <StackPane>
+                              <PasswordField fx:id="passwordField" prefHeight="32.0" promptText="Password" style="-fx-background-color: transparent; -fx-background-radius: 0; -fx-border-color: transparent transparent #CCCCCC transparent; -fx-border-width: 0 0 1 0; -fx-padding: 12 0 12 0;">
+                              <font>
+                                 <Font name="Inter 18pt Regular" size="14.0" />
+                              </font>
+                           </PasswordField>
+                              <TextField fx:id="visiblePasswordField" managed="false" prefHeight="32.0" promptText="Password" style="-fx-background-color: transparent; -fx-background-radius: 0; -fx-border-color: transparent transparent #CCCCCC transparent; -fx-border-width: 0 0 1 0; -fx-padding: 12 0 12 0;" visible="false">
+                              <font>
+                                 <Font name="Inter 18pt Regular" size="14.0" />
+                              </font>
+                           </TextField>
+                          </StackPane>
+                        <Label fx:id="passwordErrorLabel" textFill="#b42318" wrapText="true" />
+                  
+                          <StackPane>
+                              <PasswordField fx:id="confirmPasswordField" prefHeight="32.0" promptText="Confirm password" style="-fx-background-color: transparent; -fx-background-radius: 0; -fx-border-color: transparent transparent #CCCCCC transparent; -fx-border-width: 0 0 1 0; -fx-padding: 12 0 12 0;">
+                              <font>
+                                 <Font name="Inter 18pt Regular" size="14.0" />
+                              </font>
+                           </PasswordField>
+                              <TextField fx:id="visibleConfirmPasswordField"
+                                         managed="false"
+                                         prefHeight="32.0"
+                                         promptText="Confirm password"
+                                         style="-fx-background-color: transparent; -fx-background-radius: 0; -fx-border-color: transparent transparent #CCCCCC transparent; -fx-border-radius: 5; -fx-border-width: 0 0 1 0; -fx-padding: 12 0 12 0;"
+                                         visible="false">
+                                  <font>
+                                      <Font name="Inter 18pt Regular" size="14.0" />
+                                  </font>
+                              </TextField>
+                          </StackPane>
+                        <Label fx:id="confirmPasswordErrorLabel" textFill="#b42318" wrapText="true" />
+                  
+                          <CheckBox fx:id="showPasswordCheckBox" style="-fx-cursor: hand;" styleClass="signup-checkbox" text="Show passwords" textFill="#333333">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="13.0" />
+                           </font>
+                        </CheckBox>
+                  
+                          <Label styleClass="hint-label" text="At least 8 characters, uppercase, lowercase, number and special character" wrapText="true">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="12.0" />
+                           </font>
+                        </Label>
+                  
+                          <Button maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minHeight="-Infinity" onAction="#handleRegister" prefHeight="48.0" prefWidth="560.0" style="-fx-background-color: #142B50; -fx-background-radius: 30; -fx-border-width: 0; -fx-cursor: hand;" styleClass="login-button" text="CREATE ACCOUNT" textFill="WHITE" textOverrun="WORD_ELLIPSIS">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="14.0" />
+                           </font>
+                        </Button>
+                  
+                          <Label fx:id="messageLabel" styleClass="error-label" wrapText="true" />
+                  
+                          <HBox alignment="CENTER" spacing="5">
+                              <Label text="Already have an account?">
+                              <font>
+                                 <Font name="Inter 18pt Italic" size="13.0" />
+                              </font>
+                           </Label>
+                              <Hyperlink onAction="#handleBackToLogin" styleClass="auth-link" text="Sign in" textFill="#142b50" underline="true">
+                              <font>
+                                 <Font name="Inter 18pt Italic" size="13.0" />
+                              </font>
+                           </Hyperlink>
+                          </HBox>
+                        <padding>
+                           <Insets top="20.0" />
+                        </padding>
+                  
+                      </VBox>
+                  </VBox>
+               </content>
+            </ScrollPane>
          </children>
+      </HBox>
+   </center>
+   <top>
+      <HBox maxWidth="1.7976931348623157E308" minHeight="-Infinity" prefHeight="80.0" spacing="20.0" style="-fx-background-color: #FFFFFF; -fx-border-color: transparent transparent #E5E5E5 transparent; -fx-border-width: 0 0 1 0;" BorderPane.alignment="CENTER_LEFT">
          <padding>
-            <Insets bottom="20.0" left="20.0" right="20.0" top="20.0" />
+            <Insets left="20.0" right="15.0" top="15.0" />
          </padding>
-      </VBox>
-      <ScrollPane fitToWidth="true" hbarPolicy="NEVER" prefHeight="680.0" prefWidth="630.0" HBox.hgrow="ALWAYS">
-         <content>
-            <VBox alignment="CENTER" prefHeight="680.0" prefWidth="630.0" spacing="14" styleClass="login-container">
-            
-                <padding>
-                    <Insets bottom="25" left="40" right="40" top="25" />
-                </padding>
-            
-                <Label styleClass="app-title" text="SIGN UP" textFill="#142b50">
-                  <font>
-                     <Font name="Segoe UI Bold" size="30.0" />
-                  </font></Label>
-                <Label styleClass="subtitle" text="Create your auction account">
-                  <font>
-                     <Font name="Segoe UI Italic" size="12.0" />
-                  </font></Label>
-            
-                <VBox maxWidth="380" spacing="8">
-            
-                    <Label text="Username">
-                     <font>
-                        <Font name="Segoe UI Semibold" size="13.0" />
-                     </font></Label>
-                    <TextField fx:id="usernameField" prefHeight="32.0" promptText="Enter your username" style="-fx-background-color: #EFF6FF; -fx-background-radius: 10; -fx-border-color: #BFDBFE; -fx-border-radius: 5; -fx-border-width: 1; -fx-padding: 0 48 0 14;">
-                     <font>
-                        <Font name="Segoe UI" size="12.0" />
-                     </font></TextField>
-                  <Label fx:id="usernameErrorLabel" wrapText="true" />
-            
-                    <Label text="Phone number">
-                     <font>
-                        <Font name="Segoe UI Semibold" size="13.0" />
-                     </font></Label>
-                    <TextField fx:id="phoneField" prefHeight="32.0" promptText="Enter your phone number" style="-fx-background-color: #EFF6FF; -fx-background-radius: 10; -fx-border-color: #BFDBFE; -fx-border-radius: 5; -fx-border-width: 1; -fx-padding: 0 48 0 14;" />
-                  <Label fx:id="phoneErrorLabel" wrapText="true" />
-            
-                    <Label text="Email">
-                     <font>
-                        <Font name="Segoe UI Semibold" size="13.0" />
-                     </font></Label>
-                    <TextField fx:id="emailField" prefHeight="32.0" promptText="Enter your email address" style="-fx-background-color: #EFF6FF; -fx-background-radius: 10; -fx-border-color: #BFDBFE; -fx-border-radius: 5; -fx-border-width: 1; -fx-padding: 0 48 0 14;" />
-                  <Label fx:id="emailErrorLabel" wrapText="true" />
-            
-                    <Label text="Password">
-                     <font>
-                        <Font name="Segoe UI Semibold" size="13.0" />
-                     </font></Label>
-            
-                    <StackPane>
-                        <PasswordField fx:id="passwordField" prefHeight="32.0" promptText="Create a strong password" style="-fx-background-color: #EFF6FF; -fx-background-radius: 10; -fx-border-color: #BFDBFE; -fx-border-radius: 5; -fx-border-width: 1; -fx-padding: 0 48 0 14;" />
-                        <TextField fx:id="visiblePasswordField" managed="false" prefHeight="32.0" promptText="Create a strong password" style="-fx-background-color: #EFF6FF; -fx-background-radius: 10; -fx-background-color: #BFDBFE; -fx-border-radius: 5; -fx-border-width: 1; -fx-padding: 0 48 0 14;" visible="false" />
-                    </StackPane>
-                  <Label fx:id="passwordErrorLabel" wrapText="true" />
-            
-                    <Label text="Confirm password">
-                     <font>
-                        <Font name="Segoe UI Semibold" size="13.0" />
-                     </font></Label>
-            
-                    <StackPane>
-                        <PasswordField fx:id="confirmPasswordField" prefHeight="32.0" promptText="Re-enter your password" style="-fx-background-color: #EFF6FF; -fx-background-radius: 10; -fx-border-color: #BFDBFE; -fx-border-radius: 5; -fx-border-width: 1; -fx-padding: 0 48 0 14;" />
-                        <TextField fx:id="visibleConfirmPasswordField" managed="false" prefHeight="32.0" promptText="Re-enter your password" style="-fx-background-color: #EFF6FF; -fx-background-radius: 10; -fx-border-color: #BFDBFE; -fx-border-radius: 5; -fx-border-width: 1; -fx-padding: 0 48 0 14;" visible="false" />
-                    </StackPane>
-                  <Label fx:id="confirmPasswordErrorLabel" wrapText="true" />
-            
-                    <CheckBox fx:id="showPasswordCheckBox" text="Show passwords" />
-            
-                    <Label styleClass="hint-label" text="At least 8 characters, uppercase, lowercase, number and special character" wrapText="true">
-                     <font>
-                        <Font name="Segoe UI Italic" size="12.0" />
-                     </font></Label>
-            
-                    <Button maxWidth="Infinity" onAction="#handleRegister" prefHeight="34.0" style="-fx-background-color: #DBEAFE; -fx-background-radius: 10; -fx-border-color: #93C5FD; -fx-border-radius: 5; -fx-border-width: 1; -fx-text-fill: #1D4ED8; -fx-cursor: hand;" styleClass="login-button" text="SIGN UP" textOverrun="WORD_ELLIPSIS">
-                     <font>
-                        <Font name="System Bold" size="15.0" />
-                     </font></Button>
-            
-                    <Label fx:id="messageLabel" styleClass="error-label" wrapText="true" />
-            
-                    <HBox alignment="CENTER" spacing="5">
-                        <Label text="Already have an account?">
-                        <font>
-                           <Font name="Segoe UI Italic" size="12.0" />
-                        </font></Label>
-                        <Hyperlink onAction="#handleBackToLogin" styleClass="auth-link" text="Log in" underline="true">
-                        <font>
-                           <Font name="Segoe UI Italic" size="12.0" />
-                        </font></Hyperlink>
-                    </HBox>
-            
-                </VBox>
-            </VBox>
-         </content>
-      </ScrollPane>
-   </children>
-</HBox>
+         <children>
+            <Label text="AUCTIONFLOW" textFill="#142b50">
+               <font>
+                  <Font name="Bodoni Moda 28pt Regular" size="30.0" />
+               </font>
+            </Label>
+            <Region prefHeight="200.0" prefWidth="200.0" HBox.hgrow="ALWAYS" />
+            <Button fx:id="closeButton" mnemonicParsing="false" onAction="#handleClose" prefHeight="34.0" prefWidth="34.0" style="-fx-background-color: transparent; -fx-padding: 0; -fx-cursor: hand;">
+               <graphic>
+                  <ImageView fitHeight="34.0" fitWidth="34.0" pickOnBounds="true" preserveRatio="true">
+                     <image>
+                        <Image url="@../image/x.png" />
+                     </image>
+                  </ImageView>
+               </graphic>
+            </Button>
+         </children>
+      </HBox>
+   </top>
+</BorderPane>

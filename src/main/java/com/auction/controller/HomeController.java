@@ -522,11 +522,6 @@ public class HomeController {
 
     @FXML
     private void handleAccount() {
-        if (username != null && !username.isBlank()) {
-            System.out.println("Logged in as: " + username);
-            return;
-        }
-
         try {
             FXMLLoader loader = new FXMLLoader(
                     getClass().getResource(
@@ -534,18 +529,11 @@ public class HomeController {
                     )
             );
 
-            Scene scene = new Scene(loader.load());
+            Scene scene = accountButton.getScene();
+            Stage stage = (Stage) scene.getWindow();
 
-            scene.getStylesheets().add(
-                    getClass().getResource(
-                            "/com/auction/css/style.css"
-                    ).toExternalForm()
-            );
+            scene.setRoot(loader.load());
 
-            Stage stage = (Stage)
-                    accountButton.getScene().getWindow();
-
-            stage.setScene(scene);
             stage.setTitle("Online Auction - Sign In");
 
         } catch (IOException e) {

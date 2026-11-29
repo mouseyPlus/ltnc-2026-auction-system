@@ -1,48 +1,32 @@
 .login-container {
-    -fx-background-color: #f4f6fb;
-    -fx-font-family: "Segoe UI";
-}
-
-.app-title {
-    -fx-font-size: 32px;
-    -fx-font-weight: bold;
-    -fx-text-fill: #1e293b;
-}
-
-.subtitle {
-    -fx-font-size: 17px;
-    -fx-text-fill: #64748b;
-}
-
-.text-field,
-.password-field {
     -fx-background-color: white;
-    -fx-border-color: #cbd5e1;
-    -fx-border-radius: 7;
-    -fx-background-radius: 7;
-    -fx-padding: 12;
-    -fx-font-size: 14px;
 }
 
 .login-button {
-    -fx-background-color: #2563eb;
+    -fx-background-color: #142B50;
+    -fx-background-radius: 30;
     -fx-text-fill: white;
-    -fx-font-size: 15px;
-    -fx-font-weight: bold;
-    -fx-background-radius: 7;
-    -fx-padding: 12;
     -fx-cursor: hand;
 }
 
-.login-button:hover {
-    -fx-background-color: #1d4ed8;
-}
-
-.message-label {
-    -fx-text-fill: #475569;
+.auth-link {
+    -fx-font-family: "Inter";
+    -fx-font-style: italic;
     -fx-font-size: 13px;
+    -fx-font-weight: normal;
+    -fx-text-fill: #142B50;
+    -fx-border-color: transparent;
+    -fx-cursor: hand;
 }
 
+.error-label {
+    -fx-text-fill: #B42318;
+    -fx-font-size: 12px;
+}
+
+.hint-label {
+    -fx-text-fill: #888888;
+}
 .root {
     -fx-font-smoothing-type: gray;
 }
@@ -200,4 +184,38 @@
     -fx-border-color: #142B50;
 }
 
+.signup-checkbox {
+    -fx-font-family: "Inter";
+    -fx-font-size: 13px;
+    -fx-text-fill: #555555;
+    -fx-cursor: hand;
+    -fx-label-padding: 0 0 0 8;
+}
+
+.signup-checkbox > .box {
+    -fx-background-color: white;
+    -fx-background-insets: 0;
+    -fx-background-radius: 3;
+    -fx-border-color: #B0B0B0;
+    -fx-border-radius: 3;
+    -fx-border-width: 1;
+    -fx-padding: 3;
+}
+
+.signup-checkbox > .box > .mark {
+    -fx-background-color: transparent;
+}
+
+.signup-checkbox:hover > .box {
+    -fx-border-color: #142B50;
+}
+
+.signup-checkbox:selected > .box {
+    -fx-background-color: #142B50;
+    -fx-border-color: #142B50;
+}
+
+.signup-checkbox:selected > .box > .mark {
+    -fx-background-color: white;
+}
 

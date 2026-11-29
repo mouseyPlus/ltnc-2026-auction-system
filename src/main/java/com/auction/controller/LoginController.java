@@ -69,19 +69,14 @@ public class LoginController {
                 getClass().getResource("/com/auction/fxml/home.fxml")
         );
 
-        Scene scene = new Scene(loader.load(), 900, 600);
-        scene.getStylesheets().add(
-                getClass().getResource("/com/auction/css/style.css")
-                        .toExternalForm()
-        );
+        Scene scene = ((Node) event.getSource()).getScene();
+        Stage stage = (Stage) scene.getWindow();
+
+        scene.setRoot(loader.load());
 
         HomeController controller = loader.getController();
         controller.setUsername(username);
 
-        Stage stage = (Stage) ((Node) event.getSource())
-                .getScene().getWindow();
-
-        stage.setScene(scene);
         stage.setTitle("Online Auction - Home");
     }
 
@@ -91,16 +86,11 @@ public class LoginController {
                 getClass().getResource("/com/auction/fxml/signup.fxml")
         );
 
-        Scene scene = new Scene(loader.load(), 900, 600);
-        scene.getStylesheets().add(
-                getClass().getResource("/com/auction/css/style.css")
-                        .toExternalForm()
-        );
+        Scene scene = ((Node) event.getSource()).getScene();
+        Stage stage = (Stage) scene.getWindow();
 
-        Stage stage = (Stage) ((Node) event.getSource())
-                .getScene().getWindow();
+        scene.setRoot(loader.load());
 
-        stage.setScene(scene);
         stage.setTitle("Online Auction - Sign Up");
     }
 

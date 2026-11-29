@@ -42,6 +42,9 @@
                <font>
                   <Font name="Cormorant Garamond Regular" size="17.0" />
                </font>
+               <VBox.margin>
+                  <Insets top="-14.0" />
+               </VBox.margin>
             </Label>
             <VBox alignment="CENTER" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="-Infinity" prefWidth="360.0" spacing="16.0">
                <children>
@@ -92,7 +95,7 @@
                            </font>
                         </Label>
                         <Label text="|" />
-                        <Hyperlink onAction="#handleSignUp" style="-fx-font-style: italic;" styleClass="auth-link" text="Sign up" underline="true">
+                        <Hyperlink onAction="#handleSignUp" styleClass="auth-link" text="Sign up" underline="true">
                            <font>
                               <Font name="Inter 18pt Regular" size="13.0" />
                            </font>
