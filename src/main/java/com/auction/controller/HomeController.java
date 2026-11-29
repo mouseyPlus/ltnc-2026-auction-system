@@ -14,11 +14,29 @@ import java.io.IOException;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
+import com.auction.ui.model.Auction;
+import com.auction.ui.service.MockAuctionService;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import javafx.scene.layout.GridPane;
+import javafx.scene.shape.Rectangle;
+import javafx.geometry.Rectangle2D;
+
+import java.util.List;
 
 public class HomeController {
 
     @FXML
     private VBox monthSidebar;
+
+    @FXML
+    private GridPane auctionGrid;
+
+    private final MockAuctionService auctionService =
+            new MockAuctionService();
+
+    private static final DateTimeFormatter DATE_FORMAT =
+            DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
 
     private String username;
 
@@ -33,6 +51,7 @@ public class HomeController {
     @FXML
     private void initialize() {
         renderMonths();
+        renderAuctions();
     }
 
     public void setUsername(String username) {
@@ -86,6 +105,8 @@ public class HomeController {
             YearMonth month = startMonth.plusMonths(i);
             addMonthRow(month, i);
         }
+
+
     }
 
     private void addMonthRow(YearMonth month, int index) {
@@ -134,6 +155,7 @@ public class HomeController {
             row.setOnMouseClicked(event -> {
                 selectedMonth = month;
                 renderMonths();
+                renderAuctions();
             });
 
             monthSidebar.getChildren().add(row);
@@ -144,4 +166,170 @@ public class HomeController {
             );
         }
     }
+
+    private void renderAuctions() {
+        auctionGrid.getChildren().clear();
+
+        List<Auction> auctions = auctionService.getAllAuctions()
+                .stream()
+                .filter(auction ->
+                        !auction.startTime().isAfter(
+                                selectedMonth.plusMonths(1)
+                                        .atDay(1).atStartOfDay().minusNanos(1))
+                                &&
+                                auction.endTime().isAfter(
+                                        selectedMonth.atDay(1).atStartOfDay())
+                )
+                .toList();
+
+        for (int i = 0; i < auctions.size(); i++) {
+            VBox card = createAuctionCard(auctions.get(i));
+
+            auctionGrid.add(card, i % 2, i / 2);
+        }
+
+        if (auctions.isEmpty()) {
+            Label emptyLabel = new Label(
+                    "No auctions available for this month."
+            );
+
+            emptyLabel.setStyle(
+                    "-fx-font-size: 16px;" +
+                            "-fx-text-fill: #888888;" +
+                            "-fx-padding: 30px;"
+            );
+
+            auctionGrid.add(emptyLabel, 0, 0, 2, 1);
+        }
+    }
+
+
+    private VBox createAuctionCard(Auction auction) {
+        try {
+            FXMLLoader loader = new FXMLLoader(
+                    getClass().getResource(
+                            "/com/auction/fxml/auction-card.fxml"
+                    )
+            );
+
+            VBox card = loader.load();
+
+            ImageView imageView = (ImageView)
+                    loader.getNamespace().get("auctionImageView");
+
+            Label statusLabel = (Label)
+                    loader.getNamespace().get("statusLabel");
+
+            Label codeLabel = (Label)
+                    loader.getNamespace().get("auctionCodeLabel");
+
+            Label dateLabel = (Label)
+                    loader.getNamespace().get("auctionDateLabel");
+
+            Label titleLabel = (Label)
+                    loader.getNamespace().get("auctionTitleLabel");
+
+            Label locationLabel = (Label)
+                    loader.getNamespace().get("locationLabel");
+
+            codeLabel.setText("ONLINE AUCTION " + auction.id());
+
+            titleLabel.setText(auction.title());
+
+            locationLabel.setText(
+                    auction.location().toUpperCase(Locale.ENGLISH)
+            );
+
+            dateLabel.setText(
+                    auction.startTime().format(DATE_FORMAT)
+                            + " – " +
+                            auction.endTime().format(DATE_FORMAT)
+            );
+
+            statusLabel.setVisible(auction.isHappeningNow());
+            statusLabel.setManaged(auction.isHappeningNow());
+
+            Image image = new Image(
+                    getClass().getResource(
+                            auction.imagePath()
+                    ).toExternalForm()
+            );
+
+            imageView.setImage(image);
+
+            card.setMinWidth(0);
+            card.setMaxWidth(Double.MAX_VALUE);
+
+            card.widthProperty().addListener(
+                    (observable, oldWidth, newWidth) -> {
+                        double width = newWidth.doubleValue()
+                                - card.getInsets().getLeft()
+                                - card.getInsets().getRight();
+
+                        if (width > 0) {
+                            fitAuctionImage(imageView, image, width);
+                        }
+                    }
+            );
+
+            fitAuctionImage(imageView, image, 508);
+
+            return card;
+
+        } catch (IOException e) {
+            throw new IllegalStateException(
+                    "Cannot load auction-card.fxml", e
+            );
+        }
+    }
+
+
+    private void fitAuctionImage(
+            ImageView imageView,
+            Image image,
+            double width
+    ) {
+        double height = width * 10.0 / 16.0;
+
+        double imageWidth = image.getWidth();
+        double imageHeight = image.getHeight();
+
+        double targetRatio = width / height;
+        double imageRatio = imageWidth / imageHeight;
+
+        double cropWidth = imageWidth;
+        double cropHeight = imageHeight;
+
+        if (imageRatio > targetRatio) {
+            cropWidth = imageHeight * targetRatio;
+        } else {
+            cropHeight = imageWidth / targetRatio;
+        }
+
+        double x = (imageWidth - cropWidth) / 2;
+        double y = (imageHeight - cropHeight) / 2;
+
+        imageView.setViewport(
+                new Rectangle2D(x, y, cropWidth, cropHeight)
+        );
+
+        imageView.setFitWidth(width);
+        imageView.setFitHeight(height);
+        imageView.setPreserveRatio(true);
+        imageView.setSmooth(true);
+
+        Rectangle clip = new Rectangle(width, height);
+
+        clip.setArcWidth(16);
+        clip.setArcHeight(16);
+
+        imageView.setClip(clip);
+
+        if (imageView.getParent() instanceof Region container) {
+            container.setMinHeight(height);
+            container.setPrefHeight(height);
+            container.setMaxHeight(height);
+        }
+    }
+
 }

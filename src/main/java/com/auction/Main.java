@@ -40,7 +40,7 @@ public class Main extends Application {
     public void start(Stage stage) throws Exception {
         loadFonts();
         FXMLLoader loader = new FXMLLoader(
-                Main.class.getResource("/com/auction/fxml/login.fxml")
+                Main.class.getResource("/com/auction/fxml/home.fxml")
         );
 
         Scene scene = new Scene(loader.load(), 900, 600);
@@ -54,6 +54,9 @@ public class Main extends Application {
         stage.setScene(scene);
         stage.setMinWidth(700);
         stage.setMinHeight(500);
+        stage.setTitle("Online Auction - Home");
+        stage.setResizable(true);
+        stage.setMaximized(true);
         stage.show();
     }
 
