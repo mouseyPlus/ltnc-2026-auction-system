@@ -21,9 +21,8 @@ Database feature branch. Column mappings and database constraints below reflect
 | `status` | `status: AuctionStatus` | `NOT NULL`; text restricted to the values below |
 
 The Backend `Auction` constructor must apply the same starting-price rule as the
-schema: zero is allowed; negative values are not. The current Backend Core
-constructor rejects zero, so its validation must be aligned with this contract
-when the branches are integrated.
+schema: zero is allowed; negative values are not. The Auction constructor and database schema both allow a
+starting price of zero and reject negative values.
 
 ### `BIDS`
 
