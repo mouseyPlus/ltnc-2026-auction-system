@@ -2,7 +2,6 @@ package com.auction.network;
 
 import java.io.*;
 import java.net.Socket;
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.*;
@@ -72,6 +71,12 @@ public class AuctionClient implements AutoCloseable {
                 }
 
                 if (message == null) break;
+
+                String requestId = message.getRequestId();
+                if (requestId != null) {
+                    CompletableFuture<AuctionMessage> future = pendingRequests.remove(requestId);
+                    if (future != null) future.complete(message);
+                }
 
                 Consumer<AuctionMessage> listener = this.messageListener;
                 if (listener != null) {

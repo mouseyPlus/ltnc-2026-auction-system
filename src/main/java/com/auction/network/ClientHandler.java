@@ -1,6 +1,5 @@
 package com.auction.network;
 
-import com.auction.model.Auction;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
@@ -24,7 +23,10 @@ public class ClientHandler implements Runnable, AutoCloseable {
     private volatile boolean running = true;
 
     public ClientHandler(
-            Socket socket, AuctionServer server, AuctionServiceGateway gateway, MessageCodec codec) throws IOException {
+            Socket socket,
+            AuctionServer server,
+            AuctionServiceGateway gateway,
+            MessageCodec codec) throws IOException {
         this.socket = Objects.requireNonNull(socket, "socket must be non-null");
         this.server = Objects.requireNonNull(server, "server must be non-null");
         this.gateway = Objects.requireNonNull(gateway, "gateway must be non-null");
@@ -136,7 +138,7 @@ public class ClientHandler implements Runnable, AutoCloseable {
 
         AuctionServiceGateway.AuthResult result = gateway.authenticate(username, password);
 
-        if (result.isAuthenticate()) {
+        if (result.isAuthenticated()) {
             session.authenticate(result.getUserId(), result.getRole(), result.getDisplayName());
         }
 
@@ -163,7 +165,7 @@ public class ClientHandler implements Runnable, AutoCloseable {
             throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
         long auctionId = requireLong(payload, "auctionId");
 
-        AuctionServiceGateway.AuctionSnapshot snapshot = gateway.createAuction(auctionId);
+        AuctionServiceGateway.AuctionSnapshot snapshot = gateway.getAuction(auctionId);
         sendSafe(AuctionMessage.response(MessageType.AUCTION_STATE, requestId, snapshot.toJson()));
     }
 
@@ -171,7 +173,7 @@ public class ClientHandler implements Runnable, AutoCloseable {
             throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
         long auctionId = requireLong(payload, "auctionId");
 
-        AuctionServiceGateway.AuctionSnapshot snapshot = gateway.createAuction(auctionId);
+        AuctionServiceGateway.AuctionSnapshot snapshot = gateway.getAuction(auctionId);
 
         session.addSubscription(auctionId);
         server.subscribe(auctionId, this);
@@ -179,7 +181,7 @@ public class ClientHandler implements Runnable, AutoCloseable {
         JsonObject responsePayload = new JsonObject();
         responsePayload.addProperty("joined", true);
         responsePayload.addProperty("auctionId", auctionId);
-        responsePayload.addProperty("auction", snapshot.toJson());
+        responsePayload.add("auction", snapshot.toJson());
 
         sendSafe(AuctionMessage.response(MessageType.JOIN_RESULT, requestId, responsePayload));
     }
@@ -193,7 +195,6 @@ public class ClientHandler implements Runnable, AutoCloseable {
         JsonObject responsePayload = new JsonObject();
         responsePayload.addProperty("left", true);
         responsePayload.addProperty("auctionId", auctionId);
-        responsePayload.addProperty("auction", snapshot.toJson());
 
         sendSafe(AuctionMessage.response(MessageType.LEAVE_RESULT, requestId, responsePayload));
     }

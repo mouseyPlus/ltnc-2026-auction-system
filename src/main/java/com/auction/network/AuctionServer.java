@@ -25,8 +25,7 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
 
     public AuctionServer(int port, AuctionServiceGateway gateway) {
         this.port = port;
-        this.gateway = auctionService;
-        this.scheduler = Objects.requireNonNull(gateway, "gateway must be non-null.");
+        this.gateway = gateway;
         this.codec = new MessageCodec();
     }
 
@@ -46,7 +45,7 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
 
         acceptThread = new Thread(this::acceptLoop, "auction-server-accept");
         acceptThread.setDaemon(true);
-        acceptThread.start;
+        acceptThread.start();
     }
 
 
@@ -73,7 +72,7 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
     }
 
     public void subscribe(long auctionId, ClientHandler handler) {
-        subscriptions.computeIfAbsent(auctionId, id -> ConcurrentHashMap.newKeySet().add(handler));
+        subscriptions.computeIfAbsent(auctionId, id -> ConcurrentHashMap.newKeySet()).add(handler);
     }
 
     public void unsubscribe(long auctionId, ClientHandler handler) {
@@ -88,16 +87,23 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
     }
 
     @Override
+    public void onBidUpdate(AuctionServiceGateway.BidUpdateEvent event) {
+        broadcast(
+                event.getAuctionId(),
+                AuctionMessage.event(MessageType.BID_UPDATE, event.toJson()));
+    }
+
+    @Override
     public void onAuctionStarted(AuctionServiceGateway.AuctionStartedEvent event) {
         broadcast(
-                event.getAuctionId,
+                event.getAuctionId(),
                 AuctionMessage.event(MessageType.AUCTION_STARTED, event.toJson()));
     }
 
     @Override
     public void onAuctionClosed(AuctionServiceGateway.AuctionClosedEvent event) {
         broadcast(
-                event.getAuctionId,
+                event.getAuctionId(),
                 AuctionMessage.event(MessageType.AUCTION_CLOSED, event.toJson()));
     }
 
@@ -122,12 +128,12 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
             } catch (IOException _) {}
 
             for (ClientHandler handler : activeHandlers) handler.close();
-
-            activeHandlers.clear();
-            subscriptions.clear();
-
-            if (clientExecutor != null) clientExecutor.shutdownNow();
         }
+
+        activeHandlers.clear();
+        subscriptions.clear();
+
+        if (clientExecutor != null) clientExecutor.shutdownNow();
     }
 
     @Override
