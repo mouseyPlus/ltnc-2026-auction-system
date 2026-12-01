@@ -156,7 +156,7 @@ public class ClientHandler implements Runnable, AutoCloseable {
                 startingPrice,
                 startTimeUtc,
                 endTimeUtc);
-        sendSafe(AuctionMessage.response(MessageType.AUCTION_CREATED, requestId, snapshot.toJson());
+        sendSafe(AuctionMessage.response(MessageType.AUCTION_CREATED, requestId, snapshot.toJson()));
     }
 
     private void handleGetAuction(String requestId, JsonObject payload)
@@ -164,7 +164,7 @@ public class ClientHandler implements Runnable, AutoCloseable {
         long auctionId = requireLong(payload, "auctionId");
 
         AuctionServiceGateway.AuctionSnapshot snapshot = gateway.createAuction(auctionId);
-        sendSafe(AuctionMessage.response(MessageType.AUCTION_STATE, requestId, snapshot.toJson());
+        sendSafe(AuctionMessage.response(MessageType.AUCTION_STATE, requestId, snapshot.toJson()));
     }
 
     private void handleJoinAuction(String requestId, JsonObject payload)
@@ -207,7 +207,7 @@ public class ClientHandler implements Runnable, AutoCloseable {
         sendSafe(AuctionMessage.response(MessageType.BID_RESULT, requestId, result.toJson()));
     }
 
-    private boolean sendEvent(AuctionMessage event) { return sendSafe(event); }
+    public boolean sendEvent(AuctionMessage event) { return sendSafe(event); }
 
     private boolean sendSafe(AuctionMessage message) {
         if (closed.get()) return false;
@@ -273,6 +273,6 @@ public class ClientHandler implements Runnable, AutoCloseable {
 
         try {
             socket.close();
-        } catch (IOException) {}
+        } catch (IOException _) {}
     }
 }
