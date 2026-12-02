@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
-import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -16,7 +15,8 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
   private final AuctionServiceGateway gateway;
   private final MessageCodec codec;
   private final Set<ClientHandler> activeHandlers = ConcurrentHashMap.newKeySet();
-  private final ConcurrentHashMap<Long, Set<ClientHandler>> subscriptions = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<Long, Set<ClientHandler>> subscriptions =
+      new ConcurrentHashMap<>();
   private final AtomicBoolean running = new AtomicBoolean(false);
 
   private volatile ServerSocket serverSocket;
@@ -30,7 +30,9 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
   }
 
   public void start() throws IOException {
-    if (running.get()) return;
+    if (running.get()) {
+      return;
+    }
 
     serverSocket = new ServerSocket(port);
     running.set(true);
@@ -48,13 +50,14 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
     acceptThread.start();
   }
 
-
   public int getLocalPort() {
     ServerSocket ss = this.serverSocket;
     return (ss != null) ? ss.getLocalPort() : -1;
   }
 
-  public boolean isRunning() { return running.get(); }
+  public boolean isRunning() {
+    return running.get();
+  }
 
   private void acceptLoop() {
     while (running.get()) {
@@ -64,9 +67,13 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
         activeHandlers.add(handler);
         clientExecutor.submit(handler);
       } catch (SocketException e) {
-        if (!running.get()) break;  // Đóng bình thường khi gọi stop()
+        if (!running.get()) {
+          break;  // Đóng bình thường khi gọi stop()
+        }
       } catch (IOException _) {
-        if (!running.get()) break;
+        if (!running.get()) {
+          break;
+        }
       }
     }
   }
@@ -89,27 +96,26 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
   @Override
   public void onBidUpdate(AuctionServiceGateway.BidUpdateEvent event) {
     broadcast(
-        event.getAuctionId(),
-        AuctionMessage.event(MessageType.BID_UPDATE, event.toJson()));
+        event.getAuctionId(), AuctionMessage.event(MessageType.BID_UPDATE, event.toJson()));
   }
 
   @Override
   public void onAuctionStarted(AuctionServiceGateway.AuctionStartedEvent event) {
     broadcast(
-        event.getAuctionId(),
-        AuctionMessage.event(MessageType.AUCTION_STARTED, event.toJson()));
+        event.getAuctionId(), AuctionMessage.event(MessageType.AUCTION_STARTED, event.toJson()));
   }
 
   @Override
   public void onAuctionClosed(AuctionServiceGateway.AuctionClosedEvent event) {
     broadcast(
-        event.getAuctionId(),
-        AuctionMessage.event(MessageType.AUCTION_CLOSED, event.toJson()));
+        event.getAuctionId(), AuctionMessage.event(MessageType.AUCTION_CLOSED, event.toJson()));
   }
 
   private void broadcast(long auctionId, AuctionMessage event) {
     Set<ClientHandler> subscribers = subscriptions.get(auctionId);
-    if (subscribers == null || subscribers.isEmpty()) return;
+    if (subscribers == null || subscribers.isEmpty()) {
+      return;
+    }
 
     for (ClientHandler handler : subscribers) {
       if (!handler.sendEvent(event)) {
@@ -119,23 +125,34 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
   }
 
   public synchronized void stop() {
-    if (!running.compareAndSet(true, false)) return;
+    if (!running.compareAndSet(true, false)) {
+      return;
+    }
+
     gateway.removeEventListener(this);
 
     if (serverSocket != null) {
       try {
         serverSocket.close();
-      } catch (IOException _) {}
+      } catch (IOException _) {
+        // hello
+      }
 
-      for (ClientHandler handler : activeHandlers) handler.close();
+      for (ClientHandler handler : activeHandlers) {
+        handler.close();
+      }
     }
 
     activeHandlers.clear();
     subscriptions.clear();
 
-    if (clientExecutor != null) clientExecutor.shutdownNow();
+    if (clientExecutor != null) {
+      clientExecutor.shutdownNow();
+    }
   }
 
   @Override
-  public void close() { stop(); }
+  public void close() {
+    stop();
+  }
 }

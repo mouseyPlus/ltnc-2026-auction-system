@@ -16,7 +16,8 @@ public class ConnectionWriter implements AutoCloseable {
   public ConnectionWriter(OutputStream outputStream, MessageCodec codec) {
     Objects.requireNonNull(outputStream, "outputStream must be non-null.");
     this.codec = Objects.requireNonNull(codec, "codec must be non-null.");
-    this.writer = new BufferedWriter(new OutputStreamWriter(outputStream, StandardCharsets.UTF_8));
+    this.writer = new BufferedWriter(
+        new OutputStreamWriter(outputStream, StandardCharsets.UTF_8));
   }
 
   public void send(AuctionMessage message) throws IOException {
@@ -31,7 +32,9 @@ public class ConnectionWriter implements AutoCloseable {
     }
   }
 
-  public boolean isClosed() { return closed; }
+  public boolean isClosed() {
+    return closed;
+  }
 
   @Override
   public void close() throws IOException {

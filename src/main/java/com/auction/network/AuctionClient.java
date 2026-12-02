@@ -1,10 +1,17 @@
 package com.auction.network;
 
-import java.io.*;
+import java.io.BufferedInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.Socket;
+
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -12,7 +19,8 @@ import java.util.function.Consumer;
 public class AuctionClient implements AutoCloseable {
   private final MessageCodec codec = new MessageCodec();
   private final AtomicLong requestCounter = new AtomicLong(0);
-  private final Map<String, CompletableFuture<AuctionMessage>> pendingRequests = new ConcurrentHashMap<>();
+  private final Map<String, CompletableFuture<AuctionMessage>> pendingRequests
+      = new ConcurrentHashMap<>();
   private final AtomicBoolean closed = new AtomicBoolean(false);
 
   private Socket socket;
@@ -20,7 +28,8 @@ public class AuctionClient implements AutoCloseable {
   private Consumer<AuctionMessage> messageListener;
   private Thread readerThread;
 
-  public void connect(String host, int port, Consumer<AuctionMessage> messageListener) throws IOException {
+  public void connect(
+      String host, int port, Consumer<AuctionMessage> messageListener) throws IOException {
     Objects.requireNonNull(host, "host must be non-null.");
     this.messageListener = messageListener;
     this.socket = new Socket(host, port);
@@ -70,12 +79,16 @@ public class AuctionClient implements AutoCloseable {
           continue;
         }
 
-        if (message == null) break;
+        if (message == null) {
+          break;
+        }
 
         String requestId = message.getRequestId();
         if (requestId != null) {
           CompletableFuture<AuctionMessage> future = pendingRequests.remove(requestId);
-          if (future != null) future.complete(message);
+          if (future != null) {
+            future.complete(message);
+          }
         }
 
         Consumer<AuctionMessage> listener = this.messageListener;
@@ -94,7 +107,10 @@ public class AuctionClient implements AutoCloseable {
 
   @Override
   public void close() {
-    if (!closed.compareAndSet(false, true)) return;
+    if (!closed.compareAndSet(false, true)) {
+      return;
+    }
+
     IOException closeEx = new IOException("Connection closed.");
 
     for (CompletableFuture<AuctionMessage> future : pendingRequests.values()) {
@@ -105,13 +121,17 @@ public class AuctionClient implements AutoCloseable {
     if (writer != null) {
       try {
         writer.close();
-      } catch (IOException _) {}
+      } catch (IOException _) {
+        // hello
+      }
     }
 
     if (socket != null) {
       try {
         socket.close();
-      } catch (IOException _) {}
+      } catch (IOException _) {
+        // hello
+      }
     }
   }
 }

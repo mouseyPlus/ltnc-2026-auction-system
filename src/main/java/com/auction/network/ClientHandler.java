@@ -35,7 +35,9 @@ public class ClientHandler implements Runnable, AutoCloseable {
     this.session = new ClientSession(UUID.randomUUID().toString());
   }
 
-  public ClientSession getSession() { return session; }
+  public ClientSession getSession() {
+    return session;
+  }
 
   @Override
   public void run() {
@@ -53,7 +55,9 @@ public class ClientHandler implements Runnable, AutoCloseable {
           continue;
         }
 
-        if (message == null) break; // Client EOF sạch
+        if (message == null) {
+          break; // Client EOF sạch
+        }
 
         handleMessage(message);
       }
@@ -186,7 +190,8 @@ public class ClientHandler implements Runnable, AutoCloseable {
     sendSafe(AuctionMessage.response(MessageType.JOIN_RESULT, requestId, responsePayload));
   }
 
-  private void handleLeaveAuction(String requestId, JsonObject payload) throws MessageCodec.ProtocolException {
+  private void handleLeaveAuction(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException {
     long auctionId = requireLong(payload, "auctionId");
 
     session.removeSubscription(auctionId);
@@ -204,14 +209,20 @@ public class ClientHandler implements Runnable, AutoCloseable {
     long auctionId = requireLong(payload, "auctionId");
     long amount = requireLong(payload, "amount");
 
-    AuctionServiceGateway.BidResult result = gateway.placeBid(auctionId, session.getUserId(), amount);
+    AuctionServiceGateway.BidResult result
+        = gateway.placeBid(auctionId, session.getUserId(), amount);
     sendSafe(AuctionMessage.response(MessageType.BID_RESULT, requestId, result.toJson()));
   }
 
-  public boolean sendEvent(AuctionMessage event) { return sendSafe(event); }
+  public boolean sendEvent(AuctionMessage event) {
+    return sendSafe(event);
+  }
 
   private boolean sendSafe(AuctionMessage message) {
-    if (closed.get()) return false;
+    if (closed.get()) {
+      return false;
+    }
+
     try {
       writer.send(message);
       return true;
@@ -221,7 +232,8 @@ public class ClientHandler implements Runnable, AutoCloseable {
     }
   }
 
-  private long requireLong(JsonObject payload, String field) throws MessageCodec.ProtocolException {
+  private long requireLong(JsonObject payload, String field)
+      throws MessageCodec.ProtocolException {
     JsonElement el = payload.get(field);
     if (el == null || !el.isJsonPrimitive()) {
       throw new MessageCodec.ProtocolException(
@@ -242,7 +254,8 @@ public class ClientHandler implements Runnable, AutoCloseable {
     }
   }
 
-  private String requireNonBlankString(JsonObject payload, String field) throws MessageCodec.ProtocolException {
+  private String requireNonBlankString(JsonObject payload, String field)
+      throws MessageCodec.ProtocolException {
     JsonElement el = payload.get(field);
     if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
       throw new MessageCodec.ProtocolException(
@@ -260,7 +273,9 @@ public class ClientHandler implements Runnable, AutoCloseable {
 
   @Override
   public void close() {
-    if (!closed.compareAndSet(false, true)) return;
+    if (!closed.compareAndSet(false, true)) {
+      return;
+    }
 
     for (Long auctionId : session.getSubscribedAuctionIds()) {
       server.unsubscribe(auctionId, this);
@@ -270,10 +285,14 @@ public class ClientHandler implements Runnable, AutoCloseable {
 
     try {
       writer.close();
-    } catch (IOException _) {}
+    } catch (IOException _) {
+      // hello
+    }
 
     try {
       socket.close();
-    } catch (IOException _) {}
+    } catch (IOException _) {
+      // hello
+    }
   }
 }

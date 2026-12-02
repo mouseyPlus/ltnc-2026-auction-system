@@ -33,10 +33,18 @@ public final class AuctionMessage {
   }
 
   // Getters
-  public int getVersion() { return version; }
-  public MessageType getType() { return type; }
-  public String getRequestId() { return requestId; }
-  public JsonObject getPayload() { return payload; }
+  public int getVersion() {
+    return version;
+  }
+  public MessageType getType() {
+    return type;
+  }
+  public String getRequestId() {
+    return requestId;
+  }
+  public JsonObject getPayload() {
+    return payload;
+  }
 
   // Factory Method dùng chung
   public static AuctionMessage request(MessageType type, String requestId, JsonObject payload) {
@@ -75,7 +83,6 @@ public final class AuctionMessage {
       long startingPrice,
       String startTimeUtc,
       String endTimeUtc) {
-
     JsonObject payload = new JsonObject();
     payload.addProperty("itemId", itemId);
     payload.addProperty("startingPrice", startingPrice);

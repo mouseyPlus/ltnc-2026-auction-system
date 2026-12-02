@@ -1,6 +1,5 @@
 package com.auction.network;
 
-import java.io.ObjectStreamClass;
 import java.util.Collections;
 import java.util.Objects;
 import java.util.Set;
@@ -25,12 +24,22 @@ public class ClientSession {
     this.authenticated = true;
   }
 
-  public String getSessionId() { return sessionId; }
-
-  public boolean isAuthenticated() { return authenticated; }
-  public Long getUserId() { return userId; }
-  public String getRole() { return role; }
-  public String getDisplayName() { return displayName; }
+  // Getters
+  public String getSessionId() {
+    return sessionId;
+  }
+  public boolean isAuthenticated() {
+    return authenticated;
+  }
+  public Long getUserId() {
+    return userId;
+  }
+  public String getRole() {
+    return role;
+  }
+  public String getDisplayName() {
+    return displayName;
+  }
 
   public boolean addSubscription(long auctionId) {
     return subscribedAuctionIds.add(auctionId);

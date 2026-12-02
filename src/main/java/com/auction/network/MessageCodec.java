@@ -1,18 +1,21 @@
 package com.auction.network;
 
-import com.google.gson.*;
-import com.google.gson.stream.JsonReader;
-import com.google.gson.stream.JsonToken;
-import com.google.gson.stream.JsonWriter;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonPrimitive;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
-import java.net.ProtocolException;
 import java.nio.ByteBuffer;
-import java.nio.CharBuffer;
-import java.nio.charset.*;
-import java.time.Instant;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 public final class MessageCodec {
@@ -24,7 +27,9 @@ public final class MessageCodec {
     this.gson = new GsonBuilder().serializeNulls().disableHtmlEscaping().create();
   }
 
-  public Gson getGson() { return gson; }
+  public Gson getGson() {
+    return gson;
+  }
 
   // Encode AuctionMessage thành đúng 1 dòng JSON (không chứa ký tự xuống dòng)
   public String encode(AuctionMessage message) {
@@ -34,8 +39,11 @@ public final class MessageCodec {
     root.addProperty("version", message.getVersion());
     root.addProperty("type", message.getType().name());
 
-    if (message.getRequestId() == null) root.add("requestId", null);
-    else root.addProperty("requestId", message.getRequestId());
+    if (message.getRequestId() == null) {
+      root.add("requestId", null);
+    } else {
+      root.addProperty("requestId", message.getRequestId());
+    }
     root.add("payload", message.getPayload());
 
     return gson.toJson(root);
@@ -48,7 +56,10 @@ public final class MessageCodec {
 
   public AuctionMessage readMessage(InputStream in) throws IOException, ProtocolException {
     String line = readLineBounded(in);
-    if (line == null) return null;
+
+    if (line == null) {
+      return null;
+    }
 
     return decode(line);
   }
@@ -74,7 +85,9 @@ public final class MessageCodec {
             "Connection closed before newline terminator.");
       }
 
-      if (b == '\n') break; // Nếu trước đó là \r thì bỏ qua (CRLF), không tính vào độ dài JSON
+      if (b == '\n') {
+        break; // Nếu trước đó là \r thì bỏ qua (CRLF), không tính vào độ dài JSON
+      }
 
       if (pendingCr) {    // Ký tự \r trước đó không đi kèm \n -> đưa lại vào buffer
         if (length >= MAX_MESSAGE_BYTES) {
@@ -109,7 +122,7 @@ public final class MessageCodec {
     Parse 1 dòng JSON và kiểm tra nghiêm ngặt Envelope 4 trường.
      */
 
-  public AuctionMessage decode(String jsonLine) throws ProtocolException{
+  public AuctionMessage decode(String jsonLine) throws ProtocolException {
     if (jsonLine == null || jsonLine.isBlank()) {
       throw new ProtocolException(
           AuctionMessage.ERR_INVALID_REQUEST,
@@ -230,7 +243,9 @@ public final class MessageCodec {
       this.errorCode = errorCode;
     }
 
-    public String getErrorCode() { return errorCode; }
+    public String getErrorCode() {
+      return errorCode;
+    }
   }
 
   public static class MessageTooLargeException extends ProtocolException {

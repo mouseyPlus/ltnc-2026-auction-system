@@ -35,7 +35,9 @@ public interface AuctionServiceGateway {
       this.errorCode = errorCode;
     }
 
-    public String getErrorCode() { return errorCode; }
+    public String getErrorCode() {
+      return errorCode;
+    }
   }
 
   final class AuthResult {
@@ -81,10 +83,19 @@ public interface AuctionServiceGateway {
           message);
     }
 
-    public boolean isAuthenticated() { return authenticated; }
-    public Long getUserId() { return userId; }
-    public String getRole() { return role; }
-    public String getDisplayName() { return displayName; }
+    // Getters
+    public boolean isAuthenticated() {
+      return authenticated;
+    }
+    public Long getUserId() {
+      return userId;
+    }
+    public String getRole() {
+      return role;
+    }
+    public String getDisplayName() {
+      return displayName;
+    }
 
     public JsonObject toJson() {
       JsonObject obj = new JsonObject();
@@ -145,7 +156,9 @@ public interface AuctionServiceGateway {
       this.endTimeUtc = endTimeUtc;
     }
 
-    public long getAuctionId() { return auctionId; }
+    public long getAuctionId() {
+      return auctionId;
+    }
 
     public JsonObject toJson() {
       JsonObject obj = new JsonObject();
@@ -266,7 +279,9 @@ public interface AuctionServiceGateway {
       this.timestampUtc = timestampUtc;
     }
 
-    public long getAuctionId() { return auctionId; }
+    public long getAuctionId() {
+      return auctionId;
+    }
 
     public JsonObject toJson() {
       JsonObject obj = new JsonObject();
@@ -285,13 +300,14 @@ public interface AuctionServiceGateway {
     private final String startedAtUtc;
 
     public AuctionStartedEvent(
-        long auctionId,
-        String startedAtUtc) {
+        long auctionId, String startedAtUtc) {
       this.auctionId = auctionId;
       this.startedAtUtc = startedAtUtc;
     }
 
-    public long getAuctionId() { return auctionId; }
+    public long getAuctionId() {
+      return auctionId;
+    }
 
     public JsonObject toJson() {
       JsonObject obj = new JsonObject();
@@ -321,7 +337,9 @@ public interface AuctionServiceGateway {
       this.closedAtUtc = closedAtUtc;
     }
 
-    public long getAuctionId() { return auctionId; }
+    public long getAuctionId() {
+      return auctionId;
+    }
 
     public JsonObject toJson() {
       JsonObject obj = new JsonObject();
