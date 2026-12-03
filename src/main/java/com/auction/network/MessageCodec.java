@@ -19,7 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 public final class MessageCodec {
-  private static final int MAX_MESSAGE_BYTES = 65_536; // 64 KiB theo Protocol [CONTRACT 3.1]
+  public static final int MAX_MESSAGE_BYTES = 65_536; // 64 KiB theo Protocol [CONTRACT 3.1]
 
   private final Gson gson;
 
@@ -173,14 +173,16 @@ public final class MessageCodec {
 
     // 3. Kiểm tra requestId (được phép null cho server-push event, nếu có thì phải là String)
     String requestId = null;
-    if (root.has("requestedId") && !root.get("requestId").isJsonNull()) {
+    if (root.has("requestId") && !root.get("requestId").isJsonNull()) {
       JsonElement reqEl = root.get("requestId");
 
       if (!reqEl.isJsonPrimitive() || !reqEl.getAsJsonPrimitive().isString()) {
         throw new ProtocolException(
             AuctionMessage.ERR_INVALID_REQUEST,
-            "'requestId' must be a string or null.");
+            "'requestId' must be a string, or null.");
       }
+
+      requestId = reqEl.getAsString();
     }
 
     // 4. Kiểm tra payload (bắt buộc là JSON object)

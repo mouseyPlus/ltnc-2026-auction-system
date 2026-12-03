@@ -16,7 +16,7 @@ public final class AuctionMessage {
   public static final String ERR_AUCTION_EXPIRED = "AUCTION_EXPIRED";
   public static final String ERR_INVALID_BID = "INVALID_BID";
   public static final String ERR_MINIMUM_INCREMENT_NOT_MET = "MINIMUM_INCREMENT_NOT_MET";
-  public static final String ERR_SERVER_BUSY = " SERVER_BUSY";
+  public static final String ERR_SERVER_BUSY = "SERVER_BUSY";
   public static final String ERR_INTERNAL_ERROR = "INTERNAL_ERROR";
 
   // Khung Envelope thống nhất theo [CONTRACT 3.2]
@@ -29,7 +29,7 @@ public final class AuctionMessage {
     this.version = version;
     this.type = type;
     this.requestId = requestId;
-    this.payload = payload != null ? payload : new JsonObject();
+    this.payload = (payload != null) ? payload : new JsonObject();
   }
 
   // Getters
