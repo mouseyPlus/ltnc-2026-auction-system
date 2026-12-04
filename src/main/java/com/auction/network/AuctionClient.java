@@ -4,7 +4,6 @@ import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Socket;
-
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -16,6 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
+/** Client kết nối TCP tới server đấu giá, hỗ trợ gửi tin và nhận sự kiện bất đồng bộ. */
 public class AuctionClient implements AutoCloseable {
   private final MessageCodec codec = new MessageCodec();
   private final AtomicLong requestCounter = new AtomicLong(0);
@@ -28,6 +28,14 @@ public class AuctionClient implements AutoCloseable {
   private Consumer<AuctionMessage> messageListener;
   private Thread readerThread;
 
+  /**
+   * Mở kết nối TCP tới server đấu giá và khởi chạy luồng đọc tin nhắn nền.
+   *
+   * @param host địa chỉ máy chủ
+   * @param port cổng kết nối của máy chủ
+   * @param messageListener hàm xử lý mỗi khi nhận được tin nhắn từ server (có thể là {@code null})
+   * @throws IOException nếu không thể kết nối tới máy chủ
+   */
   public void connect(
       String host, int port, Consumer<AuctionMessage> messageListener) throws IOException {
     Objects.requireNonNull(host, "host must be non-null.");
@@ -40,10 +48,21 @@ public class AuctionClient implements AutoCloseable {
     this.readerThread.start();
   }
 
+  /**
+   * Tạo mã định danh tăng dần duy nhất cho yêu cầu tiếp theo.
+   *
+   * @return chuỗi {@code requestId} mới theo định dạng {@code req-<số>}
+   */
   public String nextRequestId() {
     return "req-" + requestCounter.incrementAndGet();
   }
 
+  /**
+   * Gửi một tin nhắn tới server mà không chờ phản hồi.
+   *
+   * @param message tin nhắn cần gửi
+   * @throws IOException nếu client chưa kết nối hoặc ghi dữ liệu thất bại
+   */
   public void send(AuctionMessage message) throws IOException {
     if (closed.get() || writer == null) {
       throw new IOException("Client is NOT connected.");
@@ -51,6 +70,18 @@ public class AuctionClient implements AutoCloseable {
     writer.send(message);
   }
 
+  /**
+   * Gửi tin nhắn có gắn {@code requestId} và chờ phản hồi tương ứng từ server.
+   *
+   * @param message tin nhắn yêu cầu cần gửi
+   * @param timeout thời gian chờ tối đa
+   * @param unit đơn vị thời gian của {@code timeout}
+   * @return tin nhắn phản hồi khớp với {@code requestId}
+   * @throws IOException nếu gửi thất bại
+   * @throws InterruptedException nếu luồng hiện tại bị ngắt trong lúc chờ
+   * @throws ExecutionException nếu kết nối đóng trước khi nhận phản hồi
+   * @throws TimeoutException nếu quá thời gian chờ phản hồi
+   */
   public AuctionMessage sendAndAwait(AuctionMessage message, long timeout, TimeUnit unit)
       throws IOException, InterruptedException, ExecutionException, TimeoutException {
     String requestId = message.getRequestId();
@@ -96,10 +127,12 @@ public class AuctionClient implements AutoCloseable {
           try {
             listener.accept(message);
           } catch (Exception _) {
+            // Bỏ qua lỗi từ callback phía ngoài để không làm dừng luồng đọc
           }
         }
       }
-    } catch (IOException _) { // Đóng kết nối bình thường hoặc mất mạng
+    } catch (IOException _) {
+      // Đóng kết nối bình thường hoặc mất mạng
     } finally {
       close();
     }
@@ -122,7 +155,7 @@ public class AuctionClient implements AutoCloseable {
       try {
         writer.close();
       } catch (IOException _) {
-        // hello
+        // Bỏ qua lỗi dọn dẹp khi đóng luồng ghi
       }
     }
 
@@ -130,7 +163,7 @@ public class AuctionClient implements AutoCloseable {
       try {
         socket.close();
       } catch (IOException _) {
-        // hello
+        // Bỏ qua lỗi dọn dẹp khi đóng socket
       }
     }
   }

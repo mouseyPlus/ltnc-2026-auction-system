@@ -2,9 +2,32 @@ package com.auction.network;
 
 import com.google.gson.JsonObject;
 
+/**
+ * Cổng giao tiếp giữa tầng mạng (Network) và tầng dịch vụ nghiệp vụ đấu giá (Backend).
+ */
 public interface AuctionServiceGateway {
+
+  /**
+   * Xác thực thông tin đăng nhập của người dùng.
+   *
+   * @param username tên đăng nhập
+   * @param password mật khẩu tài khoản
+   * @return kết quả xác thực chứa thông tin phiên hoặc mã lỗi từ chối
+   * @throws ServiceException nếu xảy ra lỗi hệ thống trong quá trình xác thực
+   */
   AuthResult authenticate(String username, String password) throws ServiceException;
 
+  /**
+   * Tạo một phiên đấu giá mới cho sản phẩm của người bán.
+   *
+   * @param sellerId mã người bán lấy từ phiên đã xác thực
+   * @param itemId mã sản phẩm đem đấu giá
+   * @param startingPrice giá khởi điểm của phiên
+   * @param startTimeUtc thời điểm bắt đầu theo chuẩn UTC ISO-8601
+   * @param endTimeUtc thời điểm kết thúc theo chuẩn UTC ISO-8601
+   * @return ảnh chụp trạng thái của phiên đấu giá vừa tạo
+   * @throws ServiceException nếu dữ liệu không hợp lệ, không có quyền hoặc lỗi nghiệp vụ
+   */
   AuctionSnapshot createAuction(
       long sellerId,
       long itemId,
@@ -13,20 +36,70 @@ public interface AuctionServiceGateway {
       String endTimeUtc)
       throws ServiceException;
 
+  /**
+   * Lấy trạng thái hiện tại của một phiên đấu giá theo mã định danh.
+   *
+   * @param auctionId mã phiên đấu giá cần truy vấn
+   * @return ảnh chụp trạng thái hiện tại của phiên đấu giá
+   * @throws ServiceException nếu không tìm thấy phiên đấu giá hoặc xảy ra lỗi hệ thống
+   */
   AuctionSnapshot getAuction(long auctionId) throws ServiceException;
 
+  /**
+   * Thực hiện đặt giá cho một phiên đấu giá đang diễn ra.
+   *
+   * @param auctionId mã phiên đấu giá
+   * @param bidderId mã người đặt giá lấy từ phiên đã xác thực
+   * @param amount số tiền đặt giá
+   * @return kết quả chấp nhận hoặc từ chối lượt đặt giá
+   * @throws ServiceException nếu xảy ra lỗi hệ thống trong quá trình xử lý đặt giá
+   */
   BidResult placeBid(long auctionId, long bidderId, long amount) throws ServiceException;
 
+  /**
+   * Đăng ký bộ lắng nghe sự kiện đấu giá realtime từ tầng dịch vụ.
+   *
+   * @param listener đối tượng nhận thông báo sự kiện
+   */
   void addEventListener(AuctionEventListener listener);
 
+  /**
+   * Hủy đăng ký bộ lắng nghe sự kiện đấu giá realtime.
+   *
+   * @param listener đối tượng cần gỡ bỏ khỏi danh sách nhận thông báo
+   */
   void removeEventListener(AuctionEventListener listener);
 
+  /**
+   * Giao diện lắng nghe các sự kiện đấu giá realtime phát ra từ tầng dịch vụ.
+   */
   interface AuctionEventListener {
+
+    /**
+     * Xử lý sự kiện khi có lượt đặt giá mới được chấp nhận.
+     *
+     * @param event dữ liệu sự kiện cập nhật giá
+     */
     void onBidUpdate(BidUpdateEvent event);
+
+    /**
+     * Xử lý sự kiện khi phiên đấu giá bắt đầu diễn ra.
+     *
+     * @param event dữ liệu sự kiện bắt đầu phiên
+     */
     void onAuctionStarted(AuctionStartedEvent event);
+
+    /**
+     * Xử lý sự kiện khi phiên đấu giá kết thúc.
+     *
+     * @param event dữ liệu sự kiện đóng phiên
+     */
     void onAuctionClosed(AuctionClosedEvent event);
   }
 
+  /**
+   * Ngoại lệ biểu diễn lỗi nghiệp vụ hoặc lỗi hệ thống trả về từ tầng dịch vụ.
+   */
   final class ServiceException extends Exception {
     private final String errorCode;
 
@@ -40,6 +113,9 @@ public interface AuctionServiceGateway {
     }
   }
 
+  /**
+   * DTO chứa kết quả xác thực đăng nhập của người dùng.
+   */
   final class AuthResult {
     private final boolean authenticated;
     private final Long userId;
@@ -87,12 +163,15 @@ public interface AuctionServiceGateway {
     public boolean isAuthenticated() {
       return authenticated;
     }
+
     public Long getUserId() {
       return userId;
     }
+
     public String getRole() {
       return role;
     }
+
     public String getDisplayName() {
       return displayName;
     }
@@ -109,13 +188,15 @@ public interface AuctionServiceGateway {
     }
   }
 
+  /**
+   * DTO biểu diễn ảnh chụp trạng thái hiện tại của một phiên đấu giá.
+   */
   final class AuctionSnapshot {
     // gồm các field DTO như trong [CONTRACT 2.2]
     private final long auctionId;
 
     private final long itemId;
     private final String itemName;
-
     private final long sellerId;
     private final long startingPrice;
 
@@ -178,6 +259,9 @@ public interface AuctionServiceGateway {
     }
   }
 
+  /**
+   * DTO chứa kết quả xử lý một yêu cầu đặt giá từ client.
+   */
   final class BidResult {
     private final boolean accepted;
     private final long auctionId;
@@ -256,6 +340,9 @@ public interface AuctionServiceGateway {
     }
   }
 
+  /**
+   * Sự kiện realtime thông báo phiên đấu giá vừa có lượt đặt giá mới hợp lệ.
+   */
   final class BidUpdateEvent {
     private final long auctionId;
     private final long bidId;
@@ -295,6 +382,9 @@ public interface AuctionServiceGateway {
     }
   }
 
+  /**
+   * Sự kiện realtime thông báo phiên đấu giá đã chính thức bắt đầu.
+   */
   final class AuctionStartedEvent {
     private final long auctionId;
     private final String startedAtUtc;
@@ -317,6 +407,9 @@ public interface AuctionServiceGateway {
     }
   }
 
+  /**
+   * Sự kiện realtime thông báo phiên đấu giá đã kết thúc kèm kết quả người thắng.
+   */
   final class AuctionClosedEvent {
     private final long auctionId;
     private final Long winnerId;

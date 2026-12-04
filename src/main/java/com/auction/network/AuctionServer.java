@@ -10,6 +10,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+/**
+ * Máy chủ TCP xử lý kết nối client, quản lý đăng ký theo dõi và phát sự kiện đấu giá realtime.
+ */
 public class AuctionServer implements AuctionServiceGateway.AuctionEventListener, AutoCloseable {
   private final int port;
   private final AuctionServiceGateway gateway;
@@ -23,12 +26,23 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
   private ExecutorService clientExecutor;
   private Thread acceptThread;
 
+  /**
+   * Khởi tạo máy chủ đấu giá với cổng lắng nghe và gateway kết nối tầng dịch vụ.
+   *
+   * @param port cổng TCP để máy chủ lắng nghe (truyền {@code 0} để tự chọn cổng trống)
+   * @param gateway lớp trung gian giao tiếp với tầng nghiệp vụ đấu giá
+   */
   public AuctionServer(int port, AuctionServiceGateway gateway) {
     this.port = port;
     this.gateway = gateway;
     this.codec = new MessageCodec();
   }
 
+  /**
+   * Khởi động máy chủ TCP và bắt đầu chấp nhận kết nối từ các client.
+   *
+   * @throws IOException nếu không thể mở socket lắng nghe trên cổng đã cấu hình
+   */
   public void start() throws IOException {
     if (running.get()) {
       return;
@@ -50,6 +64,12 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
     acceptThread.start();
   }
 
+  // Getters
+  /**
+   * Trả về cổng cục bộ thực tế mà máy chủ đang lắng nghe.
+   *
+   * @return số hiệu cổng cục bộ, hoặc {@code -1} nếu máy chủ chưa khởi động
+   */
   public int getLocalPort() {
     ServerSocket ss = this.serverSocket;
     return (ss != null) ? ss.getLocalPort() : -1;
@@ -78,10 +98,26 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
     }
   }
 
+  /**
+   * Đăng ký một client handler nhận sự kiện realtime của phiên đấu giá.
+   *
+   * @param auctionId mã phiên đấu giá cần theo dõi
+   * @param handler bộ xử lý kết nối của client đăng ký
+   */
   public void subscribe(long auctionId, ClientHandler handler) {
     subscriptions.computeIfAbsent(auctionId, id -> ConcurrentHashMap.newKeySet()).add(handler);
   }
 
+  /**
+   * Hủy đăng ký theo dõi phiên đấu giá của một client handler.
+   * Phạm vi: 1 phòng đấu giá của 1 client.
+   * Dùng khi: Client gửi {@code LEAVE_AUCTION} (thoát phòng để xem phiên khác).
+   * Nhiệm vụ của Server: Chỉ gỡ client khỏi {@code subscriptions} của đúng {@code auctionId} đó;
+   * còn kết nối TCP & session vẫn sống bình thường.
+   *
+   * @param auctionId mã phiên đấu giá cần hủy theo dõi
+   * @param handler bộ xử lý kết nối của client cần gỡ bỏ
+   */
   public void unsubscribe(long auctionId, ClientHandler handler) {
     subscriptions.computeIfPresent(auctionId, (id, set) -> {
       set.remove(handler);
@@ -89,6 +125,16 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
     });
   }
 
+  /**
+   * Gỡ bỏ client handler khỏi danh sách kết nối đang hoạt động của máy chủ.
+   * Phạm vi: 1 kết nối client.
+   * Dùng khi: Client ngắt kết nối (gửi {@code DISCONNECT}, tắt app, rớt mạng).
+   * Nhiệm vụ của Server: Gỡ {@code handler} khỏi {@code activeHandlers}
+   * để tránh giữ tham chiếu gây memory leak;
+   * các client khác & server vẫn chạy bình thường.
+   *
+   * @param handler bộ xử lý kết nối đã đóng
+   */
   public void unregisterHandler(ClientHandler handler) {
     activeHandlers.remove(handler);
   }
@@ -124,6 +170,14 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
     }
   }
 
+  /**
+   * Dừng máy chủ, đóng socket lắng nghe và ngắt toàn bộ kết nối client đang mở.
+   * Phạm vi: Toàn bộ server.
+   * Dùng khi: Tắt ứng dụng hoặc teardown sau khi chạy test.
+   * Nhiệm vụ của Server: Ngừng {@code ServerSocket}, gỡ {@code listener} khỏi {@code gateway},
+   * đóng toàn bộ {@code activeHandlers}, xóa sạch {@code subscriptions},
+   * và tắt {@code clientExecutor}.
+   */
   public synchronized void stop() {
     if (!running.compareAndSet(true, false)) {
       return;
@@ -135,7 +189,7 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
       try {
         serverSocket.close();
       } catch (IOException _) {
-        // hello
+        // Bỏ qua lỗi khi đóng socket trong quá trình dừng server
       }
 
       for (ClientHandler handler : activeHandlers) {

@@ -4,10 +4,9 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
@@ -18,11 +17,17 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
+/**
+ * Bộ mã hóa và giải mã khung bản tin JSON theo giao thức đấu giá trên kết nối TCP.
+ */
 public final class MessageCodec {
   public static final int MAX_MESSAGE_BYTES = 65_536; // 64 KiB theo Protocol [CONTRACT 3.1]
 
   private final Gson gson;
 
+  /**
+   * Khởi tạo bộ mã hóa với cấu hình Gson giữ nguyên trường {@code null} và không escape HTML.
+   */
   public MessageCodec() {
     this.gson = new GsonBuilder().serializeNulls().disableHtmlEscaping().create();
   }
@@ -31,6 +36,12 @@ public final class MessageCodec {
     return gson;
   }
 
+  /**
+   * Mã hóa đối tượng {@link AuctionMessage} thành đúng một dòng JSON không chứa ký tự xuống dòng.
+   *
+   * @param message bản tin đấu giá cần mã hóa
+   * @return chuỗi JSON biểu diễn bản tin
+   */
   // Encode AuctionMessage thành đúng 1 dòng JSON (không chứa ký tự xuống dòng)
   public String encode(AuctionMessage message) {
     Objects.requireNonNull(message, "message must be non-null.");
@@ -49,11 +60,14 @@ public final class MessageCodec {
     return gson.toJson(root);
   }
 
-    /*
-    Đọc 1 message từ InputStream với giới hạn 65.536 bytes áp dụng NGAY TRONG LÚC ĐỌC.
-    Trả về null nếu phía bên kia đóng kết nối sạch sẽ (EOF ngay đầu dòng).
-     */
-
+  /**
+   * Đọc một bản tin từ {@link InputStream} với giới hạn 65.536 byte áp dụng ngay trong lúc đọc.
+   *
+   * @param in luồng đầu vào cần đọc bản tin
+   * @return đối tượng {@link AuctionMessage}, hoặc {@code null} nếu đầu bên kia đóng sạch (EOF)
+   * @throws IOException nếu xảy ra lỗi đọc luồng I/O
+   * @throws ProtocolException nếu bản tin vượt kích thước tối đa hoặc sai định dạng giao thức
+   */
   public AuctionMessage readMessage(InputStream in) throws IOException, ProtocolException {
     String line = readLineBounded(in);
 
@@ -64,11 +78,15 @@ public final class MessageCodec {
     return decode(line);
   }
 
-    /*
-    Đọc từng byte tối đa MAX_MESSAGE_BYTES (không tính \n và \r trước \n).
-    Sau đó, giải mã UTF-8 nghiêm ngặt.
-     */
-
+  /**
+   * Đọc từng byte tối đa {@link #MAX_MESSAGE_BYTES} (không tính {@code \n} và {@code \r} trước
+   * {@code \n}), sau đó giải mã UTF-8 nghiêm ngặt.
+   *
+   * @param in luồng đầu vào cần đọc
+   * @return chuỗi một dòng đã giải mã UTF-8, hoặc {@code null} khi gặp EOF ngay đầu dòng
+   * @throws IOException nếu xảy ra lỗi đọc luồng I/O
+   * @throws ProtocolException nếu dòng vượt quá giới hạn, rỗng, thiếu ký tự kết thúc hoặc lỗi UTF-8
+   */
   public String readLineBounded(InputStream in) throws IOException, ProtocolException {
     byte[] buffer = new byte[MAX_MESSAGE_BYTES];
     int length = 0;
@@ -89,11 +107,11 @@ public final class MessageCodec {
         break; // Nếu trước đó là \r thì bỏ qua (CRLF), không tính vào độ dài JSON
       }
 
-      if (pendingCr) {    // Ký tự \r trước đó không đi kèm \n -> đưa lại vào buffer
+      if (pendingCr) { // Ký tự \r trước đó không đi kèm \n -> đưa lại vào buffer
         if (length >= MAX_MESSAGE_BYTES) {
           throw new MessageTooLargeException("Message exceeds maximum size.");
         }
-        buffer[length++] ='\r';
+        buffer[length++] = '\r';
         pendingCr = false;
       }
 
@@ -118,10 +136,13 @@ public final class MessageCodec {
     return decodeStrictUtf8(buffer, length);
   }
 
-    /*
-    Parse 1 dòng JSON và kiểm tra nghiêm ngặt Envelope 4 trường.
-     */
-
+  /**
+   * Phân tích một dòng JSON và kiểm tra nghiêm ngặt khung Envelope gồm 4 trường bắt buộc.
+   *
+   * @param jsonLine chuỗi JSON một dòng nhận được từ kết nối
+   * @return đối tượng {@link AuctionMessage} hợp lệ sau khi giải mã
+   * @throws ProtocolException nếu JSON sai cú pháp, sai phiên bản hoặc thiếu trường bắt buộc
+   */
   public AuctionMessage decode(String jsonLine) throws ProtocolException {
     if (jsonLine == null || jsonLine.isBlank()) {
       throw new ProtocolException(
@@ -196,7 +217,7 @@ public final class MessageCodec {
     return new AuctionMessage(version, type, requestId, payloadEl.getAsJsonObject());
   }
 
-  private String decodeStrictUtf8(byte [] buffer, int length) throws ProtocolException {
+  private String decodeStrictUtf8(byte[] buffer, int length) throws ProtocolException {
     CharsetDecoder decoder = StandardCharsets.UTF_8
         .newDecoder()
         .onMalformedInput(CodingErrorAction.REPORT)
@@ -237,9 +258,18 @@ public final class MessageCodec {
     }
   }
 
+  /**
+   * Ngoại lệ được ném khi bản tin vi phạm định dạng hoặc quy tắc của giao thức mạng.
+   */
   public static class ProtocolException extends Exception {
     private final String errorCode;
 
+    /**
+     * Khởi tạo ngoại lệ giao thức với mã lỗi và thông báo mô tả chi tiết.
+     *
+     * @param errorCode mã lỗi theo đặc tả giao thức
+     * @param message thông báo mô tả nguyên nhân lỗi
+     */
     public ProtocolException(String errorCode, String message) {
       super(message);
       this.errorCode = errorCode;
@@ -250,7 +280,15 @@ public final class MessageCodec {
     }
   }
 
+  /**
+   * Ngoại lệ biểu diễn trường hợp kích thước bản tin vượt quá giới hạn {@link #MAX_MESSAGE_BYTES}.
+   */
   public static class MessageTooLargeException extends ProtocolException {
+    /**
+     * Khởi tạo ngoại lệ bản tin quá lớn với thông báo chi tiết.
+     *
+     * @param message thông báo mô tả lỗi vượt kích thước
+     */
     public MessageTooLargeException(String message) {
       super(AuctionMessage.ERR_INVALID_REQUEST, message);
     }

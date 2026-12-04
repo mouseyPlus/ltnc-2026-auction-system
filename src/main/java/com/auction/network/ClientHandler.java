@@ -3,7 +3,6 @@ package com.auction.network;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
-
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -12,6 +11,10 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+/**
+ * Bộ xử lý vòng đời kết nối TCP cho một client, chịu trách nhiệm đọc yêu cầu,
+ * điều phối tới tầng dịch vụ và gửi phản hồi hoặc sự kiện đấu giá realtime.
+ */
 public class ClientHandler implements Runnable, AutoCloseable {
   private final Socket socket;
   private final AuctionServer server;
@@ -22,6 +25,15 @@ public class ClientHandler implements Runnable, AutoCloseable {
   private final AtomicBoolean closed = new AtomicBoolean(false);
   private volatile boolean running = true;
 
+  /**
+   * Khởi tạo bộ xử lý cho một kết nối socket mới từ client.
+   *
+   * @param socket kết nối TCP của client
+   * @param server máy chủ đấu giá quản lý kết nối và đăng ký phòng
+   * @param gateway cổng giao tiếp với tầng nghiệp vụ đấu giá
+   * @param codec bộ mã hóa và giải mã khung bản tin giao thức
+   * @throws IOException nếu không thể lấy luồng ghi từ socket
+   */
   public ClientHandler(
       Socket socket,
       AuctionServer server,
@@ -62,6 +74,7 @@ public class ClientHandler implements Runnable, AutoCloseable {
         handleMessage(message);
       }
     } catch (IOException _) {
+      // Bỏ qua lỗi I/O khi client ngắt kết nối đột ngột hoặc socket đã bị đóng
     } finally {
       close();
     }
@@ -168,16 +181,15 @@ public class ClientHandler implements Runnable, AutoCloseable {
   private void handleGetAuction(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
     long auctionId = requireLong(payload, "auctionId");
-
     AuctionServiceGateway.AuctionSnapshot snapshot = gateway.getAuction(auctionId);
+
     sendSafe(AuctionMessage.response(MessageType.AUCTION_STATE, requestId, snapshot.toJson()));
   }
 
   private void handleJoinAuction(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
     long auctionId = requireLong(payload, "auctionId");
-
-    AuctionServiceGateway.AuctionSnapshot snapshot = gateway.getAuction(auctionId);
+    final AuctionServiceGateway.AuctionSnapshot snapshot = gateway.getAuction(auctionId);
 
     session.addSubscription(auctionId);
     server.subscribe(auctionId, this);
@@ -214,6 +226,12 @@ public class ClientHandler implements Runnable, AutoCloseable {
     sendSafe(AuctionMessage.response(MessageType.BID_RESULT, requestId, result.toJson()));
   }
 
+  /**
+   * Gửi một sự kiện đấu giá realtime tới client thông qua luồng ghi an toàn.
+   *
+   * @param event bản tin sự kiện cần phát tới client
+   * @return {@code true} nếu gửi thành công, {@code false} nếu kết nối đã đóng hoặc gửi lỗi
+   */
   public boolean sendEvent(AuctionMessage event) {
     return sendSafe(event);
   }
@@ -286,13 +304,13 @@ public class ClientHandler implements Runnable, AutoCloseable {
     try {
       writer.close();
     } catch (IOException _) {
-      // hello
+      // Bỏ qua lỗi khi đóng luồng ghi trong quá trình dọn dẹp kết nối
     }
 
     try {
       socket.close();
     } catch (IOException _) {
-      // hello
+      // Bỏ qua lỗi khi đóng socket trong quá trình dọn dẹp kết nối
     }
   }
 }

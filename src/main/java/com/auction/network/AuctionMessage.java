@@ -2,6 +2,9 @@ package com.auction.network;
 
 import com.google.gson.JsonObject;
 
+/**
+ * Đại diện cho khung Envelope trao đổi giữa client và server.
+ */
 public final class AuctionMessage {
   public static final int PROTOCOL_VERSION = 1;
 
@@ -25,6 +28,14 @@ public final class AuctionMessage {
   private final String requestId;
   private final JsonObject payload;
 
+  /**
+   * Khởi tạo một bản tin giao thức mới.
+   *
+   * @param version phiên bản giao thức
+   * @param type loại bản tin
+   * @param requestId mã đối chiếu request, hoặc {@code null} nếu là sự kiện từ server
+   * @param payload dữ liệu JSON đi kèm; mặc định tạo object rỗng nếu {@code null}
+   */
   public AuctionMessage(int version, MessageType type, String requestId, JsonObject payload) {
     this.version = version;
     this.type = type;
@@ -36,17 +47,29 @@ public final class AuctionMessage {
   public int getVersion() {
     return version;
   }
+
   public MessageType getType() {
     return type;
   }
+
   public String getRequestId() {
     return requestId;
   }
+
   public JsonObject getPayload() {
     return payload;
   }
 
   // Factory Method dùng chung
+  /**
+   * Tạo bản tin request từ client với phiên bản giao thức hiện tại.
+   *
+   * @param type loại bản tin request
+   * @param requestId mã định danh request, không được để trống
+   * @param payload dữ liệu payload của request
+   * @return bản tin request đã khởi tạo
+   * @throws IllegalArgumentException nếu {@code requestId} bị null hoặc rỗng
+   */
   public static AuctionMessage request(MessageType type, String requestId, JsonObject payload) {
     if (requestId == null || requestId.isBlank()) {
       throw new IllegalArgumentException("requestId is required for Client requests.");
@@ -54,14 +77,37 @@ public final class AuctionMessage {
     return new AuctionMessage(PROTOCOL_VERSION, type, requestId, payload);
   }
 
+  /**
+   * Tạo bản tin response từ server với phiên bản giao thức hiện tại.
+   *
+   * @param type loại bản tin response
+   * @param requestId mã đối chiếu lấy từ request tương ứng
+   * @param payload dữ liệu payload trả về
+   * @return bản tin response đã khởi tạo
+   */
   public static AuctionMessage response(MessageType type, String requestId, JsonObject payload) {
     return new AuctionMessage(PROTOCOL_VERSION, type, requestId, payload);
   }
 
+  /**
+   * Tạo bản tin sự kiện do server chủ động gửi xuống (không gắn requestId).
+   *
+   * @param type loại bản tin sự kiện
+   * @param payload dữ liệu sự kiện
+   * @return bản tin sự kiện đã khởi tạo
+   */
   public static AuctionMessage event(MessageType type, JsonObject payload) {
     return new AuctionMessage(PROTOCOL_VERSION, type, null, payload);
   }
 
+  /**
+   * Tạo bản tin báo lỗi chuẩn giao thức.
+   *
+   * @param requestId mã đối chiếu của request gây lỗi (có thể {@code null})
+   * @param code mã lỗi chuẩn
+   * @param message mô tả chi tiết lỗi
+   * @return bản tin lỗi đã khởi tạo
+   */
   public static AuctionMessage error(String requestId, String code, String message) {
     JsonObject payload = new JsonObject();
     payload.addProperty("code", code);
@@ -70,6 +116,14 @@ public final class AuctionMessage {
   }
 
   // Factory tạo request phía Client
+  /**
+   * Tạo request {@code AUTHENTICATE} để xác thực tài khoản.
+   *
+   * @param requestId mã định danh request
+   * @param username tên đăng nhập
+   * @param password mật khẩu
+   * @return bản tin request xác thực
+   */
   public static AuctionMessage authenticate(String requestId, String username, String password) {
     JsonObject payload = new JsonObject();
     payload.addProperty("username", username);
@@ -77,6 +131,16 @@ public final class AuctionMessage {
     return request(MessageType.AUTHENTICATE, requestId, payload);
   }
 
+  /**
+   * Tạo request {@code CREATE_AUCTION} để khởi tạo phiên đấu giá mới.
+   *
+   * @param requestId mã định danh request
+   * @param itemId mã sản phẩm đem đấu giá
+   * @param startingPrice giá khởi điểm
+   * @param startTimeUtc thời điểm bắt đầu theo chuẩn UTC ISO-8601
+   * @param endTimeUtc thời điểm kết thúc theo chuẩn UTC ISO-8601
+   * @return bản tin request tạo phiên đấu giá
+   */
   public static AuctionMessage createAuction(
       String requestId,
       long itemId,
@@ -91,24 +155,53 @@ public final class AuctionMessage {
     return request(MessageType.CREATE_AUCTION, requestId, payload);
   }
 
+  /**
+   * Tạo request {@code GET_AUCTION} để lấy trạng thái phiên đấu giá.
+   *
+   * @param requestId mã định danh request
+   * @param auctionId mã phiên đấu giá
+   * @return bản tin request truy vấn phiên đấu giá
+   */
   public static AuctionMessage getAuction(String requestId, long auctionId) {
     JsonObject payload = new JsonObject();
     payload.addProperty("auctionId", auctionId);
     return request(MessageType.GET_AUCTION, requestId, payload);
   }
 
+  /**
+   * Tạo request {@code JOIN_AUCTION} để tham gia theo dõi phiên đấu giá.
+   *
+   * @param requestId mã định danh request
+   * @param auctionId mã phiên đấu giá
+   * @return bản tin request đăng ký theo dõi phiên đấu giá
+   */
   public static AuctionMessage joinAuction(String requestId, long auctionId) {
     JsonObject payload = new JsonObject();
     payload.addProperty("auctionId", auctionId);
     return request(MessageType.JOIN_AUCTION, requestId, payload);
   }
 
+  /**
+   * Tạo request {@code LEAVE_AUCTION} để hủy theo dõi phiên đấu giá.
+   *
+   * @param requestId mã định danh request
+   * @param auctionId mã phiên đấu giá
+   * @return bản tin request rời phiên đấu giá
+   */
   public static AuctionMessage leaveAuction(String requestId, long auctionId) {
     JsonObject payload = new JsonObject();
     payload.addProperty("auctionId", auctionId);
     return request(MessageType.LEAVE_AUCTION, requestId, payload);
   }
 
+  /**
+   * Tạo request {@code PLACE_BID} để đặt giá cho phiên đấu giá.
+   *
+   * @param requestId mã định danh request
+   * @param auctionId mã phiên đấu giá
+   * @param amount số tiền đặt giá
+   * @return bản tin request đặt giá
+   */
   public static AuctionMessage placeBid(String requestId, long auctionId, long amount) {
     JsonObject payload = new JsonObject();
     payload.addProperty("auctionId", auctionId);
@@ -116,6 +209,12 @@ public final class AuctionMessage {
     return request(MessageType.PLACE_BID, requestId, payload);
   }
 
+  /**
+   * Tạo request {@code DISCONNECT} để đóng kết nối an toàn.
+   *
+   * @param requestId mã định danh request
+   * @return bản tin request ngắt kết nối
+   */
   public static AuctionMessage disconnect(String requestId) {
     return request(MessageType.DISCONNECT, requestId, new JsonObject());
   }
