@@ -21,4 +21,8 @@ public class ItemFactory {
                         "Invalid item type");
         }
     }
+    public static Item createItem(String name, Long ownerId, String description, ItemType category) {
+        return ItemFactory.createItem(null, name, ownerId, description, category, null, false);
+
+    }
 }

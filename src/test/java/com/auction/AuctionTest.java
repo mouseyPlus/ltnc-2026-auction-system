@@ -82,7 +82,7 @@ class AuctionTest {
     }
     @Test
     void shouldRejectClosedAuction() {
-        auction.finishAuction();
+        auctionService.finishAuction(auction);
         Bid bid = new Bid(
                 1L,
                 1L,
@@ -92,7 +92,7 @@ class AuctionTest {
         );
         assertThrows(
                 AuctionClosedException.class,
-                () -> auction.placeBid(bid)
+                () -> auctionService.placeBid(auction, bid)
         );
     }
     @Test
@@ -106,6 +106,7 @@ class AuctionTest {
                 Instant.now().minusSeconds(3600),
                 AuctionStatus.RUNNING
         );
+        AuctionServiceImplement aucServiceImpl2 = new AuctionServiceImplement();
         Bid bid = new Bid(
                 1L,
                 1L,
@@ -115,7 +116,7 @@ class AuctionTest {
         );
         assertThrows(
                 AuctionClosedException.class,
-                () -> expiredAuction.placeBid(bid)
+                () -> aucServiceImpl2.placeBid(expiredAuction, bid)
         );
     }
     @Test
@@ -129,7 +130,7 @@ class AuctionTest {
         );
         assertThrows(
                 InvalidBidException.class,
-                () -> auction.placeBid(bid)
+                () -> auctionService.placeBid(auction, bid)
         );
     }
     @Test
@@ -152,7 +153,7 @@ class AuctionTest {
                             amount,
                             Instant.now()
                     );
-                    auction.placeBid(bid);
+                    auctionService.placeBid(auction,bid);
                 } catch (Exception e) {
                     fail(e);
 
@@ -183,7 +184,7 @@ class AuctionTest {
                 Instant.now()
         );
         assertDoesNotThrow(
-                () -> auction.placeBid(bid)
+                () -> auctionService.placeBid(auction,bid)
         );
         assertEquals(
                 1,

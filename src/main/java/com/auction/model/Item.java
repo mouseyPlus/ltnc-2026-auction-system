@@ -64,4 +64,23 @@ public abstract class Item {
     public void setCategory(ItemType category) {
         this.category = category;
     }
+
+    public Long getItemId() {
+        return itemId;
+    }
+
+    public Instant getCreatedAtUtc() {
+        return createdAtUtc;
+    }
+
+    public boolean isActive() {
+        return isActive;
+    }
+    public void deactivate() {
+        this.isActive = false;
+    }
+
+    public void activate() {
+        this.isActive = true;
+    }
 }

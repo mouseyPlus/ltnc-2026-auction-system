@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
-
+import com.auction.factory.ItemFactory;
 class ItemTest {
 
   private static final Instant CREATED_AT =
@@ -18,7 +18,7 @@ class ItemTest {
 
   @Test
   void newItemHasNoIdAndAllowsNullDescription() {
-    Item item = new Item("Painting", 7L, null, "art");
+    Item item = ItemFactory.createItem("Painting", 7L, null, "art");
 
     assertNull(item.getId());
     assertEquals(7L, item.getOwnerId());

@@ -41,7 +41,9 @@ public class Auction {
         this.startTimeUtc = startTimeUtc;
         this.endTimeUtc = endTimeUtc;
     }
-
+    public Auction(Long itemId, Long sellerId, Long startingPrice, Instant startTimeUtc, Instant endTimeUtc, AuctionStatus status) {
+      this(null, itemId, sellerId,startingPrice,startTimeUtc,endTimeUtc,status);
+    }
     public void addObserver(BidObserver observer) {
         bidObservers.add(observer);
     }
@@ -108,4 +110,14 @@ public class Auction {
     public Long getId() {
         return id;
     }
+  public void assignGeneratedId(Long id) {
+
+    if (this.id != null) {
+      throw new IllegalStateException(
+              "Auction ID already assigned");
+    }
+
+    this.id = id;
+  }
+
 }
