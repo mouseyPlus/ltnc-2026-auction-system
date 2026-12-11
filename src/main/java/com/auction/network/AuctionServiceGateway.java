@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
  */
 public interface AuctionServiceGateway {
 
+  // TAT CA CAC HAM DANG THONG NHAT VOI BACKEND
   /**
    * Xác thực thông tin đăng nhập của người dùng.
    *
