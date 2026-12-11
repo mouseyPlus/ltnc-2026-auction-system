@@ -107,6 +107,13 @@ public class Auction {
     public List<Bid> getBids() {
         return Collections.unmodifiableList(bids);
     }
+    public void loadBidHistory(
+            List<Bid> bidHistory) {
+        bids.clear();
+        bids.addAll(
+                bidHistory
+        );
+    }
     public Long getId() {
         return id;
     }
@@ -119,5 +126,10 @@ public class Auction {
 
     this.id = id;
   }
+    public void addBid(
+            Bid bid) {
+
+        bids.add(bid);
+    }
 
 }

@@ -12,4 +12,25 @@ public interface AuctionService {
 
     void finishAuction(
             Auction auction);
+    void createAuction(
+            Auction auction);
+
+    Auction findAuction(
+            Long auctionId);
+
+    void recordPersistedBid(
+            Auction auction,
+            Bid bid);
+
+    void publishBidAccepted(
+            Auction auction,
+            Bid bid);
+    long calculateMinimumIncrement(Auction auction);
+    Long getCurrentPrice(
+            Auction auction);
+
+    Bid getHighestBid(
+            Auction auction);
 }
+
+

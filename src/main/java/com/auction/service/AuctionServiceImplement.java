@@ -55,7 +55,15 @@ public class AuctionServiceImplement implements AuctionService {
         }
         return auction.getBids().get(auction.getBids().size() - 1).getAmount();
     }
-    private long calculateMinimumIncrement(Auction auction) {
+    @Override
+    public Bid getHighestBid(
+            Auction auction) {
+        if (auction.getBids().isEmpty()) {
+            return null;
+        }
+        return auction.getBids().get(auction.getBids().size() - 1);
+    }
+    public long calculateMinimumIncrement(Auction auction) {
         long currentPrice = getCurrentPrice(auction);
         long increment = (currentPrice + 99) / 100;
         return Math.max(1L, increment);
@@ -76,10 +84,21 @@ public class AuctionServiceImplement implements AuctionService {
             );
         }
     }
-    private void validateAuctionExpiration(
+    private void validateAuctionTime(
             Auction auction)
             throws AuctionClosedException {
-        if (Instant.now().isAfter(auction.getEndTimeUtc())) {
+        Instant now =
+                Instant.now();
+        if (now.isBefore(
+                auction.getStartTimeUtc()
+        )) {
+            throw new AuctionClosedException(
+                    "Auction has not started"
+            );
+        }
+        if (!now.isBefore(
+                auction.getEndTimeUtc()
+        )) {
             throw new AuctionClosedException(
                     "Auction has expired"
             );
@@ -126,7 +145,7 @@ public class AuctionServiceImplement implements AuctionService {
             AuctionClosedException {
         validateStatus(auction);
 
-        validateAuctionExpiration(auction);
+        validateAuctionTime(auction);
 
         validateBidAuction(auction, bid);
 
@@ -149,11 +168,28 @@ public class AuctionServiceImplement implements AuctionService {
     public void recordPersistedBid(
             Auction auction,
             Bid bid) {
-        auction.getBids().add(bid);
+        auction.addBid(bid);
     }
     public void publishBidAccepted(
             Auction auction,
             Bid bid) {
         auction.notifyObservers(bid);
     }
+    @Override
+    public void createAuction(
+            Auction auction) {
+
+        throw new UnsupportedOperationException(
+                "Not implemented yet"
+        );
+    }
+    @Override
+    public Auction findAuction(
+            Long auctionId) {
+
+        throw new UnsupportedOperationException(
+                "Not implemented yet"
+        );
+    }
+
 }
