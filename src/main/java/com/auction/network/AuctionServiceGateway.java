@@ -6,7 +6,6 @@ import com.google.gson.JsonObject;
  */
 public interface AuctionServiceGateway {
 
-    // TẤT CẢ CÁC HÀM ĐÃ THỐNG NHẤT VỚI BACKEND
     // [6 ham chinh (4 ham goi yeu cau, 2 ham quan ly event) + 3 ham callback]
 
     /**
@@ -515,4 +514,3 @@ public interface AuctionServiceGateway {
         }
     }
 }
-
