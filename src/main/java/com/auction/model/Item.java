@@ -31,6 +31,21 @@ public abstract class Item {
         this.createdAtUtc = createdAtUtc;
         this.isActive = isActive;
     }
+    /**
+     * Gán ID được sinh tự động từ cơ sở dữ liệu sau khi lưu thành công.
+     *
+     * @param itemId ID dương vừa được sinh ra
+     */
+    public void assignGeneratedId(Long itemId) {
+        if (itemId == null || itemId <= 0) {
+            throw new IllegalArgumentException("Generated item id must be positive");
+        }
+        if (this.itemId != null) {
+            throw new IllegalStateException("Item id has already been assigned");
+        }
+        this.itemId = itemId;
+    }
+
     public Long getId() {
         return itemId;
     }
