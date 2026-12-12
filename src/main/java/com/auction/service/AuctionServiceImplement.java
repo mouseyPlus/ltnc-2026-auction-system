@@ -26,6 +26,9 @@ public class AuctionServiceImplement implements AuctionService {
         this.auctionDAO = auctionDAO;
         this.bidDAO = bidDAO;
     }
+    public AuctionServiceImplement() {
+        this(null,null);
+    }
     public void startAuction(Auction auction) {
         if (Instant.now().isBefore(auction.getStartTimeUtc())) {
             throw new IllegalStateException(

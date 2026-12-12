@@ -25,6 +25,7 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
   private volatile ServerSocket serverSocket;
   private ExecutorService clientExecutor;
   private Thread acceptThread;
+  private Long auctionId;
 
   /**
    * Khởi tạo máy chủ đấu giá với cổng lắng nghe và gateway kết nối tầng dịch vụ.
@@ -57,7 +58,7 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
       return t;
     });
 
-    gateway.addEventListener(this);
+    gateway.addEventListener(auctionId,this);
 
     acceptThread = new Thread(this::acceptLoop, "auction-server-accept");
     acceptThread.setDaemon(true);
@@ -183,7 +184,7 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
       return;
     }
 
-    gateway.removeEventListener(this);
+    gateway.removeEventListener(auctionId,this);
 
     if (serverSocket != null) {
       try {

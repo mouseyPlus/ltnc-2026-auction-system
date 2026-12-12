@@ -94,10 +94,14 @@ public class AuctionServiceGatewayImpl implements AuctionServiceGateway {
     public BidResult placeBid(
             long auctionId,
             long bidderId,
-            long amount)
+            long amount
+            )
             throws ServiceException
     {
         Auction auction = auctionService.findAuction(auctionId);
+        if (auction == null) {
+            throw new ServiceException("AUCTION_NOT_FOUND", "Auction not found");
+        }
         try {
             Bid bid = new Bid(null, auctionId, bidderId, amount, Instant.now());
             boolean accepted = auctionService.placeBid(auction, bid);

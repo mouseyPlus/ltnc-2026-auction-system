@@ -1,5 +1,6 @@
 package com.auction.network;
 
+import com.auction.model.Bid;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -445,7 +446,18 @@ class AuctionNetworkTest {
         4L, "Toan",
         5L, "Yen"
     );
+    @Override
+    public void addEventListener(
+            long auctionId,
+            AuctionEventListener listener) {
 
+    }
+    @Override
+    public void removeEventListener(
+            long auctionId,
+            AuctionEventListener listener) {
+
+    }
     /**
      * Giả lập xác thực người dùng với 5 tài khoản mẫu (kiet, hung, khanh, yen, toan)
      * dùng chung mật khẩu "123456"; trả về thất bại nếu sai tên hoặc mật khẩu.
@@ -524,10 +536,8 @@ class AuctionNetworkTest {
       if (amount < requiredMin) {
         return BidResult.rejected(
             auctionId,
+            amount,
             newAuction.currentHighestBid,
-            newAuction.highestBidderId,
-            newAuction.highestBidderName,
-            AuctionMessage.ERR_MINIMUM_INCREMENT_NOT_MET,
             "Minimum required bid is " + requiredMin);
       }
 
@@ -535,15 +545,14 @@ class AuctionNetworkTest {
       String bidderName = users.getOrDefault(bidderId, "User-" + bidderId);
       newAuction.currentHighestBid = amount;
       newAuction.highestBidderId = bidderId;
-      newAuction.highestBidderName = bidderName;
 
       BidUpdateEvent event = new BidUpdateEvent(
-          auctionId, newBidId, bidderId, bidderName, amount, Instant.now().toString());
+          auctionId, newBidId, bidderId, amount, newAuction.currentHighestBid, Instant.now().toString());
       for (AuctionEventListener listener : listeners) {
         listener.onBidUpdate(event);
       }
 
-      return BidResult.accepted(auctionId, newBidId, amount, bidderId, bidderName);
+      return BidResult.accepted(auctionId, newBidId, amount, newAuction.currentHighestBid);
     }
 
     /**
@@ -560,8 +569,9 @@ class AuctionNetworkTest {
       newAuction.status = "CLOSED";
       AuctionClosedEvent event = new AuctionClosedEvent(
           auctionId,
+          null,
+          null,
           newAuction.highestBidderId,
-          newAuction.highestBidderName,
           newAuction.currentHighestBid,
           Instant.now().toString());
       for (AuctionEventListener listener : listeners) {
@@ -572,7 +582,7 @@ class AuctionNetworkTest {
     /**
      * Đăng ký một listener (thường là AuctionServer) để nhận thông báo khi có sự kiện đấu giá.
      */
-    @Override
+
     public void addEventListener(AuctionEventListener listener) {
       listeners.add(listener);
     }
@@ -580,7 +590,7 @@ class AuctionNetworkTest {
     /**
      * Hủy đăng ký một listener (từ AuctionServer) khỏi danh sách nhận sự kiện đấu giá.
      */
-    @Override
+
     public void removeEventListener(AuctionEventListener listener) {
       listeners.remove(listener);
     }
@@ -592,16 +602,15 @@ class AuctionNetworkTest {
     private static final class FakeAuctionSnapshot {
       final long auctionId;
       final long itemId;
-      //    final String itemName;
       final long sellerId;
       final long startingPrice;
       final String startTimeUtc;
       final String endTimeUtc;
       long currentHighestBid;
       Long highestBidderId;
-      String highestBidderName;
       //    long minimumIncrement;
       String status = "OPEN";
+      int count;
 
       /**
        * Khởi tạo phiên đấu giá giả lập với giá hiện tại ban đầu bằng đúng giá khởi điểm.
@@ -630,16 +639,15 @@ class AuctionNetworkTest {
         return new AuctionSnapshot(
             auctionId,
             itemId,
-            "Item #" + itemId,
             sellerId,
             startingPrice,
             currentHighestBid,
-            highestBidderId,
-            highestBidderName,
-            MIN_INCREMENT,
-            status,
-            startTimeUtc,
-            endTimeUtc);
+                status,
+                startTimeUtc,
+                endTimeUtc,
+                count,
+                highestBidderId
+            );
       }
     }
   }
