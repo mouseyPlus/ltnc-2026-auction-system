@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.Set;
+
+import com.auction.enums.Role;
 import org.junit.jupiter.api.Test;
 
 class UserTest {

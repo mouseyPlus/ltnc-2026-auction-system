@@ -1,6 +1,6 @@
 package com.auction.database;
 
-import com.auction.model.Role;
+import com.auction.enums.Role;
 import com.auction.model.User;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -182,7 +182,6 @@ public class UserDAO {
     }
     return roles;
   }
-
   private void rollback(
       Connection connection,
       Throwable failure) {
@@ -190,6 +189,53 @@ public class UserDAO {
       connection.rollback();
     } catch (SQLException rollbackFailure) {
       failure.addSuppressed(rollbackFailure);
+    }
+  }
+  public Optional<User> findByUsername(
+          String username)
+          throws SQLException {
+    if (username == null
+            || username.isBlank()) {
+      throw new IllegalArgumentException("Username must not be blank");
+    }
+    try (Connection connection =
+                 connectionProvider.getConnection();
+
+         PreparedStatement statement =
+                 connection.prepareStatement("""
+                         SELECT user_id,
+                                username,
+                                email,
+                                phone,
+                                password_hash,
+                                display_name,
+                                created_at_utc,
+                                is_active
+                         FROM USERS
+                         WHERE username = ?""")) {
+
+      statement.setString(1, username);
+
+      try (ResultSet resultSet =
+                   statement.executeQuery()) {
+
+        if (!resultSet.next()) {
+          return Optional.empty();
+        }
+
+        long userId =
+                resultSet.getLong("user_id");
+        User user =
+                new User(userId,
+                        resultSet.getString("username"),
+                        resultSet.getString("email"),
+                        resultSet.getString("phone"),
+                        resultSet.getString("password_hash"),
+                        resultSet.getString("display_name"),
+                        Instant.parse(resultSet.getString("created_at_utc")), resultSet.getInt("is_active") == 1,
+                        readRoles(connection, userId));
+        return Optional.of(user);
+      }
     }
   }
 }

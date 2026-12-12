@@ -1,9 +1,9 @@
 package com.auction.model;
 
-import com.auction.pattern.Observer;
+import com.auction.pattern.BidObserver;
 
 /** Observer that prints a message when a new bid arrives. */
-public class BidNotification implements Observer {
+public class BidNotification implements BidObserver {
   private String observerName;
 
   /**
