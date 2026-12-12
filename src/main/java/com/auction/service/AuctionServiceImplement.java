@@ -9,7 +9,6 @@ import com.auction.exceptions.InvalidBidException;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
 import com.auction.model.Item;
-
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Comparator;
@@ -81,6 +80,7 @@ public class AuctionServiceImplement implements AuctionService {
     return true;
   }
 
+  @Override
   public void startAuction(Auction auction) {
     Objects.requireNonNull(auction, "auction");
     ReentrantLock lock = lockFor(auction.getId());
@@ -104,6 +104,7 @@ public class AuctionServiceImplement implements AuctionService {
     }
   }
 
+  @Override
   public void finishAuction(Auction auction) {
     Objects.requireNonNull(auction, "auction");
     ReentrantLock lock = lockFor(auction.getId());
@@ -123,6 +124,12 @@ public class AuctionServiceImplement implements AuctionService {
     }
   }
 
+  /**
+   * Xác định lượt đặt giá thắng cuộc cao nhất (ưu tiên đặt sớm hơn nếu bằng giá).
+   *
+   * @param auction phiên đấu giá cần xác định người thắng
+   * @return lượt đặt giá thắng cuộc, hoặc {@code null} nếu chưa có lượt đặt nào
+   */
   public Bid determineWinner(Auction auction) {
     Objects.requireNonNull(auction, "auction");
     ReentrantLock lock = lockFor(auction.getId());
@@ -138,6 +145,11 @@ public class AuctionServiceImplement implements AuctionService {
     }
   }
 
+  /**
+   * Hủy phiên đấu giá nếu phiên chưa ở trạng thái FINISHED.
+   *
+   * @param auction phiên đấu giá cần hủy
+   */
   public void cancelAuction(Auction auction) {
     Objects.requireNonNull(auction, "auction");
     ReentrantLock lock = lockFor(auction.getId());
@@ -230,6 +242,14 @@ public class AuctionServiceImplement implements AuctionService {
     }
   }
 
+  /**
+   * Kiểm tra toàn bộ điều kiện hợp lệ của một lượt đặt giá trước khi ghi nhận.
+   *
+   * @param auction phiên đấu giá mục tiêu
+   * @param bid lượt đặt giá cần kiểm tra
+   * @throws InvalidBidException nếu lượt đặt sai phiên, do người bán đặt hoặc không đủ bước giá
+   * @throws AuctionClosedException nếu phiên không đang chạy hoặc ngoài khung thời gian đấu giá
+   */
   public void validateBid(Auction auction, Bid bid)
       throws InvalidBidException, AuctionClosedException {
     validateStatus(auction);
@@ -239,6 +259,7 @@ public class AuctionServiceImplement implements AuctionService {
     validateBidIncrement(auction, bid);
   }
 
+  @Override
   public boolean placeBid(Auction auction, Bid bid)
       throws InvalidBidException, AuctionClosedException {
     Objects.requireNonNull(auction, "auction");
@@ -372,7 +393,7 @@ public class AuctionServiceImplement implements AuctionService {
     }
   }
 
-  private void dispatchCommittedBid (CommittedBidEvent event) {
+  private void dispatchCommittedBid(CommittedBidEvent event) {
     try {
       publishBidAccepted(event.auction, event.bid);
     } catch (RuntimeException ignored) {
@@ -394,7 +415,7 @@ public class AuctionServiceImplement implements AuctionService {
     return auctionLocks.computeIfAbsent(auctionId, id -> new ReentrantLock());
   }
 
-  private AuctionEventQueue eventQueueFor (Long auctionId){
+  private AuctionEventQueue eventQueueFor(Long auctionId) {
     if (auctionId == null) {
       return fallbackEventQueue;
     }

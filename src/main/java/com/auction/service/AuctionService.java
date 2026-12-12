@@ -3,34 +3,107 @@ package com.auction.service;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
 
-
+/** Định nghĩa các nghiệp vụ cốt lõi quản lý phiên đấu giá và lượt đặt giá. */
 public interface AuctionService {
 
+  /**
+   * Đặt một lượt trả giá mới cho phiên đấu giá.
+   *
+   * @param auction phiên đấu giá mục tiêu
+   * @param bid thông tin lượt đặt giá cần xử lý
+   * @return {@code true} nếu lượt đặt giá hợp lệ và được ghi nhận
+   */
   boolean placeBid(Auction auction, Bid bid);
 
+  /**
+   * Chuyển phiên đấu giá từ trạng thái mở sang đang diễn ra.
+   *
+   * @param auction phiên đấu giá cần bắt đầu
+   */
   void startAuction(Auction auction);
 
+  /**
+   * Kết thúc phiên đấu giá khi hết giờ hoặc hoàn tất.
+   *
+   * @param auction phiên đấu giá cần kết thúc
+   */
   void finishAuction(Auction auction);
 
+  /**
+   * Tạo mới và lưu trữ một phiên đấu giá.
+   *
+   * @param auction phiên đấu giá cần tạo
+   */
   void createAuction(Auction auction);
 
+  /**
+   * Tìm phiên đấu giá theo mã định danh.
+   *
+   * @param auctionId mã định danh của phiên đấu giá
+   * @return phiên đấu giá tìm thấy, hoặc {@code null} nếu không tồn tại
+   */
   Auction findAuction(Long auctionId);
 
+  /**
+   * Ghi nhận lượt đặt giá đã lưu vào lịch sử bộ nhớ của phiên.
+   *
+   * @param auction phiên đấu giá mục tiêu
+   * @param bid lượt đặt giá đã được lưu trữ
+   */
   void recordPersistedBid(Auction auction, Bid bid);
 
+  /**
+   * Thông báo cho các observer khi một lượt đặt giá được chấp nhận.
+   *
+   * @param auction phiên đấu giá mục tiêu
+   * @param bid lượt đặt giá vừa được chấp nhận
+   */
   void publishBidAccepted(Auction auction, Bid bid);
 
+  /**
+   * Tính bước giá tối thiểu hợp lệ tiếp theo của phiên đấu giá.
+   *
+   * @param auction phiên đấu giá cần tính bước giá
+   * @return bước giá tối thiểu tính theo VND
+   */
   long calculateMinimumIncrement(Auction auction);
 
+  /**
+   * Lấy mức giá hiện tại của phiên đấu giá.
+   *
+   * @param auction phiên đấu giá cần tra cứu
+   * @return giá cao nhất hiện tại, hoặc giá khởi điểm nếu chưa có lượt đặt
+   */
   Long getCurrentPrice(Auction auction);
 
+  /**
+   * Lấy lượt đặt giá cao nhất của phiên đấu giá.
+   *
+   * @param auction phiên đấu giá cần tra cứu
+   * @return lượt đặt giá cao nhất, hoặc {@code null} nếu chưa có lượt đặt
+   */
   Bid getHighestBid(Auction auction);
 
+  /** Listener nhận thông báo ngay sau khi lượt đặt giá được commit thành công. */
   @FunctionalInterface
   interface BidCommitListener {
+
+    /**
+     * Xử lý sự kiện một lượt đặt giá vừa được commit.
+     *
+     * @param auction phiên đấu giá tương ứng
+     * @param bid lượt đặt giá vừa commit
+     * @param committedPrice mức giá đã chốt tại thời điểm commit
+     */
     void onBidCommitted(Auction auction, Bid bid, long committedPrice);
   }
 
+  /**
+   * Đăng ký listener lắng nghe sự kiện commit lượt đặt giá.
+   *
+   * @param listener listener cần đăng ký
+   * @return {@code true} nếu service hỗ trợ và đã đăng ký listener
+   */
   default boolean registerBidCommitListener(BidCommitListener listener) {
     return false;
   }

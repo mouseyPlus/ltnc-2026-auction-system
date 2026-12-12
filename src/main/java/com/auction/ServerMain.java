@@ -1,20 +1,28 @@
 package com.auction;
 
-import com.auction.database.*;
-import com.auction.model.Auction;
-import com.auction.model.Bid;
+import com.auction.database.AuctionDAO;
+import com.auction.database.BidDAO;
+import com.auction.database.ConnectionProvider;
+import com.auction.database.DatabaseConnection;
+import com.auction.database.DatabaseInitializer;
+import com.auction.database.ItemDAO;
+import com.auction.database.UserDAO;
 import com.auction.network.AuctionServer;
 import com.auction.network.AuctionServiceGateway;
 import com.auction.network.AuctionServiceGatewayImpl;
-import com.auction.service.*;
-
+import com.auction.service.AuctionScheduler;
+import com.auction.service.AuctionService;
+import com.auction.service.AuctionServiceImplement;
+import com.auction.service.AuthService;
+import com.auction.service.AuthServiceImplement;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+/** Điểm khởi chạy khởi tạo tầng lưu trữ SQLite và vận hành máy chủ đấu giá TCP. */
 public final class ServerMain {
-  private static final int DEFAULT_PORT = 8000;
+  private static final int DEFAULT_PORT = 8080;
 
   private ServerMain() {}
 

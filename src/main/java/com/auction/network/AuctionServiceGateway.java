@@ -1,4 +1,5 @@
 package com.auction.network;
+
 import com.google.gson.JsonObject;
 
 /**
@@ -392,7 +393,6 @@ public interface AuctionServiceGateway {
       this.currentPrice = currentPrice;
       this.timestampUtc = timestampUtc;
     }
-
 
     // Getter
     public long getAuctionId() {

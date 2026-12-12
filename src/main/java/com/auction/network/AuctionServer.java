@@ -148,17 +148,17 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
    * @param handler bộ xử lý kết nối của client cần gỡ bỏ
    */
   public void unsubscribe(long auctionId, ClientHandler handler) {
-      if (handler == null) {
-        return;
+    if (handler == null) {
+      return;
+    }
+    subscriptions.computeIfPresent(auctionId, (id, set) -> {
+      set.remove(handler);
+      if (set.isEmpty()) {
+        gateway.removeEventListener(id, this);
+        return null;
       }
-      subscriptions.computeIfPresent(auctionId, (id, set) -> {
-        set.remove(handler);
-        if (set.isEmpty()) {
-          gateway.removeEventListener(id, this);
-          return null;
-        }
-        return set;
-      });
+      return set;
+    });
   }
 
   /**
@@ -182,8 +182,8 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
 
   @Override
   public void onBidUpdate(AuctionServiceGateway.BidUpdateEvent event) {
-        broadcast(
-            event.getAuctionId(), AuctionMessage.event(MessageType.BID_UPDATE, event.toJson()));
+    broadcast(
+        event.getAuctionId(), AuctionMessage.event(MessageType.BID_UPDATE, event.toJson()));
   }
 
   @Override

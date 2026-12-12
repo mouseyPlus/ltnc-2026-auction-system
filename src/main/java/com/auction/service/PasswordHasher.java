@@ -1,13 +1,12 @@
 package com.auction.service;
 
-import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.PBEKeySpec;
+import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.security.spec.InvalidKeySpecException;
 import java.util.Base64;
-
-import java.security.MessageDigest;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
 
 /** Tiện ích băm và xác minh mật khẩu bằng PBKDF2-HMAC-SHA256 chuẩn JDK. */
 public final class PasswordHasher {
@@ -27,13 +26,13 @@ public final class PasswordHasher {
    * @return chuỗi hash đã kèm salt để lưu vào cột password_hash
    */
   public static String hash(String rawPassword) {
-    if (rawPassword == null ||  rawPassword.isEmpty()) {
+    if (rawPassword == null || rawPassword.isEmpty()) {
       throw new IllegalArgumentException("Password must NOT be null or empty.");
     }
     byte[] salt = new byte[SALT_LENGTH_BYTES];
     SECURE_RANDOM.nextBytes(salt);
     byte[] derived
-        = pbkdf2(rawPassword.toCharArray(), salt,  DEFAULT_ITERATIONS, KEY_LENGTH_BITS);
+        = pbkdf2(rawPassword.toCharArray(), salt, DEFAULT_ITERATIONS, KEY_LENGTH_BITS);
     return FORMAT_PREFIX
         + "$"
         + DEFAULT_ITERATIONS
@@ -43,6 +42,13 @@ public final class PasswordHasher {
         + Base64.getEncoder().encodeToString(derived);
   }
 
+  /**
+   * Xác minh mật khẩu thô có khớp với chuỗi hash PBKDF2 đã lưu hay không.
+   *
+   * @param rawPassword mật khẩu thô cần kiểm tra
+   * @param storedHash chuỗi hash lưu trong cơ sở dữ liệu
+   * @return {@code true} nếu mật khẩu khớp, ngược lại trả về {@code false}
+   */
   public static boolean verify(String rawPassword, String storedHash) {
     if (rawPassword == null
         || rawPassword.isEmpty()

@@ -70,6 +70,12 @@ public final class DatabaseInitializer {
     }
   }
 
+  /**
+   * Initializes or migrates the auction database schema on the given SQLite connection.
+   *
+   * @param connection active SQLite database connection to initialize
+   * @throws SQLException if the connection is null or schema initialization fails
+   */
   public static void initialize(Connection connection) throws SQLException {
     if (connection == null) {
       throw new SQLException("Database connection must not be null");

@@ -59,10 +59,10 @@ public class UserDAO {
         try (PreparedStatement statement =
             connection.prepareStatement(
                 """
-                INSERT INTO USERS (
-                    username, email, phone, password_hash,
-                    display_name, created_at_utc, is_active
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO USERS
+                    (username, email, phone, password_hash,
+                    display_name, created_at_utc, is_active)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 Statement.RETURN_GENERATED_KEYS)) {
           statement.setString(1, user.getUsername());
@@ -161,7 +161,7 @@ public class UserDAO {
               display_name, created_at_utc, is_active
               FROM USERS
               WHERE username = ?
-              """)) {
+          """)) {
         statement.setString(1, username);
 
         try (ResultSet resultSet = statement.executeQuery()) {

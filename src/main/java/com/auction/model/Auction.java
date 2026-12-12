@@ -1,11 +1,12 @@
 package com.auction.model;
-import com.auction.pattern.BidObserver;
-import com.auction.enums.AuctionStatus;
 
-import java.util.Collections;
+import com.auction.enums.AuctionStatus;
+import com.auction.pattern.BidObserver;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+
 /*
  * AUCTIONS
  * -----------------------------
@@ -17,119 +18,185 @@ import java.util.List;
  * endTimeUtc      -> end_time_utc
  * status          -> status
  */
+
+/** Represents an auction session along with its bid history and observers. */
 public class Auction {
-    private Long id;
-    private Long itemId;
-    private Long startingPrice;
-    private Long sellerId;
-    private Instant startTimeUtc;
-    private Instant endTimeUtc;
-    private List<Bid> bids;
-    private AuctionStatus status;
-    private List<BidObserver> bidObservers;
-    public Auction(Long id, Long itemId,Long sellerId, Long startingPrice, Instant startTimeUtc, Instant endTimeUtc, AuctionStatus status) {
-        if (startingPrice < 0) {
-            throw new IllegalArgumentException("Must be non-negative");
-        }
-        this.id = id;
-        this.itemId = itemId;
-        this.sellerId = sellerId;
-        this.startingPrice = startingPrice;
-        this.bids = new ArrayList<>();
-        this.bidObservers = new ArrayList<>();
-        this.status = status;
-        this.startTimeUtc = startTimeUtc;
-        this.endTimeUtc = endTimeUtc;
-    }
-    public Auction(Long itemId, Long sellerId, Long startingPrice, Instant startTimeUtc, Instant endTimeUtc, AuctionStatus status) {
-      this(null, itemId, sellerId,startingPrice,startTimeUtc,endTimeUtc,status);
-    }
-    public void addObserver(BidObserver observer) {
-        bidObservers.add(observer);
-    }
-    public void removeObserver(BidObserver observer) {
-        bidObservers.remove(observer);
-    }
-    public void notifyObservers(Bid bid) {
-        for (BidObserver observer : bidObservers) {
-            observer.update(bid);
-        }
-    }
+  private Long id;
+  private Long itemId;
+  private Long startingPrice;
+  private Long sellerId;
+  private Instant startTimeUtc;
+  private Instant endTimeUtc;
+  private List<Bid> bids;
+  private AuctionStatus status;
+  private List<BidObserver> bidObservers;
 
-    public AuctionStatus getStatus() {
-        return status;
+  /**
+   * Creates an auction with full persisted or initial field values.
+   *
+   * @param id auction identifier, or {@code null} if not yet persisted
+   * @param itemId identifier of the item being auctioned
+   * @param sellerId identifier of the seller who owns the auction
+   * @param startingPrice non-negative starting price in VND
+   * @param startTimeUtc auction start timestamp in UTC
+   * @param endTimeUtc auction end timestamp in UTC
+   * @param status current lifecycle status of the auction
+   */
+  public Auction(
+      Long id,
+      Long itemId,
+      Long sellerId,
+      Long startingPrice,
+      Instant startTimeUtc,
+      Instant endTimeUtc,
+      AuctionStatus status) {
+    if (startingPrice < 0) {
+      throw new IllegalArgumentException("Must be non-negative");
     }
+    this.id = id;
+    this.itemId = itemId;
+    this.sellerId = sellerId;
+    this.startingPrice = startingPrice;
+    this.bids = new ArrayList<>();
+    this.bidObservers = new ArrayList<>();
+    this.status = status;
+    this.startTimeUtc = startTimeUtc;
+    this.endTimeUtc = endTimeUtc;
+  }
 
-    public void setStatus(AuctionStatus status) {
-        this.status = status;
-    }
+  /**
+   * Creates a new unpersisted auction with a {@code null} identifier.
+   *
+   * @param itemId identifier of the item being auctioned
+   * @param sellerId identifier of the seller who owns the auction
+   * @param startingPrice non-negative starting price in VND
+   * @param startTimeUtc auction start timestamp in UTC
+   * @param endTimeUtc auction end timestamp in UTC
+   * @param status initial lifecycle status of the auction
+   */
+  public Auction(
+      Long itemId,
+      Long sellerId,
+      Long startingPrice,
+      Instant startTimeUtc,
+      Instant endTimeUtc,
+      AuctionStatus status) {
+    this(null, itemId, sellerId, startingPrice, startTimeUtc, endTimeUtc, status);
+  }
 
-    public Instant getStartTimeUtc() {
-        return startTimeUtc;
-    }
+  /**
+   * Registers an observer to receive bid updates for this auction.
+   *
+   * @param observer bid observer to register
+   */
+  public void addObserver(BidObserver observer) {
+    bidObservers.add(observer);
+  }
 
-    public void setStartTimeUtc(Instant startTimeUtc) {
-        this.startTimeUtc = startTimeUtc;
-    }
+  /**
+   * Unregisters a previously registered bid observer.
+   *
+   * @param observer bid observer to remove
+   */
+  public void removeObserver(BidObserver observer) {
+    bidObservers.remove(observer);
+  }
 
-    public Instant getEndTimeUtc() {
-        return endTimeUtc;
+  /**
+   * Notifies all registered observers about a newly accepted bid.
+   *
+   * @param bid accepted bid to broadcast to observers
+   */
+  public void notifyObservers(Bid bid) {
+    for (BidObserver observer : bidObservers) {
+      observer.update(bid);
     }
+  }
 
-    public void setEndTimeUtc(Instant endTimeUtc) {
-        this.endTimeUtc = endTimeUtc;
-    }
+  public AuctionStatus getStatus() {
+    return status;
+  }
 
-    public Long getItemId() {
-        return itemId;
-    }
+  public void setStatus(AuctionStatus status) {
+    this.status = status;
+  }
 
-    public void setItemId(Long itemId) {
-        this.itemId = itemId;
-    }
+  public Instant getStartTimeUtc() {
+    return startTimeUtc;
+  }
 
-    public Long getStartingPrice() {
-        return startingPrice;
-    }
+  public void setStartTimeUtc(Instant startTimeUtc) {
+    this.startTimeUtc = startTimeUtc;
+  }
 
-    public void setStartingPrice(Long startingPrice) {
-        this.startingPrice = startingPrice;
-    }
+  public Instant getEndTimeUtc() {
+    return endTimeUtc;
+  }
 
-    public Long getSellerId() {
-        return sellerId;
-    }
+  public void setEndTimeUtc(Instant endTimeUtc) {
+    this.endTimeUtc = endTimeUtc;
+  }
 
-    public void setSellerId(Long sellerId) {
-        this.sellerId = sellerId;
-    }
+  public Long getItemId() {
+    return itemId;
+  }
 
-    public List<Bid> getBids() {
-        return Collections.unmodifiableList(bids);
-    }
-    public void loadBidHistory(
-            List<Bid> bidHistory) {
-        bids.clear();
-        bids.addAll(
-                bidHistory
-        );
-    }
-    public Long getId() {
-        return id;
-    }
+  public void setItemId(Long itemId) {
+    this.itemId = itemId;
+  }
+
+  public Long getStartingPrice() {
+    return startingPrice;
+  }
+
+  public void setStartingPrice(Long startingPrice) {
+    this.startingPrice = startingPrice;
+  }
+
+  public Long getSellerId() {
+    return sellerId;
+  }
+
+  public void setSellerId(Long sellerId) {
+    this.sellerId = sellerId;
+  }
+
+  public List<Bid> getBids() {
+    return Collections.unmodifiableList(bids);
+  }
+
+  /**
+   * Replaces the in-memory bid list with persisted bid history.
+   *
+   * @param bidHistory ordered list of persisted bids for this auction
+   */
+  public void loadBidHistory(List<Bid> bidHistory) {
+    bids.clear();
+    bids.addAll(bidHistory);
+  }
+
+  public Long getId() {
+    return id;
+  }
+
+  /**
+   * Assigns the database-generated identifier once after persistence.
+   *
+   * @param id generated auction identifier
+   */
   public void assignGeneratedId(Long id) {
-
     if (this.id != null) {
-      throw new IllegalStateException(
-              "Auction ID already assigned");
+      throw new IllegalStateException("Auction ID already assigned");
     }
-
     this.id = id;
   }
-    public void addBid(
-            Bid bid) {
 
-        bids.add(bid);
-    }
-
+  /**
+   * Appends a newly accepted bid to this auction's bid history.
+   *
+   * @param bid accepted bid to append
+   */
+  public void addBid(Bid bid) {
+    bids.add(bid);
+  }
 }

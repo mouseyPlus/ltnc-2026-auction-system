@@ -3,7 +3,6 @@ package com.auction.service;
 import com.auction.database.AuctionDAO;
 import com.auction.enums.AuctionStatus;
 import com.auction.model.Auction;
-
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Objects;
@@ -22,8 +21,10 @@ public class AuctionScheduler implements AutoCloseable {
 
   /** Callback nhận thông báo khi một phiên vừa chuyển sang RUNNING hoặc FINISHED. */
   public interface LifecycleListener {
+
     /** Gọi ngay sau khi phiên chuyển từ OPEN sang RUNNING. */
     void onAuctionStarted(Auction auction, Instant startedAt);
+
     /** Gọi ngay sau khi phiên chuyển sang FINISHED. */
     void onAuctionClosed(Auction auction, Instant closedAt);
   }

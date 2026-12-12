@@ -3,7 +3,6 @@ package com.auction.service;
 import com.auction.database.UserDAO;
 import com.auction.exceptions.AuthenticationException;
 import com.auction.model.User;
-
 import java.sql.SQLException;
 import java.util.Objects;
 import java.util.Optional;
@@ -13,9 +12,13 @@ import java.util.Optional;
  * đã băm bằng PBKDF2.
  */
 public class AuthServiceImplement implements AuthService {
-
   private final UserDAO userDao;
 
+  /**
+   * Khởi tạo dịch vụ xác thực gắn với UserDAO.
+   *
+   * @param userDao DAO truy xuất dữ liệu người dùng từ SQLite
+   */
   public AuthServiceImplement(UserDAO userDao) {
     this.userDao = Objects.requireNonNull(userDao, "userDao");
   }
