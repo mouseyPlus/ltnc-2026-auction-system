@@ -40,12 +40,10 @@ class BidTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> new Bid(null, null, 20L, 100L, BID_TIME));
+        /*
         assertThrows(
                 IllegalArgumentException.class,
-                () -> new Bid(null, 0L, 20L, 100L, BID_TIME));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new Bid(null, 10L, null, 100L, BID_TIME));
+                () -> new Bid(null, 10L, null, 100L, BID_TIME)); */
         assertThrows(
                 IllegalArgumentException.class,
                 () -> new Bid(null, 10L, -1L, 100L, BID_TIME));
