@@ -70,7 +70,7 @@ public final class DatabaseInitializer {
     }
   }
 
-  static void initialize(Connection connection) throws SQLException {
+  public static void initialize(Connection connection) throws SQLException {
     if (connection == null) {
       throw new SQLException("Database connection must not be null");
     }

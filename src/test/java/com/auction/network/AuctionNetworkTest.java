@@ -1,6 +1,12 @@
 package com.auction.network;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.auction.service.PasswordHasher;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -8,16 +14,21 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
-/**
- */
+/** Kiểm thử tầng Network (AuctionServer, ClientHandler, AuctionClient) với Fake Gateway. */
 @Timeout(value = 10, unit = TimeUnit.SECONDS)
 class AuctionNetworkTest {
   private FakeAuctionServiceGateway gateway;
@@ -52,9 +63,7 @@ class AuctionNetworkTest {
     return client;
   }
 
-  /**
-   * Kiểm tra bảo mật cơ bản: client chưa đăng nhập mà gửi yêu cầu nghiệp vụ (GET_AUCTION)
-   */
+  /** Kiểm tra bảo mật cơ bản: client chưa đăng nhập gửi GET_AUCTION phải bị từ chối. */
   @Test
   void unauthClientsReceivesUnauthError() throws Exception {
     BlockingQueue<AuctionMessage> inbox = new LinkedBlockingQueue<>();
@@ -70,14 +79,13 @@ class AuctionNetworkTest {
         AuctionMessage.ERR_UNAUTHENTICATED, response.getPayload().get("code").getAsString());
   }
 
-  /**
-   */
+  /** Kiểm tra luồng đăng nhập (verify hash), tạo phiên, xem trạng thái và tham gia phòng. */
   @Test
   void authCreateGetJoinAuction() throws Exception {
     BlockingQueue<AuctionMessage> inbox = new LinkedBlockingQueue<>();
     AuctionClient seller = newClient(inbox);
 
-    // 1. Đăng nhập thất bại khi sai mật khẩu
+// 1. Đăng nhập thất bại khi sai mật khẩu (verify hash trả false)
     String badAuthRequest = seller.nextRequestId();
     AuctionMessage badAuthRespond = seller.sendAndAwait(
         AuctionMessage.authenticate(badAuthRequest, "Khanh", "helloworld"),
@@ -86,8 +94,11 @@ class AuctionNetworkTest {
 
     assertEquals(MessageType.AUTH_RESULT, badAuthRespond.getType());
     assertFalse(badAuthRespond.getPayload().get("authenticated").getAsBoolean());
+    assertEquals(
+        AuctionMessage.ERR_UNAUTHENTICATED,
+        badAuthRespond.getPayload().get("reasonCode").getAsString());
 
-    // 2. Đăng nhập thành công
+// 2. Đăng nhập thành công bằng tài khoản SELLER (Kiet)
     String authRequest = seller.nextRequestId();
     AuctionMessage authRespond = seller.sendAndAwait(
         AuctionMessage.authenticate(authRequest, "Kiet", "123456"),
@@ -140,8 +151,35 @@ class AuctionNetworkTest {
     assertTrue(joinRespond.getPayload().get("auction").isJsonObject());
   }
 
-  /**
-   */
+  /** Kiểm tra phân quyền: tài khoản BIDDER không được phép tạo phiên đấu giá. */
+  @Test
+  void bidderCannotCreateAuction() throws Exception {
+    BlockingQueue<AuctionMessage> inbox = new LinkedBlockingQueue<>();
+    AuctionClient bidder = newClient(inbox);
+    AuctionMessage authRespond = bidder.sendAndAwait(
+        AuctionMessage.authenticate(bidder.nextRequestId(), "Hung", "123456"),
+        3,
+        TimeUnit.SECONDS
+    );
+
+    assertTrue(authRespond.getPayload().get("authenticated").getAsBoolean());
+
+    AuctionMessage createRespond = bidder.sendAndAwait(
+        AuctionMessage.createAuction(
+            bidder.nextRequestId(),
+            502L,
+            100_000L,
+            "2026-11-29T00:00:00Z",
+            "2026-11-30T00:00:00Z"),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, createRespond.getType());
+    assertEquals(
+        AuctionMessage.ERR_FORBIDDEN, createRespond.getPayload().get("code").getAsString());
+  }
+
+  /** Kiểm tra đặt giá, broadcast cho đúng người tham gia phòng và từ chối giá thấp. */
   @Test
   void placeBidBroadcastAndRejectLowBid() throws Exception {
     BlockingQueue<AuctionMessage> kietInbox = new LinkedBlockingQueue<>();
@@ -156,13 +194,26 @@ class AuctionNetworkTest {
     AuctionClient yen = newClient(yenInbox);
     AuctionClient toan = newClient(toanInbox);
 
+    kiet.sendAndAwait(
         AuctionMessage.authenticate(kiet.nextRequestId(), "Kiet", "123456"),
         3,
+        TimeUnit.SECONDS);
+    hung.sendAndAwait(
         AuctionMessage.authenticate(hung.nextRequestId(), "Hung", "123456"),
         3,
+        TimeUnit.SECONDS);
+    khanh.sendAndAwait(
+        AuctionMessage.authenticate(khanh.nextRequestId(), "Khanh", "123456"),
         3,
+        TimeUnit.SECONDS);
+    yen.sendAndAwait(
+        AuctionMessage.authenticate(yen.nextRequestId(), "Yen", "123456"),
         3,
+        TimeUnit.SECONDS);
+    toan.sendAndAwait(
+        AuctionMessage.authenticate(toan.nextRequestId(), "Toan", "123456"),
         3,
+        TimeUnit.SECONDS);
 
     // Kiet tạo phiên đấu giá giá khởi điểm 100.000, bước giá 10.000
     AuctionMessage created = kiet.sendAndAwait(
@@ -176,6 +227,17 @@ class AuctionNetworkTest {
         TimeUnit.SECONDS);
 
     long auctionId = created.getPayload().get("auctionId").getAsLong();
+
+    kiet.sendAndAwait(
+        AuctionMessage.joinAuction(
+            kiet.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
+    hung.sendAndAwait(
+        AuctionMessage.joinAuction(
+            hung.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
 
 
     kietInbox.clear();
@@ -197,6 +259,8 @@ class AuctionNetworkTest {
     AuctionMessage kietEvent = awaitEvent(kietInbox, MessageType.BID_UPDATE);
     AuctionMessage hungEvent = awaitEvent(mouseyInbox, MessageType.BID_UPDATE);
 
+    assertNotNull(kietEvent);
+    assertNotNull(hungEvent);
     assertNull(kietEvent.getRequestId());
     assertEquals(120_000L, kietEvent.getPayload().get("amount").getAsLong());
     assertEquals(120_000L, hungEvent.getPayload().get("amount").getAsLong());
@@ -232,9 +296,11 @@ class AuctionNetworkTest {
     kiet.sendAndAwait(
         AuctionMessage.authenticate(kiet.nextRequestId(), "Kiet", "123456"),
         3,
+        TimeUnit.SECONDS);
     hung.sendAndAwait(
         AuctionMessage.authenticate(hung.nextRequestId(), "Hung", "123456"),
         3,
+        TimeUnit.SECONDS);
 
     AuctionMessage created = kiet.sendAndAwait(
         AuctionMessage.createAuction(
@@ -248,6 +314,15 @@ class AuctionNetworkTest {
 
     long auctionId = created.getPayload().get("auctionId").getAsLong();
 
+    // Kiet va Hung vao phong
+    kiet.sendAndAwait(
+        AuctionMessage.joinAuction(kiet.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
+    hung.sendAndAwait(
+        AuctionMessage.joinAuction(hung.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
 
     // Hung rời phòng
     AuctionMessage leaveRespond = hung.sendAndAwait(
@@ -266,6 +341,7 @@ class AuctionNetworkTest {
     // Kiet vẫn trong phòng nên nhận AUCTION_CLOSED; Hung đã rời nên không nhận
     AuctionMessage closed = awaitEvent(kietInbox, MessageType.AUCTION_CLOSED);
 
+    assertNotNull(closed);
     assertEquals(auctionId, closed.getPayload().get("auctionId").getAsLong());
     assertNull(mouseyInbox.poll(200, TimeUnit.MILLISECONDS));
   }
@@ -284,6 +360,13 @@ class AuctionNetworkTest {
       OutputStream out = rawSocket.getOutputStream();
       InputStream in = rawSocket.getInputStream();
 
+      // Lưu ý: nếu MessageCodec dùng tên field khác "version", đổi khớp lại tại dòng này
+      String badVersion =
+          "{\"version\":99," +
+              "\"type\":\"GET_AUCTION\"," +
+              "\"requestId\":\"req-bad-ver\"," +
+              "\"payload\":{\"auctionId\":1}}\n"
+          ;
       out.write(badVersion.getBytes(StandardCharsets.UTF_8));
       out.flush();
 
@@ -308,6 +391,7 @@ class AuctionNetworkTest {
       try {
         out.write(oversized);
         out.flush();
+      } catch (IOException _) {
         // Server có thể đóng socket ngay khi vượt ngưỡng 65.536 bytes
       }
 
@@ -323,8 +407,6 @@ class AuctionNetworkTest {
     }
   }
 
-  /**
-   */
   private AuctionMessage awaitEvent(BlockingQueue<AuctionMessage> inbox, MessageType expectedType)
       throws InterruptedException {
     long deadline = System.currentTimeMillis() + 3000L;
@@ -338,35 +420,43 @@ class AuctionNetworkTest {
     return null;
   }
 
-  /**
-   * Giúp kiểm thử tầng Network hoạt động độc lập mà không cần kết nối Database thật.
-   */
+  /** Gateway giả lập kiểm thử tầng Network, dùng PasswordHasher băm/xác minh mật khẩu thật. */
   public static final class FakeAuctionServiceGateway implements AuctionServiceGateway {
     private static final long MIN_INCREMENT = 10_000L;
 
+    // Khởi tạo sẵn tài khoản mẫu với mật khẩu đã băm PBKDF2 một lần duy nhất cho cả suite
+    private static final Map<String, FakeAccount> ACCOUNTS = Map.of(
+        "Kiet",
+        new FakeAccount(1L, "SELLER", "kiettt2two", PasswordHasher.hash("123456"), true),
+        "Hung",
+        new FakeAccount(2L, "BIDDER", "mouseyPlus", PasswordHasher.hash("123456"), true),
+        "Khanh",
+        new FakeAccount(3L, "BIDDER", "novaprospekt1d", PasswordHasher.hash("123456"), true),
+        "Toan",
+        new FakeAccount(4L, "BIDDER", "ToanToan", PasswordHasher.hash("123456"), true),
+        "Yen",
+        new FakeAccount(5L, "BIDDER", "LieuNhuYennn", PasswordHasher.hash("123456"), true));
     private final AtomicLong auctionSeq = new AtomicLong(1000L);
     private final AtomicLong bidSeq = new AtomicLong(500L);
     private final Map<Long, FakeAuctionSnapshot> auctions = new ConcurrentHashMap<>();
+    private final Map<Long, CopyOnWriteArrayList<AuctionEventListener>> listenersByAuction
+        = new ConcurrentHashMap<>();
 
     /**
      */
     @Override
     public AuthResult authenticate(String username, String password) {
-      if (!"123456".equals(password)) {
+      // Xác minh mật khẩu bằng PasswordHasher.verify thay vì so sánh plaintext
+      FakeAccount account = username == null ? null : ACCOUNTS.get(username);
+      if (account == null || !PasswordHasher.verify(password, account.passwordHash)) {
+        return AuthResult.failure(AuctionMessage.ERR_UNAUTHENTICATED, "Invalid credentials");
       }
-
-      return switch (username) {
-        case "Kiet" -> AuthResult.success(1L, "BIDDER", "kiettt2two");
-        case "Hung" -> AuthResult.success(2L, "BIDDER", "mouseyPlus");
-        case "Khanh" -> AuthResult.success(3L, "BIDDER", "novaprospekt1d");
-        case "Toan" -> AuthResult.success(4L, "BIDDER", "ToanToan");
-        case "Yen" -> AuthResult.success(5L, "BIDDER", "LieuNhuYennn");
-        default -> AuthResult.failure("INVALID_CREDENTIALS", "Unknown User");
-      };
+      if (!account.active) {
+        return AuthResult.failure(AuctionMessage.ERR_FORBIDDEN, "Account is inactive");
+      }
+      return AuthResult.success(account.userId, account.role, account.displayName);
     }
 
-    /**
-     */
     @Override
     public AuctionSnapshot createAuction(
         long sellerId, long itemId, long startingPrice, String startTimeUtc, String endTimeUtc) {
@@ -377,12 +467,14 @@ class AuctionNetworkTest {
       return newAuction.toSnapshot();
     }
 
-    /**
-     */
     @Override
     public AuctionSnapshot getAuction(long auctionId) throws ServiceException {
+      FakeAuctionSnapshot auction = auctions.get(auctionId);
+      if (auction == null) {
         throw new ServiceException(
+            AuctionMessage.ERR_NOT_FOUND, "Auction not found: " + auctionId);
       }
+      return auction.toSnapshot();
     }
 
     /**
@@ -390,48 +482,130 @@ class AuctionNetworkTest {
     @Override
     public synchronized BidResult placeBid(long auctionId, long bidderId, long amount)
         throws ServiceException {
+      FakeAuctionSnapshot auction = auctions.get(auctionId);
+      if (auction == null) {
         throw new ServiceException(
+            AuctionMessage.ERR_NOT_FOUND, "Auction not found: " + auctionId);
       }
 
-
+      long requiredMin = auction.currentPrice + MIN_INCREMENT;
       if (amount < requiredMin) {
         return BidResult.rejected(
             auctionId,
+            amount,
+            auction.currentPrice,
+            AuctionMessage.ERR_MINIMUM_INCREMENT_NOT_MET);
       }
 
       long newBidId = bidSeq.incrementAndGet();
+      auction.currentPrice = amount;
+      auction.highestBidderId = bidderId;
+      auction.highestBidId = newBidId;
+      auction.bidCount++;
 
       BidUpdateEvent event = new BidUpdateEvent(
+              auctionId,
+              newBidId,
+              bidderId,
+              amount,
+              auction.currentPrice,
+              Instant.now().toString());
+      for (AuctionEventListener listener : listenersFor(auctionId)) {
         listener.onBidUpdate(event);
       }
 
+      return BidResult.accepted(auctionId, newBidId, amount, auction.currentPrice);
     }
 
-    /**
-     */
     void fireAuctionClosed(long auctionId) {
+      FakeAuctionSnapshot auction = auctions.get(auctionId);
+      if (auction == null) {
         return;
       }
 
+      auction.status = "FINISHED";
       AuctionClosedEvent event = new AuctionClosedEvent(
           auctionId,
+          auction.status,
+          auction.highestBidderId,
+          auction.highestBidId,
+          auction.currentPrice,
           Instant.now().toString());
+      for (AuctionEventListener listener : listenersFor(auctionId)) {
         listener.onAuctionClosed(event);
       }
     }
 
-    /**
-     */
     @Override
+    public void addEventListener(long auctionId, AuctionEventListener listener) {
+      if (listener != null) {
+        listenersByAuction
+            .computeIfAbsent(auctionId, id -> new CopyOnWriteArrayList<>())
+            .addIfAbsent(listener);
+      }
     }
 
-    /**
-     */
     @Override
+    public void removeEventListener(long auctionId, AuctionEventListener listener) {
+      if (listener == null) {
+        return;
+      }
+      List<AuctionEventListener> listeners = listenersByAuction.get(auctionId);
+      if (listeners != null) {
+        listeners.remove(listener);
+        if (listeners.isEmpty()) {
+          listenersByAuction.remove(auctionId, listeners);
+        }
+      }
     }
 
-    /**
-     */
+    private List<AuctionEventListener> listenersFor(long auctionId) {
+      return listenersByAuction.getOrDefault(auctionId, new CopyOnWriteArrayList<>());
+    }
+
+    /** Cấu trúc lưu thông tin tài khoản giả lập kèm passwordHash */
+    private static class FakeAccount {
+      private final long userId;
+      private final String role;
+      private final String displayName;
+      private final String passwordHash;
+      private final boolean active;
+
+      public FakeAccount(
+          long userId,
+          String role,
+          String displayName,
+          String passwordHash,
+          boolean active) {
+        this.userId = userId;
+        this.role = role;
+        this.displayName = displayName;
+        this.passwordHash = passwordHash;
+        this.active = active;
+      }
+
+      // Getters
+      public long getUserId() {
+        return userId;
+      }
+
+      public String getRole() {
+        return role;
+      }
+
+      public String getDisplayName() {
+        return displayName;
+      }
+
+      public String getPasswordHash() {
+        return passwordHash;
+      }
+
+      public boolean isActive() {
+        return active;
+      }
+    }
+
     private static final class FakeAuctionSnapshot {
       final long auctionId;
       final long itemId;
@@ -439,7 +613,10 @@ class AuctionNetworkTest {
       final long startingPrice;
       final String startTimeUtc;
       final String endTimeUtc;
+      long currentPrice;
+      int bidCount;
       Long highestBidderId;
+      Long highestBidId;
       String status = "OPEN";
 
       FakeAuctionSnapshot(
@@ -452,6 +629,8 @@ class AuctionNetworkTest {
         this.auctionId = auctionId;
         this.itemId = itemId;
         this.sellerId = sellerId;
+        this.startingPrice = startingPrice;
+        this.currentPrice = startingPrice;
         this.startTimeUtc = startTimeUtc;
         this.endTimeUtc = endTimeUtc;
       }
@@ -462,8 +641,12 @@ class AuctionNetworkTest {
             itemId,
             sellerId,
             startingPrice,
+            currentPrice,
             status,
             startTimeUtc,
+            endTimeUtc,
+            bidCount,
+            highestBidderId);
       }
     }
   }
