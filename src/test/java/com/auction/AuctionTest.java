@@ -41,7 +41,7 @@ class AuctionTest {
                 1_000_000L,
                 Instant.now(),
                 Instant.now().plusSeconds(3600),
-                AuctionStatus.RUNNING
+                AuctionStatus.OPEN
         );
         auctionService.startAuction(auction);
     }

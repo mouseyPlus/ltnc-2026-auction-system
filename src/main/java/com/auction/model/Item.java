@@ -83,4 +83,13 @@ public abstract class Item {
     public void activate() {
         this.isActive = true;
     }
+    public void assignGeneratedId(Long id) {
+
+        if (this.itemId != null) {
+            throw new IllegalStateException(
+                    "Auction ID already assigned");
+        }
+
+        this.itemId = id;
+    }
 }

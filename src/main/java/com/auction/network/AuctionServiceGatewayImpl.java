@@ -1,8 +1,12 @@
 package com.auction.network;
 import com.auction.enums.AuctionStatus;
+import com.auction.exceptions.InvalidBidException;
 import com.auction.service.AuctionService;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
+import com.auction.database.BidDAO;
+
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -13,11 +17,13 @@ public class AuctionServiceGatewayImpl implements AuctionServiceGateway {
 
     private final AuctionService auctionService;
     private final Map<Long, List<AuctionEventListener>> listenersByAuction = new ConcurrentHashMap<>();
+    private final BidDAO bidDAO;
     public AuctionServiceGatewayImpl(
-            AuctionService auctionService) {
+            AuctionService auctionService,BidDAO bidDAO) {
 
         this.auctionService =
                 auctionService;
+        this.bidDAO = bidDAO;
     }
 
     @Override
@@ -54,9 +60,10 @@ public class AuctionServiceGatewayImpl implements AuctionServiceGateway {
         return new AuctionSnapshot(auction.getId(), auction.getItemId(), auction.getSellerId(), auction.getStartingPrice(), currentHighestBid,
                 auction.getStatus().name(),
                 auction.getStartTimeUtc().toString(),
-                auction.getEndTimeUtc().toString(),auction.getBids().size(), highestBidderId
+                auction.getEndTimeUtc().toString(), auction.getBids().size(), highestBidderId
         );
     }
+
     @Override
     public AuthResult authenticate(
             String username,
@@ -67,18 +74,38 @@ public class AuctionServiceGatewayImpl implements AuctionServiceGateway {
                 "Authentication module not implemented yet"
         );
     }
+
     @Override
     public BidResult placeBid(
             long auctionId,
             long bidderId,
             long amount)
-            throws ServiceException {
+            throws ServiceException
+    {
         Auction auction = auctionService.findAuction(auctionId);
-        Bid bid = new Bid(null, auctionId, bidderId, amount, Instant.now());
-        boolean accepted = auctionService.placeBid(auction, bid);
-        return BidResult.accepted(auctionId, bid.getBidId() == null ? 0L : bid.getBidId(), amount, auctionService.getCurrentPrice(auction));
-
+        try {
+            Bid bid = new Bid(null, auctionId, bidderId, amount, Instant.now());
+            boolean accepted = auctionService.placeBid(auction, bid);
+            Long bidId = bidDAO.createBid(bid);
+            auctionService.recordPersistedBid(
+                    auction,
+                    bid);
+            auctionService.publishBidAccepted(
+                    auction,
+                    bid);
+            return BidResult.accepted(auctionId, bid.getBidId() == null ? 0L : bid.getBidId(), amount, auctionService.getCurrentPrice(auction));
+        } catch (InvalidBidException e) {
+            return BidResult.rejected(
+                    auctionId,
+                    amount,
+                    auctionService.getCurrentPrice(auction),
+                    "INVALID_BID"
+            );
+        } catch (SQLException e) {
+            throw new ServiceException("DB_ERROR", "Lỗi cơ sở dữ liệu khi lưu lượt đặt giá: " + e.getMessage());
+        }
     }
+
     public void addEventListener(
             long auctionId,
             AuctionEventListener listener) {

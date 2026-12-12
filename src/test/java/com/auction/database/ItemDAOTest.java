@@ -202,7 +202,7 @@ class ItemDAOTest {
         IllegalArgumentException.class,
         () ->
             dao.updateItem(
-                ItemFactory.createItem("Unsaved", 1L, null, ItemType.ART)));
+                ItemFactory.createItem(null,"Unsaved", 1L, null, ItemType.ART,null,true)));
   }
 
   @Test
