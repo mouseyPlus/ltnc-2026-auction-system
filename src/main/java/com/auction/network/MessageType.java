@@ -1,0 +1,41 @@
+package com.auction.network;
+
+/**
+ * Định nghĩa các loại bản tin trong giao thức giao tiếp TCP giữa Client và Server đấu giá.
+ */
+public enum MessageType {
+
+  // NHÓM 1: 6 cặp mã hỏi-đáp: Client bắn ra loại MessageType nào,
+  // Server sẽ đáp lại đúng loại MessageType tương ứng.
+
+  // Client -> Server [CONTRACT 3.3]
+  AUTHENTICATE,       // đăng nhập
+  CREATE_AUCTION,     // tạo phiên đấu giá
+  GET_AUCTION,        // xem thông tin phiên đấu giá
+  JOIN_AUCTION,       // vào phòng đấu giá
+  PLACE_BID,          // đặt giá và đấu giá
+  LEAVE_AUCTION,      // rời phòng đấu giá
+
+  // Server -> Client tương ứng [CONTRACT 3.4]
+  AUTH_RESULT,        // báo đăng nhập thành công, hay sai mật khẩu/ tài khoản
+  AUCTION_CREATED,    // trả về phiên đấu giá vừa tạo
+  AUCTION_STATE,      // trả về trạng thái, thông tin đấu giá
+  JOIN_RESULT,        // xác nhận đã vào phòng
+  BID_RESULT,         // báo riêng người đặt là hợp lệ/ từ chối
+  LEAVE_RESULT,       // xác nhận đã rời phòng
+
+  // NHÓM 2: Broadcast: Server dùng những loại MessageType này
+  // để thông báo đến tất cả các Client đang có mặt trong phòng đấu giá.
+
+  AUCTION_STARTED,    // thông báo phiên đấu giá bắt đầu
+  BID_UPDATE,         // thông báo cho cả phòng biết vừa có người nâng lên mức giá mới
+  AUCTION_CLOSED,     // thông báo hết giờ, chốt phiên, và công bố người thắng
+
+  // NHÓM 3: Dùng cho Client khi báo Thoát, và Server khi báo Lỗi.
+
+  DISCONNECT,         // (C → S): Client báo Thoát trước khi đóng kết nối (không cần gói trả lời).
+
+  // (S → C): Gói báo lỗi chung dùng cho mọi ca bất thường
+  // (chưa đăng nhập, sai version, sai cú pháp JSON, không tìm thấy phiên...).
+  ERROR
+}
