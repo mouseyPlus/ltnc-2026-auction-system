@@ -25,6 +25,13 @@ public interface AuctionService {
   Long getCurrentPrice(Auction auction);
 
   Bid getHighestBid(Auction auction);
+
+  @FunctionalInterface
+  interface BidCommitListener {
+    void onBidCommitted(Auction auction, Bid bid, long committedPrice);
+  }
+
+  default boolean registerBidCommitListener(BidCommitListener listener) {
+    return false;
+  }
 }
-
-
