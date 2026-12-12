@@ -1,5 +1,7 @@
 package com.auction.database;
 
+import com.auction.enums.ItemType;
+import com.auction.factory.ItemFactory;
 import com.auction.model.Item;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -63,7 +65,7 @@ public class ItemDAO {
           statement.setLong(1, item.getOwnerId());
           statement.setString(2, item.getName());
           statement.setString(3, item.getDescription());
-          statement.setString(4, item.getCategory());
+          statement.setString(4, item.getCategory().name());
           statement.setString(5, item.getCreatedAtUtc().toString());
           statement.setInt(6, item.isActive() ? 1 : 0);
           statement.executeUpdate();
@@ -71,7 +73,7 @@ public class ItemDAO {
         }
 
         connection.commit();
-        item.assignGeneratedId(generatedId);
+        item.setItemId(generatedId);
         return generatedId;
       } catch (SQLException | RuntimeException failure) {
         rollback(connection, failure);
@@ -193,7 +195,7 @@ public class ItemDAO {
       statement.setLong(1, item.getOwnerId());
       statement.setString(2, item.getName());
       statement.setString(3, item.getDescription());
-      statement.setString(4, item.getCategory());
+      statement.setString(4, item.getCategory().name());
       statement.setInt(5, item.isActive() ? 1 : 0);
       statement.setLong(6, item.getId());
       return statement.executeUpdate() > 0;
@@ -221,12 +223,16 @@ public class ItemDAO {
   }
 
   private Item mapItem(ResultSet resultSet) throws SQLException {
-    return new Item(
+    String categoryStr = resultSet.getString("category");
+    ItemType category = (categoryStr != null && !categoryStr.isBlank())
+            ? ItemType.valueOf(categoryStr.trim().toUpperCase())
+            : null;
+    return ItemFactory.createItem(
         resultSet.getLong("item_id"),
         resultSet.getString("name"),
         resultSet.getLong("owner_id"),
         resultSet.getString("description"),
-        resultSet.getString("category"),
+        category,
         Instant.parse(resultSet.getString("created_at_utc")),
         resultSet.getInt("is_active") == 1);
   }

@@ -1,178 +1,127 @@
 package com.auction.model;
+import com.auction.enums.ItemType;
 
 import java.time.Instant;
-import java.util.Locale;
 import java.util.Objects;
+/*
+ * ITEMS
+ * -----------------------------
+ * id              -> item_id
+ * ownerId         -> owner_id
+ * name            -> name
+ * description     -> description
+ * category        -> category
+ * createdAtUtc    -> created_at_utc
+ * active          -> is_active
+ */
 
-/** Represents an item listed in the auction system. */
-public class Item {
-
-  private Long id;
-  private Long ownerId;
-  private String name;
-  private String description;
-  private String category;
-  private final Instant createdAtUtc;
-  private boolean isActive;
-
-  /**
-   * Creates a new item that has not yet received a generated database ID.
-   *
-   * @param name item name
-   * @param ownerId positive ID of the item's owner
-   * @param description optional item description
-   * @param category item category
-   */
-  public Item(String name, Long ownerId, String description, String category) {
-    this(null, name, ownerId, description, category, Instant.now(), true);
-  }
-
-  /**
-   * Creates an item using the constructor signature shared by item subclasses.
-   *
-   * @param id positive persisted ID, or {@code null} for a new item
-   * @param name item name
-   * @param ownerId positive ID of the item's owner
-   * @param description optional item description
-   * @param category item category
-   */
-  public Item(
-      Long id,
-      String name,
-      Long ownerId,
-      String description,
-      String category) {
-    this(id, name, ownerId, description, category, Instant.now(), true);
-  }
-
-  /**
-   * Reconstructs an item, including its persisted state.
-   *
-   * @param id positive persisted ID, or {@code null} for a new item
-   * @param name item name
-   * @param ownerId positive ID of the item's owner
-   * @param description optional item description
-   * @param category item category
-   * @param createdAtUtc UTC creation timestamp
-   * @param isActive whether the item is active
-   */
-  public Item(
-      Long id,
-      String name,
-      Long ownerId,
-      String description,
-      String category,
-      Instant createdAtUtc,
-      boolean isActive) {
+public abstract class Item {
+  protected Long itemId;
+  protected String name;
+  protected Long ownerId;
+  protected String description;
+  protected ItemType category;
+  protected Instant createdAtUtc;
+  protected boolean isActive;
+  public Item(Long id, String name, Long ownerId, String description, ItemType category,Instant createdAtUtc, boolean isActive) {
+    // Khôi phục kiểm tra hợp lệ cho các trường bắt buộc
     if (id != null && id <= 0) {
-      throw new IllegalArgumentException("Item id must be positive");
+      throw new IllegalArgumentException("itemId must be positive");
     }
-    this.id = id;
-    this.ownerId = validateOwnerId(ownerId);
-    this.name = validateName(name);
+    Objects.requireNonNull(name, "itemName must be non-null");
+    if (name.isBlank()) {
+      throw new IllegalArgumentException("itemName must not be blank");
+    }
+    if (ownerId == null || ownerId <= 0) {
+      throw new IllegalArgumentException("ownerId must be positive");
+    }
+    Objects.requireNonNull(category, "itemCategory must be non-null");
+    Objects.requireNonNull(createdAtUtc, "createdAtUtc must be non-null");
+
+    this.itemId = id;
+    this.name = name;
+    this.ownerId = ownerId;
     this.description = description;
-    this.category = normalizeCategory(category);
-    this.createdAtUtc =
-        Objects.requireNonNull(createdAtUtc, "createdAtUtc");
+    this.category = category;
+    this.createdAtUtc = createdAtUtc;
     this.isActive = isActive;
   }
 
+  // Getters
   public Long getId() {
-    return id;
-  }
-
-  public Long getOwnerId() {
-    return ownerId;
+    return itemId;
   }
 
   public String getName() {
     return name;
   }
 
+  public Long getOwnerId() {
+    return ownerId;
+  }
+
   public String getDescription() {
     return description;
   }
 
-  public String getCategory() {
+  public ItemType getCategory() {
     return category;
+  }
+
+  public Long getItemId() {
+    return itemId;
   }
 
   public Instant getCreatedAtUtc() {
     return createdAtUtc;
   }
 
-  public boolean isActive() {
-    return isActive;
+  // Setters
+  public void setName(String name) {
+    // Chặn tên null hoặc rỗng
+    Objects.requireNonNull(name, "itemName must be non-null");
+    if (name.isBlank()) {
+      throw new IllegalArgumentException("itemName must not be blank");
+    }
+    this.name = name;
   }
 
   public void setOwnerId(Long ownerId) {
-    this.ownerId = validateOwnerId(ownerId);
-  }
-
-  public void setName(String name) {
-    this.name = validateName(name);
+    // Chặn ownerId null hoặc <= 0
+    if (ownerId == null || ownerId <= 0) {
+      throw new IllegalArgumentException("Owner id must be positive");
+    }
+    this.ownerId = ownerId;
   }
 
   public void setDescription(String description) {
     this.description = description;
   }
 
-  public void setCategory(String category) {
-    this.category = normalizeCategory(category);
+  public void setCategory(ItemType category) {
+    // Chặn category null
+    this.category = Objects.requireNonNull(category, "Item category must be non-null");
   }
 
-  /**
-   * Assigns a database-generated ID after successful creation.
-   *
-   * @param id positive generated ID
-   * @throws IllegalArgumentException if the ID is null or not positive
-   * @throws IllegalStateException if the ID has already been assigned
-   */
-  public void assignGeneratedId(Long id) {
-    if (id == null || id <= 0) {
-      throw new IllegalArgumentException("Generated item id must be positive");
+  public void setItemId(Long itemId) {
+    if (itemId == null || itemId <= 0) {
+      throw new IllegalArgumentException("Generated itemId must be positive");
     }
-    if (this.id != null) {
-      throw new IllegalStateException("Item id has already been assigned");
+    if (this.itemId != null) {
+      throw new IllegalStateException("itemId has already been assigned");
     }
-    this.id = id;
+    this.itemId = itemId;
   }
 
-  /** Marks this item active. */
-  public void activate() {
-    isActive = true;
+  public boolean isActive() {
+    return isActive;
   }
 
-  /** Marks this item inactive. */
   public void deactivate() {
-    isActive = false;
+    this.isActive = false;
   }
 
-  private static Long validateOwnerId(Long ownerId) {
-    if (ownerId == null || ownerId <= 0) {
-      throw new IllegalArgumentException("Owner id must be positive");
-    }
-    return ownerId;
-  }
-
-  private static String validateName(String name) {
-    Objects.requireNonNull(name, "name");
-    if (name.isBlank()) {
-      throw new IllegalArgumentException("Item name must not be blank");
-    }
-    return name;
-  }
-
-  private static String normalizeCategory(String category) {
-    String normalized =
-        Objects.requireNonNull(category, "category")
-            .trim()
-            .toUpperCase(Locale.ROOT);
-    if (!normalized.equals("ART")
-        && !normalized.equals("ELECTRONICS")
-        && !normalized.equals("VEHICLE")) {
-      throw new IllegalArgumentException("Unsupported item category: " + category);
-    }
-    return normalized;
+  public void activate() {
+    this.isActive = true;
   }
 }

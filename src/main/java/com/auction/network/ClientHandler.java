@@ -164,6 +164,16 @@ public class ClientHandler implements Runnable, AutoCloseable {
 
   private void handleCreateAuction(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    // Chặn tài khoản không có quyền SELLER hoặc ADMIN tạo phiên đấu giá
+    String role = session.getRole();
+    if (!"SELLER".equalsIgnoreCase(role) && !"ADMIN".equalsIgnoreCase(role)) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_FORBIDDEN,
+          "Only SELLER or ADMIN can create auctions."));
+      return;
+    }
+
     long itemId = requireLong(payload, "itemId");
     long startingPrice = requireLong(payload, "startingPrice");
     String startTimeUtc = requireNonBlankString(payload, "startTimeUtc");
@@ -252,6 +262,12 @@ public class ClientHandler implements Runnable, AutoCloseable {
 
   private long requireLong(JsonObject payload, String field)
       throws MessageCodec.ProtocolException {
+    // Tránh NullPointerException rơi sang ERR_INTERNAL_ERROR khi thiếu payload
+    if (payload == null) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Payload is required.");
+    }
+
     JsonElement el = payload.get(field);
     if (el == null || !el.isJsonPrimitive()) {
       throw new MessageCodec.ProtocolException(
@@ -274,6 +290,12 @@ public class ClientHandler implements Runnable, AutoCloseable {
 
   private String requireNonBlankString(JsonObject payload, String field)
       throws MessageCodec.ProtocolException {
+    // [SỬA] Tránh NullPointerException rơi sang ERR_INTERNAL_ERROR khi thiếu payload
+    if (payload == null) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Payload is required.");
+    }
+
     JsonElement el = payload.get(field);
     if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
       throw new MessageCodec.ProtocolException(

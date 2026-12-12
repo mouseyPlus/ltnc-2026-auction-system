@@ -14,7 +14,7 @@ import java.util.Set;
 public final class DatabaseInitializer {
 
   private static final String SCHEMA_RESOURCE = "/db/schema.sql";
-  private static final int CURRENT_SCHEMA_VERSION = 2;
+  private static final int CURRENT_SCHEMA_VERSION = 3;
   private static final Set<String> APPLICATION_TABLES =
       Set.of("USERS", "USER_ROLES", "ITEMS", "AUCTIONS", "BIDS");
   private static final Map<String, Set<String>> REQUIRED_COLUMNS =
@@ -70,7 +70,7 @@ public final class DatabaseInitializer {
     }
   }
 
-  static void initialize(Connection connection) throws SQLException {
+  public static void initialize(Connection connection) throws SQLException {
     if (connection == null) {
       throw new SQLException("Database connection must not be null");
     }
@@ -107,18 +107,32 @@ public final class DatabaseInitializer {
     }
 
     if (version == 1) {
-      validateCurrentSchema(connection, true);
+      validateCurrentSchema(connection, true, true);
+      ensureItemCategoriesCanBeMigrated(connection);
       migrateVersionOneToTwo(connection);
+      migrateVersionTwoToThree(connection);
     } else if (version == 0) {
       boolean hasLegacyPaidStatus = hasLegacyPaidStatusConstraint(connection);
-      validateCurrentSchema(connection, hasLegacyPaidStatus);
+      boolean hasLegacyItemCategories =
+          hasLegacyItemsCategoryConstraint(connection);
+      validateCurrentSchema(connection, hasLegacyPaidStatus, true);
+      if (hasLegacyItemCategories) {
+        ensureItemCategoriesCanBeMigrated(connection);
+      }
       if (hasLegacyPaidStatus) {
         migrateVersionOneToTwo(connection);
-      } else {
-        updateUserVersion(connection, CURRENT_SCHEMA_VERSION);
       }
+      migrateVersionTwoToThree(connection);
+    } else if (version == 2) {
+      boolean hasLegacyItemCategories =
+          hasLegacyItemsCategoryConstraint(connection);
+      validateCurrentSchema(connection, false, true);
+      if (hasLegacyItemCategories) {
+        ensureItemCategoriesCanBeMigrated(connection);
+      }
+      migrateVersionTwoToThree(connection);
     } else if (version == CURRENT_SCHEMA_VERSION) {
-      validateCurrentSchema(connection, false);
+      validateCurrentSchema(connection, false, false);
     } else {
       throw incompatibleDatabase(
           "unsupported schema version " + version);
@@ -134,7 +148,7 @@ public final class DatabaseInitializer {
         statement.executeUpdate(schemaSql);
       }
 
-      validateCurrentSchema(connection, false);
+      validateCurrentSchema(connection, false, false);
       setUserVersion(connection, CURRENT_SCHEMA_VERSION);
       connection.commit();
     } catch (SQLException exception) {
@@ -203,7 +217,8 @@ public final class DatabaseInitializer {
 
   private static void validateCurrentSchema(
       Connection connection,
-      boolean allowPaidAuctionStatus) throws SQLException {
+      boolean allowPaidAuctionStatus,
+      boolean allowLegacyItemCategories) throws SQLException {
     Set<String> tables = findApplicationTables(connection);
     Set<String> missingTables = new LinkedHashSet<>(APPLICATION_TABLES);
     missingTables.removeAll(tables);
@@ -253,7 +268,7 @@ public final class DatabaseInitializer {
     validateCompositePrimaryKey(connection, "BIDS", Set.of("bid_id"));
     validateUsersChecks(connection);
     validateUserRolesConstraints(connection);
-    validateItemsChecks(connection);
+    validateItemsChecks(connection, allowLegacyItemCategories);
     validateAuctionsChecks(connection, allowPaidAuctionStatus);
     validateActiveAuctionIndex(connection);
     validateForeignKey(
@@ -349,12 +364,46 @@ public final class DatabaseInitializer {
         "USER_ROLES.user_id foreign key to USERS is missing");
   }
 
-  private static void validateItemsChecks(Connection connection) throws SQLException {
+  private static void validateItemsChecks(
+      Connection connection,
+      boolean allowLegacyCategories) throws SQLException {
     String normalized = normalizeSql(findCreateTableSql(connection, "ITEMS"));
-    if (!normalized.contains(
-        "categorytextnotnullcheck(categoryin('electronics','art','vehicle'))")) {
+    boolean currentCheck =
+        normalized.contains(
+            "categorytextnotnullcheck(categoryin('jewelry','art','vehicle'))");
+    boolean legacyCheck =
+        allowLegacyCategories
+            && hasLegacyItemsCategoryConstraint(normalized);
+    if (!currentCheck && !legacyCheck) {
       throw incompatibleDatabase(
           "ITEMS.category does not have the required CHECK constraint");
+    }
+  }
+
+  private static boolean hasLegacyItemsCategoryConstraint(
+      Connection connection) throws SQLException {
+    return hasLegacyItemsCategoryConstraint(
+        normalizeSql(findCreateTableSql(connection, "ITEMS")));
+  }
+
+  private static boolean hasLegacyItemsCategoryConstraint(String normalizedSql) {
+    return normalizedSql.contains(
+        "categorytextnotnullcheck(categoryin('electronics','art','vehicle'))");
+  }
+
+  private static void ensureItemCategoriesCanBeMigrated(Connection connection)
+      throws SQLException {
+    try (Statement statement = connection.createStatement();
+        var resultSet =
+            statement.executeQuery(
+                "SELECT 1 FROM ITEMS "
+                    + "WHERE category NOT IN ('JEWELRY', 'ART', 'VEHICLE') "
+                    + "LIMIT 1")) {
+      if (resultSet.next()) {
+        throw incompatibleDatabase(
+            "ITEMS contains categories requiring manual reclassification "
+                + "before migration");
+      }
     }
   }
 
@@ -444,7 +493,76 @@ public final class DatabaseInitializer {
               """);
         }
 
-        validateCurrentSchema(connection, false);
+        validateCurrentSchema(connection, false, true);
+        validateForeignKeyIntegrity(connection);
+        setUserVersion(connection, 2);
+        connection.commit();
+      } catch (SQLException failure) {
+        rollback(connection, failure);
+        throw failure;
+      }
+    } finally {
+      try {
+        connection.setAutoCommit(originalAutoCommit);
+      } finally {
+        setForeignKeys(connection, foreignKeysEnabled);
+      }
+    }
+  }
+
+  private static void migrateVersionTwoToThree(Connection connection)
+      throws SQLException {
+    if (!hasLegacyItemsCategoryConstraint(connection)) {
+      validateCurrentSchema(connection, false, false);
+      updateUserVersion(connection, CURRENT_SCHEMA_VERSION);
+      return;
+    }
+
+    boolean originalAutoCommit = connection.getAutoCommit();
+    boolean foreignKeysEnabled = areForeignKeysEnabled(connection);
+    if (!originalAutoCommit) {
+      throw new SQLException("Schema migration requires an auto-commit connection");
+    }
+
+    setForeignKeys(connection, false);
+    try {
+      connection.setAutoCommit(false);
+      try {
+        ensureItemCategoriesCanBeMigrated(connection);
+        try (Statement statement = connection.createStatement()) {
+          statement.execute(
+              """
+              CREATE TABLE ITEMS_v3 (
+                  item_id INTEGER PRIMARY KEY,
+                  owner_id INTEGER NOT NULL,
+                  name TEXT NOT NULL,
+                  description TEXT,
+                  category TEXT NOT NULL
+                      CHECK (category IN ('JEWELRY', 'ART', 'VEHICLE')),
+                  created_at_utc TEXT NOT NULL,
+                  is_active INTEGER NOT NULL DEFAULT 1
+                      CHECK (is_active IN (0, 1)),
+                  FOREIGN KEY (owner_id) REFERENCES USERS (user_id)
+                      ON DELETE RESTRICT
+              )
+              """);
+          statement.execute(
+              """
+              INSERT INTO ITEMS_v3 (
+                  item_id, owner_id, name, description, category,
+                  created_at_utc, is_active
+              )
+              SELECT item_id, owner_id, name, description, category,
+                     created_at_utc, is_active
+              FROM ITEMS
+              """);
+          statement.execute("DROP TABLE ITEMS");
+          statement.execute("ALTER TABLE ITEMS_v3 RENAME TO ITEMS");
+          statement.execute(
+              "CREATE INDEX idx_items_owner_id ON ITEMS (owner_id)");
+        }
+
+        validateCurrentSchema(connection, false, false);
         validateForeignKeyIntegrity(connection);
         setUserVersion(connection, CURRENT_SCHEMA_VERSION);
         connection.commit();

@@ -1,0 +1,609 @@
+package com.auction.network;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.auction.database.AuctionDAO;
+import com.auction.database.BidDAO;
+import com.auction.database.ConnectionProvider;
+import com.auction.database.DatabaseInitializer;
+import com.auction.database.ItemDAO;
+import com.auction.database.UserDAO;
+import com.auction.enums.AuctionStatus;
+import com.auction.enums.ItemType;
+import com.auction.factory.ItemFactory;
+import com.auction.model.Auction;
+import com.auction.model.Bid;
+import com.auction.model.Item;
+import com.auction.model.Role;
+import com.auction.model.User;
+import com.auction.service.AuctionScheduler;
+import com.auction.service.AuctionService;
+import com.auction.service.AuctionServiceImplement;
+import com.auction.service.AuthService;
+import com.auction.service.AuthServiceImplement;
+import com.auction.service.PasswordHasher;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Kiểm thử tích hợp End-to-End trên SQLite thật:
+ * SQLite -> DAO -> Service -> Scheduler -> Gateway -> AuctionServer -> AuctionClient.
+ */
+@Timeout(value = 20, unit = TimeUnit.SECONDS)
+class MultiClientTest {
+
+  @TempDir Path tempDir;
+
+  private UserDAO userDao;
+  private ItemDAO itemDao;
+  private AuctionDAO auctionDao;
+  private BidDAO bidDao;
+
+  private AuctionScheduler scheduler;
+  private AuctionServer server;
+
+  private final List<AuctionClient> openedClients = new ArrayList<>();
+
+  private long sellerId;
+  private long bidder1Id;
+  private long bidder2Id;
+  private long artItemId;
+  private long otherOwnerItemId;
+
+  @BeforeEach
+  void setUp() throws Exception {
+    Path dbFile = tempDir.resolve("auction_multiclient.db");
+    String jdbcUrl = "jdbc:sqlite:" + dbFile.toAbsolutePath();
+
+    ConnectionProvider provider = () -> openTestConnection(jdbcUrl);
+
+    // 1. Khởi tạo schema SQLite thật và bật WAL để chịu tải đồng thời mượt mà
+    try (Connection connection = provider.getConnection()) {
+      DatabaseInitializer.initialize(connection);
+      try (Statement statement = connection.createStatement()) {
+        statement.execute("PRAGMA journal_mode = WAL");
+      }
+    }
+
+    // 2. Khởi tạo toàn bộ DAO gắn với ConnectionProvider của DB tạm
+    userDao = new UserDAO(provider);
+    itemDao = new ItemDAO(provider);
+    auctionDao = new AuctionDAO(provider);
+    bidDao = new BidDAO(provider);
+
+    // 3. Seed dữ liệu thật với mật khẩu băm PBKDF2 từ PasswordHasher.hash
+    sellerId = seedUser(
+        "kiet_seller",
+        "kiet@auction.local",
+        "0334336340",
+        "123456",
+        "Kiet Seller",
+        Set.of(Role.SELLER));
+    bidder1Id = seedUser(
+        "hung_bidder",
+        "hung@auction.local",
+        "0901000002",
+        "123456",
+        "Hung Bidder",
+        Set.of(Role.BIDDER));
+    bidder2Id = seedUser(
+        "khanh_bidder",
+        "khanh@auction.local",
+        "0901000003",
+        "123456",
+        "Khanh Bidder",
+        Set.of(Role.BIDDER));
+
+    Item sellerArt = ItemFactory.createItem(
+        null,
+        "Starry Night",
+        sellerId,
+        "Oil on canvas",
+        ItemType.ART,
+        Instant.now(),
+        true);
+    artItemId = itemDao.createItem(sellerArt);
+
+    Item otherItem = ItemFactory.createItem(
+        null,
+        "Vintage Vespa",
+        bidder1Id,
+        "Belongs to bidder1",
+        ItemType.VEHICLE,
+        Instant.now(),
+        true);
+    otherOwnerItemId = itemDao.createItem(otherItem);
+
+  // 4. Nối toàn bộ stack thật: Service -> Scheduler -> Gateway -> Server
+    AuthService authService = new AuthServiceImplement(userDao);
+    AuctionService auctionService = new AuctionServiceImplement(auctionDao, bidDao, itemDao);
+    scheduler = new AuctionScheduler(auctionService, auctionDao);
+    AuctionServiceGateway gateway
+        = new AuctionServiceGatewayImpl(auctionService, authService, scheduler);
+
+    scheduler.start(100L);
+    server = new AuctionServer(0, gateway);
+    server.start();
+
+    assertTrue(server.isRunning());
+  }
+
+  @AfterEach
+  void tearDown() {
+    for (AuctionClient client : openedClients) {
+      client.close();
+    }
+    openedClients.clear();
+
+    if (scheduler != null) {
+      scheduler.close();
+    }
+    if (server != null) {
+      server.stop();
+    }
+  }
+
+  /**
+   * Luồng nghiệp vụ hoàn chỉnh trên SQLite thật:
+   * - Xác thực mật khẩu PBKDF2 (từ chối sai mật khẩu, chấp nhận đúng mật khẩu)
+   * - Phân quyền RBAC (BIDDER không tạo được phiên) & kiểm tra sở hữu Item
+   * - Tạo phiên, 2 BIDDER tham gia phòng, chặn Seller tự đặt giá, đặt giá hợp lệ/sai bước giá
+   * - Kiểm tra broadcast BID_UPDATE đúng bidId và kiểm tra dữ liệu đã lưu thật trong SQLite
+   */
+  @Test
+  void fullEndToEndAuctionLifecycleWithRealSqlite() throws Exception {
+    BlockingQueue<AuctionMessage> sellerInbox = new LinkedBlockingQueue<>();
+    BlockingQueue<AuctionMessage> hungInbox = new LinkedBlockingQueue<>();
+    BlockingQueue<AuctionMessage> khanhInbox = new LinkedBlockingQueue<>();
+
+    AuctionClient seller = newClient(sellerInbox);
+    AuctionClient hung = newClient(hungInbox);
+    AuctionClient khanh = newClient(khanhInbox);
+
+    // 1. Sai mật khẩu -> từ chối
+    AuctionMessage badAuth = seller.sendAndAwait(
+        AuctionMessage.authenticate(seller.nextRequestId(), "kiet_seller", "wrong_pass"),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUTH_RESULT, badAuth.getType());
+    assertFalse(badAuth.getPayload().get("authenticated").getAsBoolean());
+    assertEquals(
+        AuctionMessage.ERR_UNAUTHENTICATED,
+        badAuth.getPayload().get("reasonCode").getAsString());
+
+    // 2. Đăng nhập thành công cho 3 tài khoản
+    assertAuthenticated(seller, "kiet_seller", "123456", sellerId);
+    assertAuthenticated(hung, "hung_bidder", "123456", bidder1Id);
+    assertAuthenticated(khanh, "khanh_bidder", "123456", bidder2Id);
+
+    // 3. BIDDER cố tạo phiên -> ERR_FORBIDDEN
+    AuctionMessage bidderCreate = hung.sendAndAwait(
+        AuctionMessage.createAuction(
+            hung.nextRequestId(),
+            artItemId,
+            100_000L,
+            Instant.now().minusSeconds(2).toString(),
+            Instant.now().plusSeconds(60).toString()),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, bidderCreate.getType());
+    assertEquals(
+        AuctionMessage.ERR_FORBIDDEN,
+        bidderCreate.getPayload().get("code").getAsString());
+
+    // 4. SELLER cố tạo phiên cho vật phẩm không phải của mình -> ERR_FORBIDDEN
+    AuctionMessage sellerSteal = seller.sendAndAwait(
+        AuctionMessage.createAuction(
+            seller.nextRequestId(),
+            otherOwnerItemId,
+            100_000L,
+            Instant.now().minusSeconds(2).toString(),
+            Instant.now().plusSeconds(60).toString()),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, sellerSteal.getType());
+    assertEquals(
+        AuctionMessage.ERR_FORBIDDEN,
+        sellerSteal.getPayload().get("code").getAsString());
+
+    // 5. SELLER tạo phiên hợp lệ (startTime đã qua nên sync sang RUNNING ngay)
+    AuctionMessage created = seller.sendAndAwait(
+        AuctionMessage.createAuction(
+            seller.nextRequestId(),
+            artItemId,
+            100_000L,
+            Instant.now().minusSeconds(2).toString(),
+            Instant.now().plusSeconds(60).toString()),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUCTION_CREATED, created.getType());
+
+    long auctionId = created.getPayload().get("auctionId").getAsLong();
+
+    assertTrue(auctionId > 0);
+    assertEquals("RUNNING", created.getPayload().get("status").getAsString());
+
+    // 6. Cả 2 BIDDER tham gia phòng
+    AuctionMessage hungJoin = hung.sendAndAwait(
+        AuctionMessage.joinAuction(hung.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
+    AuctionMessage khanhJoin = khanh.sendAndAwait(
+        AuctionMessage.joinAuction(khanh.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
+
+    assertTrue(hungJoin.getPayload().get("joined").getAsBoolean());
+    assertTrue(khanhJoin.getPayload().get("joined").getAsBoolean());
+
+    hungInbox.clear();
+    khanhInbox.clear();
+
+    // 7. Seller tự đặt giá trên phiên của mình -> từ chối với ERR_FORBIDDEN
+    AuctionMessage sellerSelfBid = seller.sendAndAwait(
+        AuctionMessage.placeBid(seller.nextRequestId(), auctionId, 110_000L),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.BID_RESULT, sellerSelfBid.getType());
+    assertFalse(sellerSelfBid.getPayload().get("accepted").getAsBoolean());
+    assertEquals(
+        AuctionMessage.ERR_FORBIDDEN,
+        sellerSelfBid.getPayload().get("reasonCode").getAsString());
+
+    // 8. Hung đặt giá hợp lệ 120.000 -> chấp nhận và broadcast BID_UPDATE cho cả 2 phòng
+    AuctionMessage bid1 = hung.sendAndAwait(
+        AuctionMessage.placeBid(hung.nextRequestId(), auctionId, 120_000L),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.BID_RESULT, bid1.getType());
+    assertTrue(bid1.getPayload().get("accepted").getAsBoolean());
+
+    long bid1Id = bid1.getPayload().get("bidId").getAsLong();
+    assertTrue(bid1Id > 0);
+
+    AuctionMessage hungEvent1 = awaitEvent(hungInbox, MessageType.BID_UPDATE);
+    AuctionMessage khanhEvent1 = awaitEvent(khanhInbox, MessageType.BID_UPDATE);
+
+    assertNotNull(hungEvent1);
+    assertNotNull(khanhEvent1);
+    assertEquals(bid1Id, hungEvent1.getPayload().get("bidId").getAsLong());
+    assertEquals(120_000L, hungEvent1.getPayload().get("amount").getAsLong());
+    assertEquals(120_000L, khanhEvent1.getPayload().get("amount").getAsLong());
+
+    // 9. Khanh đặt giá 120.500 (< 120.000 + 1% = 121.200) -> từ chối
+    AuctionMessage lowBid = khanh.sendAndAwait(
+        AuctionMessage.placeBid(khanh.nextRequestId(), auctionId, 120_500L),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.BID_RESULT, lowBid.getType());
+    assertFalse(lowBid.getPayload().get("accepted").getAsBoolean());
+    assertEquals(
+        AuctionMessage.ERR_MINIMUM_INCREMENT_NOT_MET,
+        lowBid.getPayload().get("reasonCode").getAsString());
+
+    // 10. Khanh đặt giá hợp lệ 150.000 -> chấp nhận
+    AuctionMessage bid2 = khanh.sendAndAwait(
+        AuctionMessage.placeBid(khanh.nextRequestId(), auctionId, 150_000L),
+        3,
+        TimeUnit.SECONDS);
+
+    assertTrue(bid2.getPayload().get("accepted").getAsBoolean());
+    assertNotNull(awaitEvent(hungInbox, MessageType.BID_UPDATE));
+    assertNotNull(awaitEvent(khanhInbox, MessageType.BID_UPDATE));
+
+    // 11. Đối chiếu trạng thái qua GET_AUCTION và truy vấn trực tiếp SQLite qua DAO
+    AuctionMessage state = seller.sendAndAwait(
+        AuctionMessage.getAuction(seller.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUCTION_STATE, state.getType());
+    assertEquals(150_000L, state.getPayload().get("currentPrice").getAsLong());
+    assertEquals(bidder2Id, state.getPayload().get("highestBidderId").getAsLong());
+
+    List<Bid> persistedBids = bidDao.findByAuctionId(auctionId);
+    assertEquals(2, persistedBids.size());
+    assertEquals(150_000L, persistedBids.get(1).getAmount());
+    assertEquals(bidder2Id, persistedBids.get(1).getBidderId());
+  }
+
+  /**
+   * Kiểm tra nghiệp vụ giá khởi điểm bằng 0 đồng qua toàn bộ stack Network + SQLite:
+   * - Giá khởi điểm âm (-10.000) bị từ chối với ERR_INVALID_REQUEST
+   * - Giá khởi điểm = 0 được tạo phiên thành công
+   * - Đặt giá 0 đồng bị từ chối (ERR_MINIMUM_INCREMENT_NOT_MET), đặt giá 1 đồng được chấp nhận.
+   */
+  @Test
+  void shouldAllowZeroStartingPrice() throws Exception {
+    AuctionClient seller = newClient(new LinkedBlockingQueue<>());
+    AuctionClient hung = newClient(new LinkedBlockingQueue<>());
+
+    assertAuthenticated(seller, "kiet_seller", "123456", sellerId);
+    assertAuthenticated(hung, "hung_bidder", "123456", bidder1Id);
+
+    // 1. Giá khởi điểm âm -> từ chối
+    AuctionMessage negativeCreate = seller.sendAndAwait(
+        AuctionMessage.createAuction(
+            seller.nextRequestId(),
+            artItemId,
+            -10_000L,
+            Instant.now().minusSeconds(2).toString(),
+            Instant.now().plusSeconds(60).toString()),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, negativeCreate.getType());
+    assertEquals(
+        AuctionMessage.ERR_INVALID_REQUEST,
+        negativeCreate.getPayload().get("code").getAsString());
+
+    // 2. Giá khởi điểm = 0 -> tạo phiên thành công
+    AuctionMessage created = seller.sendAndAwait(
+        AuctionMessage.createAuction(
+            seller.nextRequestId(),
+            artItemId,
+            0L,
+            Instant.now().minusSeconds(2).toString(),
+            Instant.now().plusSeconds(60).toString()),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUCTION_CREATED, created.getType());
+
+    long auctionId = created.getPayload().get("auctionId").getAsLong();
+
+    assertEquals(0L, created.getPayload().get("startingPrice").getAsLong());
+    assertEquals(0L, created.getPayload().get("currentPrice").getAsLong());
+    assertEquals("RUNNING", created.getPayload().get("status").getAsString());
+
+    // 3. Bidder tham gia phòng và thử đặt giá 0 đồng
+    // -> bị từ chối vì bước giá tối thiểu là 1 đồng
+    AuctionMessage joinRespond = hung.sendAndAwait(
+        AuctionMessage.joinAuction(hung.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
+
+    assertTrue(joinRespond.getPayload().get("joined").getAsBoolean());
+
+    AuctionMessage zeroBid = hung.sendAndAwait(
+        AuctionMessage.placeBid(hung.nextRequestId(), auctionId, 0L),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.BID_RESULT, zeroBid.getType());
+    assertFalse(zeroBid.getPayload().get("accepted").getAsBoolean());
+    assertEquals(
+        AuctionMessage.ERR_MINIMUM_INCREMENT_NOT_MET,
+        zeroBid.getPayload().get("reasonCode").getAsString());
+
+    // 4. Bidder đặt giá 1 đồng -> được chấp nhận và lưu thật vào SQLite
+    AuctionMessage oneDollar = hung.sendAndAwait(
+        AuctionMessage.placeBid(hung.nextRequestId(), auctionId, 1L),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.BID_RESULT, oneDollar.getType());
+    assertTrue(oneDollar.getPayload().get("accepted").getAsBoolean());
+    assertEquals(1L, oneDollar.getPayload().get("currentPrice").getAsLong());
+
+    Auction persistedAuction = auctionDao.findById(auctionId).orElseThrow();
+    assertEquals(0L, persistedAuction.getStartingPrice());
+
+    List<Bid> persistedBids = bidDao.findByAuctionId(auctionId);
+    assertEquals(1, persistedBids.size());
+    assertEquals(1L, persistedBids.get(0).getAmount());
+  }
+
+  /**
+   * Kiểm tra tranh chấp đồng thời trên SQLite thật:
+   * 2 BIDDER bắn cùng mức giá 120.000 tại cùng thời điểm -> chỉ đúng 1 người thành công.
+   */
+  @Test
+  void concurrentBidsMaintainConsistencyOnRealSqlite() throws Exception {
+    AuctionClient seller = newClient(new LinkedBlockingQueue<>());
+    AuctionClient hung = newClient(new LinkedBlockingQueue<>());
+    AuctionClient khanh = newClient(new LinkedBlockingQueue<>());
+
+    assertAuthenticated(seller, "kiet_seller", "123456", sellerId);
+    assertAuthenticated(hung, "hung_bidder", "123456", bidder1Id);
+    assertAuthenticated(khanh, "khanh_bidder", "123456", bidder2Id);
+
+    AuctionMessage created = seller.sendAndAwait(
+        AuctionMessage.createAuction(
+            seller.nextRequestId(),
+            artItemId,
+            100_000L,
+            Instant.now().minusSeconds(2).toString(),
+            Instant.now().plusSeconds(60).toString()),
+        3,
+        TimeUnit.SECONDS);
+
+    long auctionId = created.getPayload().get("auctionId").getAsLong();
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    CountDownLatch ready = new CountDownLatch(2);
+    CountDownLatch fire = new CountDownLatch(1);
+
+    // concurrency HERE
+    try {
+      Future<AuctionMessage> f1 = pool.submit(() -> {
+        ready.countDown();
+        fire.await(3, TimeUnit.SECONDS);
+
+        return hung.sendAndAwait(
+            AuctionMessage.placeBid(hung.nextRequestId(), auctionId, 120_000L),
+            3,
+            TimeUnit.SECONDS);
+      });
+
+      Future<AuctionMessage> f2 = pool.submit(() -> {
+        ready.countDown();
+        fire.await(3, TimeUnit.SECONDS);
+
+        return khanh.sendAndAwait(
+            AuctionMessage.placeBid(khanh.nextRequestId(), auctionId, 120_000L),
+            3,
+            TimeUnit.SECONDS);
+      });
+
+      assertTrue(ready.await(3, TimeUnit.SECONDS));
+      fire.countDown();
+
+      boolean r1 = f1.get(5, TimeUnit.SECONDS).getPayload().get("accepted").getAsBoolean();
+      boolean r2 = f2.get(5, TimeUnit.SECONDS).getPayload().get("accepted").getAsBoolean();
+
+      assertTrue(r1 ^ r2, "Expected exactly one concurrent bid to succeed.");
+      assertEquals(1, bidDao.findByAuctionId(auctionId).size());
+    } finally {
+      pool.shutdownNow();
+    }
+  }
+
+  /**
+   * Kiểm tra AuctionScheduler tự động đóng phiên hết hạn trên SQLite
+   * và broadcast AUCTION_CLOSED kèm winnerUserId cho các client đang trong phòng.
+   */
+  @Test
+  void schedulerCloseExpiredAuctionAndBroadcasts() throws Exception {
+    BlockingQueue<AuctionMessage> hungInbox = new LinkedBlockingQueue<>();
+    BlockingQueue<AuctionMessage> khanhInbox = new LinkedBlockingQueue<>();
+
+    AuctionClient seller = newClient(new LinkedBlockingQueue<>());
+    AuctionClient hung = newClient(hungInbox);
+    AuctionClient khanh = newClient(khanhInbox);
+
+    assertAuthenticated(seller, "kiet_seller", "123456", sellerId);
+    assertAuthenticated(hung, "hung_bidder", "123456", bidder1Id);
+    assertAuthenticated(khanh, "khanh_bidder", "123456", bidder2Id);
+
+    AuctionMessage created = seller.sendAndAwait(
+            AuctionMessage.createAuction(
+                seller.nextRequestId(),
+                artItemId,
+                50_000L,
+                Instant.now().minusSeconds(1).toString(),
+                Instant.now().plusMillis(1200).toString()),
+            3,
+            TimeUnit.SECONDS);
+    long auctionId = created.getPayload().get("auctionId").getAsLong();
+
+    hung.sendAndAwait(
+        AuctionMessage.joinAuction(hung.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
+    khanh.sendAndAwait(
+        AuctionMessage.joinAuction(khanh.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
+
+    AuctionMessage bid = hung.sendAndAwait(
+        AuctionMessage.placeBid(hung.nextRequestId(), auctionId, 70_000L),
+        3,
+        TimeUnit.SECONDS);
+
+    assertTrue(bid.getPayload().get("accepted").getAsBoolean());
+
+    AuctionMessage hungClosed = awaitEvent(hungInbox, MessageType.AUCTION_CLOSED);
+    AuctionMessage khanhClosed = awaitEvent(khanhInbox, MessageType.AUCTION_CLOSED);
+
+    assertNotNull(hungClosed);
+    assertNotNull(khanhClosed);
+    assertEquals("FINISHED", hungClosed.getPayload().get("status").getAsString());
+    assertEquals(bidder1Id, hungClosed.getPayload().get("winnerId").getAsLong());
+    assertEquals(70_000L, hungClosed.getPayload().get("finalPrice").getAsLong());
+
+    Auction persisted = auctionDao.findById(auctionId).orElseThrow();
+    assertEquals(AuctionStatus.FINISHED, persisted.getStatus());
+  }
+
+  // HELPERS
+  private static Connection openTestConnection(String jdbcUrl) throws SQLException {
+    Connection connection = DriverManager.getConnection(jdbcUrl);
+    try (Statement statement = connection.createStatement()) {
+      statement.execute("PRAGMA foreign_keys = ON");
+      statement.execute("PRAGMA busy_timeout = 5000");
+    }
+    return connection;
+  }
+
+  private AuctionClient newClient(BlockingQueue<AuctionMessage> inbox) throws IOException {
+    AuctionClient client = new AuctionClient();
+    openedClients.add(client);
+    client.connect("127.0.0.1", server.getLocalPort(), inbox::offer);
+    return client;
+  }
+
+  private void assertAuthenticated(
+      AuctionClient client, String username, String password, long expectedUserId)
+      throws Exception {
+   AuctionMessage respond = client.sendAndAwait(
+       AuctionMessage.authenticate(client.nextRequestId(), username, password),
+       3,
+       TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUTH_RESULT, respond.getType());
+    assertTrue(respond.getPayload().get("authenticated").getAsBoolean());
+    assertEquals(expectedUserId, respond.getPayload().get("userId").getAsLong());
+  }
+
+  private long seedUser(
+      String username,
+      String email,
+      String phone,
+      String rawPassword,
+      String displayName,
+      Set<Role> roles)
+      throws SQLException {
+    User user = new User(
+        username,
+        email,
+        phone,
+        PasswordHasher.hash(rawPassword),
+        displayName,
+        Instant.now(),
+        true,
+        roles);
+    return userDao.createUser(user);
+  }
+
+  private AuctionMessage awaitEvent(
+      BlockingQueue<AuctionMessage> inbox, MessageType expectedType) throws InterruptedException {
+    long deadline = System.currentTimeMillis() + 5000L;
+    while (System.currentTimeMillis() < deadline) {
+      AuctionMessage message = inbox.poll(200, TimeUnit.MILLISECONDS);
+      if (message != null && message.getType() == expectedType) {
+        return message;
+      }
+    }
+    return null;
+  }
+}
