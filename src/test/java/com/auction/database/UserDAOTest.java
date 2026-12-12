@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.auction.model.Role;
+import com.auction.enums.Role;
 import com.auction.model.User;
 import java.nio.file.Path;
 import java.sql.Connection;

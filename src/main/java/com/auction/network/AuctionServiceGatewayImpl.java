@@ -1,11 +1,14 @@
 package com.auction.network;
 import com.auction.enums.AuctionStatus;
+import com.auction.enums.Role;
+import com.auction.exceptions.AuthenticationException;
 import com.auction.exceptions.InvalidBidException;
+import com.auction.model.User;
 import com.auction.service.AuctionService;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
 import com.auction.database.BidDAO;
-
+import com.auction.service.AuthenticationService;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
@@ -18,12 +21,14 @@ public class AuctionServiceGatewayImpl implements AuctionServiceGateway {
     private final AuctionService auctionService;
     private final Map<Long, List<AuctionEventListener>> listenersByAuction = new ConcurrentHashMap<>();
     private final BidDAO bidDAO;
+    private final AuthenticationService authenticationService;
     public AuctionServiceGatewayImpl(
-            AuctionService auctionService,BidDAO bidDAO) {
+            AuctionService auctionService,BidDAO bidDAO, AuthenticationService authenticationService) {
 
         this.auctionService =
                 auctionService;
         this.bidDAO = bidDAO;
+        this.authenticationService = authenticationService;
     }
 
     @Override
@@ -70,9 +75,19 @@ public class AuctionServiceGatewayImpl implements AuctionServiceGateway {
             String password)
             throws ServiceException {
 
-        throw new UnsupportedOperationException(
-                "Authentication module not implemented yet"
-        );
+        try {
+            User user = authenticationService.authenticate(username, password);
+            String role = user.getRoles().stream().findFirst().map(Role::name).orElse("BIDDER");
+
+            return AuthResult.success(user.getId(), role, user.getDisplayName());
+
+        } catch (AuthenticationException e) {
+            return AuthResult.failure(
+                    "AUTH_FAILED",
+                    e.getMessage());
+        } catch (Exception e) {
+            throw new ServiceException("INTERNAL_ERROR", e.getMessage());
+        }
     }
 
     @Override

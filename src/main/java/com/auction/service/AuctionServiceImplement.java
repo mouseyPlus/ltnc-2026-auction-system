@@ -1,28 +1,31 @@
 package com.auction.service;
+import com.auction.database.AuctionDAO;
+import com.auction.database.BidDAO;
 import com.auction.enums.AuctionStatus;
 import com.auction.exceptions.AuctionClosedException;
 import com.auction.exceptions.InvalidBidException;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
 
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.concurrent.locks.ReentrantLock;
 
 public class AuctionServiceImplement implements AuctionService {
     private final ReentrantLock bidLock = new ReentrantLock();
-    //Ready to integrate
-    /*private final AuctionDAO auctionDAO;
+
+    private final AuctionDAO auctionDAO;
 
     private final BidDAO bidDAO;
 
-    public AuctionServiceImpl(
+    public AuctionServiceImplement(
             AuctionDAO auctionDAO,
             BidDAO bidDAO) {
 
         this.auctionDAO = auctionDAO;
         this.bidDAO = bidDAO;
-    } */
+    }
     public void startAuction(Auction auction) {
         if (Instant.now().isBefore(auction.getStartTimeUtc())) {
             throw new IllegalStateException(
@@ -176,20 +179,53 @@ public class AuctionServiceImplement implements AuctionService {
         auction.notifyObservers(bid);
     }
     @Override
-    public void createAuction(
+    public Auction createAuction(
             Auction auction) {
 
-        throw new UnsupportedOperationException(
-                "Not implemented yet"
-        );
+        if (auction == null) {
+            throw new IllegalArgumentException(
+                    "Auction must not be null"
+            );
+        }
+        try {
+            auctionDAO.createAuction(
+                    auction
+            );
+            return auction;
+        } catch (SQLException e) {
+            throw new RuntimeException(
+                    "Failed to create auction",
+                    e
+            );
+        }
     }
     @Override
     public Auction findAuction(
             Long auctionId) {
+        try {
+            Auction auction =
+                    auctionDAO
+                            .findById(
+                                    auctionId
+                            )
+                            .orElse(null);
+            if (auction == null) {
+                return null;
+            }
+            auction.loadBidHistory(
+                    bidDAO.findByAuctionId(
+                            auctionId
+                    )
+            );
+            return auction;
 
-        throw new UnsupportedOperationException(
-                "Not implemented yet"
-        );
+        } catch (SQLException e) {
+
+            throw new RuntimeException(
+                    "Failed to load auction",
+                    e
+            );
+        }
     }
 
 

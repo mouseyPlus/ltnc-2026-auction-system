@@ -12,7 +12,7 @@ public interface AuctionService {
 
     void finishAuction(
             Auction auction);
-    void createAuction(
+    Auction createAuction(
             Auction auction);
 
     Auction findAuction(
