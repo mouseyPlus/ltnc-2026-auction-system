@@ -1,0 +1,357 @@
+package com.auction.network;
+
+import com.auction.enums.AuctionStatus;
+import com.auction.exceptions.AuctionClosedException;
+import com.auction.exceptions.AuthenticationException;
+import com.auction.exceptions.InvalidBidException;
+import com.auction.model.Auction;
+import com.auction.model.Bid;
+import com.auction.model.Role;
+import com.auction.model.User;
+import com.auction.service.AuctionScheduler;
+import com.auction.service.AuctionService;
+import com.auction.service.AuthService;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+
+/** Gateway kết nối tầng Network với tầng Service và Scheduler. */
+public class AuctionServiceGatewayImpl
+    implements AuctionServiceGateway, AuctionScheduler.LifecycleListener {
+  private final AuctionService auctionService;
+  private final AuthService authService;
+  private final AuctionScheduler scheduler;
+  private final boolean serviceDispatchesBidEvents;
+  private final Map<Long, CopyOnWriteArrayList<AuctionEventListener>> listenersByAuction =
+      new ConcurrentHashMap<>();
+
+  /**
+   * Khởi tạo gateway chỉ phụ thuộc vào tầng Service.
+   *
+   * @param auctionService dịch vụ nghiệp vụ đấu giá
+   * @param authService dịch vụ xác thực tài khoản (có thể {@code null} khi test không cần AUTH)
+   * @param scheduler bộ lập lịch mở/đóng phiên (có thể {@code null} khi test đơn vị)
+   */
+  public AuctionServiceGatewayImpl(
+      AuctionService auctionService,
+      AuthService authService,
+      AuctionScheduler scheduler) {
+    this.auctionService = Objects.requireNonNull(auctionService, "auctionService");
+    this.authService = authService;
+    this.scheduler = scheduler;
+    this.serviceDispatchesBidEvents =
+        auctionService.registerBidCommitListener(this::onBidCommitted);
+    if (scheduler != null) {
+      scheduler.setListener(this);
+    }
+  }
+
+  @Override
+  public AuthResult authenticate(String username, String password) throws ServiceException {
+    if (authService == null) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "AuthService is not configured");
+    }
+
+    try {
+      User user = authService.authenticate(username, password);
+      return AuthResult.success(
+          user.getId(), resolvePrimaryRole(user.getRoles()), user.getDisplayName());
+    } catch (AuthenticationException e) {
+      return AuthResult.failure(mapAuthFailureCode(e), e.getMessage());
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
+    }
+  }
+
+  @Override
+  public AuctionSnapshot createAuction(
+      long sellerId,
+      long itemId,
+      long startingPrice,
+      String startTimeUtc,
+      String endTimeUtc)
+      throws ServiceException {
+    if (sellerId <= 0 || itemId <= 0 || startingPrice <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "sellerId, itemId, and startingPrice must be positive");
+    }
+
+    Instant startTime;
+    Instant endTime;
+    try {
+      startTime = Instant.parse(startTimeUtc);
+      endTime = Instant.parse(endTimeUtc);
+    } catch (NullPointerException | DateTimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "startTimeUtc and endTimeUtc must be valid ISO-8601 UTC timestamps");
+    }
+
+    if (!endTime.isAfter(startTime)) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "endTimeUtc must be after startTimeUtc");
+    }
+
+    try {
+      Auction auction =
+          new Auction(
+              null,
+              itemId,
+              sellerId,
+              startingPrice,
+              startTime,
+              endTime,
+              AuctionStatus.OPEN);
+      auctionService.createAuction(auction);
+      syncIfSchedulerPresent(auction);
+      return toSnapshot(auction);
+    } catch (SecurityException e) {
+      throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, e.getMessage());
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(mapCreateAuctionInvalidArgument(e), e.getMessage());
+    } catch (IllegalStateException e) {
+      throw new ServiceException(mapCreateAuctionStateError(e), e.getMessage());
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
+    }
+  }
+
+  @Override
+  public AuctionSnapshot getAuction(long auctionId) throws ServiceException {
+    if (auctionId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "auctionId must be positive");
+    }
+
+    Auction auction = requireAuction(auctionId);
+    syncIfSchedulerPresent(auction);
+    return toSnapshot(auction);
+  }
+
+  @Override
+  public BidResult placeBid(long auctionId, long bidderId, long amount)
+      throws ServiceException {
+    if (auctionId <= 0 || bidderId <= 0 || amount <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "auctionId, bidderId, and amount must be positive");
+    }
+
+    Auction auction = requireAuction(auctionId);
+    syncIfSchedulerPresent(auction);
+    Bid bid = new Bid(null, bidderId, auctionId, amount, Instant.now());
+    try {
+      boolean accepted = auctionService.placeBid(auction, bid);
+      if (!accepted) {
+        return BidResult.rejected(
+            auctionId,
+            amount,
+            auctionService.getCurrentPrice(auction),
+            AuctionMessage.ERR_INVALID_BID);
+      }
+
+      long bidId = bid.getBidId() == null ? 0L : bid.getBidId();
+      long acceptedPrice = bid.getAmount();
+
+      if (!serviceDispatchesBidEvents) {
+        onBidCommitted(auction, bid, acceptedPrice);
+      }
+      return BidResult.accepted(auctionId, bidId, amount, acceptedPrice);
+    } catch (AuctionClosedException e) {
+      return BidResult.rejected(
+          auctionId,
+          amount,
+          auctionService.getCurrentPrice(auction),
+          mapClosedReason(e));
+    } catch (InvalidBidException e) {
+      return BidResult.rejected(
+          auctionId,
+          amount,
+          auctionService.getCurrentPrice(auction),
+          mapInvalidBidReason(e));
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
+    }
+  }
+
+  private void onBidCommitted(Auction auction, Bid bid, long committedPrice) {
+    long auctionId = bid.getAuctionId() != null ? bid.getAuctionId() : auction.getId();
+    long bidId = bid.getBidId() == null ? 0L : bid.getBidId();
+    BidUpdateEvent event =
+        new BidUpdateEvent(
+            auctionId,
+            bidId,
+            bid.getBidderId(),
+            bid.getAmount(),
+            committedPrice,
+            bid.getTimestamp().toString());
+    notifyListeners(auctionId, listener -> listener.onBidUpdate(event));
+  }
+
+  @Override
+  public void addEventListener(long auctionId, AuctionEventListener listener) {
+    if (listener != null) {
+      listenersByAuction
+          .computeIfAbsent(auctionId, id -> new CopyOnWriteArrayList<>())
+          .addIfAbsent(listener);
+    }
+  }
+
+  @Override
+  public void removeEventListener(long auctionId, AuctionEventListener listener) {
+    if (listener == null) {
+      return;
+    }
+    List<AuctionEventListener> listeners = listenersByAuction.get(auctionId);
+    if (listeners != null) {
+      listeners.remove(listener);
+      if (listeners.isEmpty()) {
+        listenersByAuction.remove(auctionId, listeners);
+      }
+    }
+  }
+
+  @Override
+  public void onAuctionStarted(Auction auction, Instant startedAt) {
+    AuctionStartedEvent event =
+        new AuctionStartedEvent(auction.getId(), startedAt.toString());
+    notifyListeners(auction.getId(), listener -> listener.onAuctionStarted(event));
+  }
+
+  @Override
+  public void onAuctionClosed(Auction auction, Instant closedAt) {
+    Bid winner = auctionService.getHighestBid(auction);
+    AuctionClosedEvent event =
+        new AuctionClosedEvent(
+            auction.getId(),
+            auction.getStatus().name(),
+            winner == null ? null : winner.getBidderId(),
+            winner == null ? null : winner.getBidId(),
+            winner == null ? null : winner.getAmount(),
+            closedAt.toString());
+    notifyListeners(auction.getId(), listener -> listener.onAuctionClosed(event));
+  }
+
+  private Auction requireAuction(long auctionId) throws ServiceException {
+    try {
+      Auction auction = auctionService.findAuction(auctionId);
+      if (auction == null) {
+        throw new ServiceException(
+            AuctionMessage.ERR_NOT_FOUND, "Auction not found: " + auctionId);
+      }
+      return auction;
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
+    }
+  }
+
+  private void syncIfSchedulerPresent(Auction auction) {
+    if (scheduler != null) {
+      scheduler.syncIfDue(auction);
+    }
+  }
+
+  private void notifyListeners(long auctionId, Consumer<AuctionEventListener> action) {
+    List<AuctionEventListener> listeners = listenersByAuction.get(auctionId);
+    if (listeners == null) {
+      return;
+    }
+    for (AuctionEventListener listener : listeners) {
+      try {
+        action.accept(listener);
+      } catch (RuntimeException ignored) {
+        // Không để lỗi của một listener làm gián đoạn các listener khác
+      }
+    }
+  }
+
+  private AuctionSnapshot toSnapshot(Auction auction) {
+    Bid highestBid = auctionService.getHighestBid(auction);
+    long currentPrice =
+        highestBid == null ? auction.getStartingPrice() : highestBid.getAmount();
+    Long highestBidderId = highestBid == null ? null : highestBid.getBidderId();
+
+    return new AuctionSnapshot(
+        auction.getId(),
+        auction.getItemId(),
+        auction.getSellerId(),
+        auction.getStartingPrice(),
+        currentPrice,
+        auction.getStatus().name(),
+        auction.getStartTimeUtc().toString(),
+        auction.getEndTimeUtc().toString(),
+        auction.getBids().size(),
+        highestBidderId);
+  }
+
+  private static String resolvePrimaryRole(Set<Role> roles) {
+    if (roles == null || roles.isEmpty()) {
+      return "BIDDER";
+    }
+    if (roles.stream().anyMatch(r -> "ADMIN".equals(r.name()))) {
+      return "ADMIN";
+    }
+    if (roles.stream().anyMatch(r -> "SELLER".equals(r.name()))) {
+      return "SELLER";
+    }
+    return roles.iterator().next().name();
+  }
+
+  private static String mapAuthFailureCode(AuthenticationException e) {
+    String message = e.getMessage() == null ? "" : e.getMessage().toLowerCase();
+    return message.contains("inactive") || message.contains("disabled")
+        ? AuctionMessage.ERR_FORBIDDEN
+        : AuctionMessage.ERR_UNAUTHENTICATED;
+  }
+
+  private static String mapCreateAuctionInvalidArgument(IllegalArgumentException e) {
+    String message = e.getMessage() == null ? "" : e.getMessage().toLowerCase();
+    return message.contains("not found")
+        ? AuctionMessage.ERR_NOT_FOUND
+        : AuctionMessage.ERR_INVALID_REQUEST;
+  }
+
+  private static String mapCreateAuctionStateError(IllegalStateException e) {
+    String message = e.getMessage() == null ? "" : e.getMessage().toLowerCase();
+    if (message.contains("inactive")) {
+      return AuctionMessage.ERR_INVALID_REQUEST;
+    }
+    if (message.contains("unique") || message.contains("active auction")) {
+      // Nếu AuctionMessage có hằng số ERR_CONFLICT thì đổi dòng này thành ERR_CONFLICT
+      return AuctionMessage.ERR_INVALID_REQUEST;
+    }
+    return AuctionMessage.ERR_INTERNAL_ERROR;
+  }
+
+  private static String mapClosedReason(AuctionClosedException e) {
+    String message = e.getMessage() == null ? "" : e.getMessage().toLowerCase();
+
+    if (message.contains("expired")) {
+      return AuctionMessage.ERR_AUCTION_EXPIRED;
+    }
+    if (message.contains("should be open") || message.contains("not started")) {
+      return AuctionMessage.ERR_AUCTION_NOT_OPEN;
+    }
+    return AuctionMessage.ERR_AUCTION_NOT_RUNNING;
+  }
+
+  private static String mapInvalidBidReason(InvalidBidException e) {
+    String message = e.getMessage() == null ? "" : e.getMessage().toLowerCase();
+
+    if (message.contains("seller")) {
+      return AuctionMessage.ERR_FORBIDDEN;
+    }
+    if (message.contains("increment")) {
+      return AuctionMessage.ERR_MINIMUM_INCREMENT_NOT_MET;
+    }
+    return AuctionMessage.ERR_INVALID_BID;
+  }
+}

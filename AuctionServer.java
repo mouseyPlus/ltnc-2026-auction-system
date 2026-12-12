@@ -4,10 +4,12 @@ import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -23,7 +25,7 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
   private final AtomicBoolean running = new AtomicBoolean(false);
 
   private volatile ServerSocket serverSocket;
-  private ExecutorService clientExecutor;
+  private volatile ExecutorService clientExecutor;
   private Thread acceptThread;
 
   /**
@@ -43,7 +45,7 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
    *
    * @throws IOException nếu không thể mở socket lắng nghe trên cổng đã cấu hình
    */
-  public void start() throws IOException {
+  public synchronized void start() throws IOException {
     if (running.get()) {
       return;
     }
@@ -56,8 +58,6 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
       t.setDaemon(true);
       return t;
     });
-
-    gateway.addEventListener(this);
 
     acceptThread = new Thread(this::acceptLoop, "auction-server-accept");
     acceptThread.setDaemon(true);
@@ -83,10 +83,30 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
     while (running.get()) {
       try {
         Socket clientSocket = serverSocket.accept();
+        ExecutorService executor = this.clientExecutor;
+        if (!running.get() || executor == null || executor.isShutdown()) {
+          closeQuietly(clientSocket);
+          break;
+        }
+
         ClientHandler handler = new ClientHandler(clientSocket, this, gateway, codec);
         activeHandlers.add(handler);
-        clientExecutor.submit(handler);
-      } catch (SocketException e) {
+
+        if (!running.get() || executor.isShutdown()) {
+          activeHandlers.remove(handler);
+          handler.close();
+          break;
+        }
+
+        try {
+          clientExecutor.submit(handler);
+        } catch (RejectedExecutionException e) {
+          activeHandlers.remove(handler);
+          handler.close();
+          break;
+        }
+
+      } catch (SocketException _) {
         if (!running.get()) {
           break;  // Đóng bình thường khi gọi stop()
         }
@@ -105,24 +125,40 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
    * @param handler bộ xử lý kết nối của client đăng ký
    */
   public void subscribe(long auctionId, ClientHandler handler) {
-    subscriptions.computeIfAbsent(auctionId, id -> ConcurrentHashMap.newKeySet()).add(handler);
+    if (auctionId <= 0) {
+      throw new IllegalArgumentException("Invalid auctionId: " + auctionId);
+    }
+    Objects.requireNonNull(handler, "handler");
+
+    subscriptions.compute(auctionId, (id, set) -> {
+      Set<ClientHandler> target = (set == null) ? ConcurrentHashMap.newKeySet() : set;
+      boolean empty = target.isEmpty();
+      target.add(handler);
+      if (empty) {
+        gateway.addEventListener(id, this);
+      }
+      return target;
+    });
   }
 
   /**
    * Hủy đăng ký theo dõi phiên đấu giá của một client handler.
-   * Phạm vi: 1 phòng đấu giá của 1 client.
-   * Dùng khi: Client gửi {@code LEAVE_AUCTION} (thoát phòng để xem phiên khác).
-   * Nhiệm vụ của Server: Chỉ gỡ client khỏi {@code subscriptions} của đúng {@code auctionId} đó;
-   * còn kết nối TCP & session vẫn sống bình thường.
    *
    * @param auctionId mã phiên đấu giá cần hủy theo dõi
    * @param handler bộ xử lý kết nối của client cần gỡ bỏ
    */
   public void unsubscribe(long auctionId, ClientHandler handler) {
-    subscriptions.computeIfPresent(auctionId, (id, set) -> {
-      set.remove(handler);
-      return (set.isEmpty()) ? null : set;
-    });
+      if (handler == null) {
+        return;
+      }
+      subscriptions.computeIfPresent(auctionId, (id, set) -> {
+        set.remove(handler);
+        if (set.isEmpty()) {
+          gateway.removeEventListener(id, this);
+          return null;
+        }
+        return set;
+      });
   }
 
   /**
@@ -136,13 +172,18 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
    * @param handler bộ xử lý kết nối đã đóng
    */
   public void unregisterHandler(ClientHandler handler) {
-    activeHandlers.remove(handler);
+    if (handler == null) {
+      return;
+    }
+    for (Long auctionId : subscriptions.keySet()) {
+      unsubscribe(auctionId, handler);
+    }
   }
 
   @Override
   public void onBidUpdate(AuctionServiceGateway.BidUpdateEvent event) {
-    broadcast(
-        event.getAuctionId(), AuctionMessage.event(MessageType.BID_UPDATE, event.toJson()));
+        broadcast(
+            event.getAuctionId(), AuctionMessage.event(MessageType.BID_UPDATE, event.toJson()));
   }
 
   @Override
@@ -183,22 +224,23 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
       return;
     }
 
-    gateway.removeEventListener(this);
-
     if (serverSocket != null) {
       try {
         serverSocket.close();
       } catch (IOException _) {
         // Bỏ qua lỗi khi đóng socket trong quá trình dừng server
       }
-
-      for (ClientHandler handler : activeHandlers) {
-        handler.close();
-      }
     }
 
-    activeHandlers.clear();
+    for (Long auctionId : subscriptions.keySet()) {
+      gateway.removeEventListener(auctionId, this);
+    }
     subscriptions.clear();
+
+    for (ClientHandler handler : activeHandlers) {
+      handler.close();
+    }
+    activeHandlers.clear();
 
     if (clientExecutor != null) {
       clientExecutor.shutdownNow();
@@ -208,5 +250,16 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
   @Override
   public void close() {
     stop();
+  }
+
+  private static void closeQuietly(Socket socket) {
+    if (socket == null) {
+      return;
+    }
+    try {
+      socket.close();
+    } catch (IOException _) {
+      // Bỏ qua lỗi khi đóng socket
+    }
   }
 }
