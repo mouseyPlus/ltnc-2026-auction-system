@@ -2,6 +2,7 @@ package com.auction.model;
 import com.auction.enums.ItemType;
 
 import java.time.Instant;
+import java.util.Objects;
 /*
  * ITEMS
  * -----------------------------
@@ -15,87 +16,112 @@ import java.time.Instant;
  */
 
 public abstract class Item {
-    protected Long itemId;
-    protected String name;
-    protected Long ownerId;
-    protected String description;
-    protected ItemType category;
-    protected Instant createdAtUtc;
-    protected boolean isActive;
-    public Item(Long id, String name, Long ownerId, String description, ItemType category,Instant createdAtUtc, boolean isActive) {
-        this.itemId = id;
-        this.name = name;
-        this.ownerId = ownerId;
-        this.description = description;
-        this.category = category;
-        this.createdAtUtc = createdAtUtc;
-        this.isActive = isActive;
+  protected Long itemId;
+  protected String name;
+  protected Long ownerId;
+  protected String description;
+  protected ItemType category;
+  protected Instant createdAtUtc;
+  protected boolean isActive;
+  public Item(Long id, String name, Long ownerId, String description, ItemType category,Instant createdAtUtc, boolean isActive) {
+    // Khôi phục kiểm tra hợp lệ cho các trường bắt buộc
+    if (id != null && id <= 0) {
+      throw new IllegalArgumentException("itemId must be positive");
     }
-    /**
-     * Gán ID được sinh tự động từ cơ sở dữ liệu sau khi lưu thành công.
-     *
-     * @param itemId ID dương vừa được sinh ra
-     */
-    public void assignGeneratedId(Long itemId) {
-        if (itemId == null || itemId <= 0) {
-            throw new IllegalArgumentException("Generated item id must be positive");
-        }
-        if (this.itemId != null) {
-            throw new IllegalStateException("Item id has already been assigned");
-        }
-        this.itemId = itemId;
+    Objects.requireNonNull(name, "itemName must be non-null");
+    if (name.isBlank()) {
+      throw new IllegalArgumentException("itemName must not be blank");
     }
+    if (ownerId == null || ownerId <= 0) {
+      throw new IllegalArgumentException("ownerId must be positive");
+    }
+    Objects.requireNonNull(category, "itemCategory must be non-null");
+    Objects.requireNonNull(createdAtUtc, "createdAtUtc must be non-null");
 
-    public Long getId() {
-        return itemId;
-    }
-    public String getName() {
-        return name;
-    }
-    public Long getOwnerId() {
-        return ownerId;
-    }
+    this.itemId = id;
+    this.name = name;
+    this.ownerId = ownerId;
+    this.description = description;
+    this.category = category;
+    this.createdAtUtc = createdAtUtc;
+    this.isActive = isActive;
+  }
 
-    public void setName(String name) {
-        this.name = name;
-    }
+  // Getters
+  public Long getId() {
+    return itemId;
+  }
 
-    public void setOwnerId(Long ownerId) {
-        this.ownerId = ownerId;
-    }
+  public String getName() {
+    return name;
+  }
 
-    public String getDescription() {
-        return description;
-    }
+  public Long getOwnerId() {
+    return ownerId;
+  }
 
-    public void setDescription(String description) {
-        this.description = description;
-    }
+  public String getDescription() {
+    return description;
+  }
 
-    public ItemType getCategory() {
-        return category;
-    }
+  public ItemType getCategory() {
+    return category;
+  }
 
-    public void setCategory(ItemType category) {
-        this.category = category;
-    }
+  public Long getItemId() {
+    return itemId;
+  }
 
-    public Long getItemId() {
-        return itemId;
-    }
+  public Instant getCreatedAtUtc() {
+    return createdAtUtc;
+  }
 
-    public Instant getCreatedAtUtc() {
-        return createdAtUtc;
+  // Setters
+  public void setName(String name) {
+    // Chặn tên null hoặc rỗng
+    Objects.requireNonNull(name, "itemName must be non-null");
+    if (name.isBlank()) {
+      throw new IllegalArgumentException("itemName must not be blank");
     }
+    this.name = name;
+  }
 
-    public boolean isActive() {
-        return isActive;
+  public void setOwnerId(Long ownerId) {
+    // Chặn ownerId null hoặc <= 0
+    if (ownerId == null || ownerId <= 0) {
+      throw new IllegalArgumentException("Owner id must be positive");
     }
-    public void deactivate() {
-        this.isActive = false;
-    }
+    this.ownerId = ownerId;
+  }
 
-    public void activate() {
-        this.isActive = true;
+  public void setDescription(String description) {
+    this.description = description;
+  }
+
+  public void setCategory(ItemType category) {
+    // Chặn category null
+    this.category = Objects.requireNonNull(category, "Item category must be non-null");
+  }
+
+  public void setItemId(Long itemId) {
+    if (itemId == null || itemId <= 0) {
+      throw new IllegalArgumentException("Generated itemId must be positive");
     }
+    if (this.itemId != null) {
+      throw new IllegalStateException("itemId has already been assigned");
+    }
+    this.itemId = itemId;
+  }
+
+  public boolean isActive() {
+    return isActive;
+  }
+
+  public void deactivate() {
+    this.isActive = false;
+  }
+
+  public void activate() {
+    this.isActive = true;
+  }
 }

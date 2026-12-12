@@ -73,7 +73,7 @@ public class ItemDAO {
         }
 
         connection.commit();
-        item.assignGeneratedId(generatedId);
+        item.setItemId(generatedId);
         return generatedId;
       } catch (SQLException | RuntimeException failure) {
         rollback(connection, failure);
@@ -221,6 +221,7 @@ public class ItemDAO {
       return statement.executeUpdate() > 0;
     }
   }
+
   private Item mapItem(ResultSet resultSet) throws SQLException {
     String categoryStr = resultSet.getString("category");
     ItemType category = (categoryStr != null && !categoryStr.isBlank())

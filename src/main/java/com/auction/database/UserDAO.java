@@ -158,7 +158,7 @@ public class UserDAO {
       try (PreparedStatement statement = connection.prepareStatement(
           """
               SELECT user_id, username, email, phone, password_hash,
-                     display_name, created_at_utc, is_active
+              display_name, created_at_utc, is_active
               FROM USERS
               WHERE username = ?
               """)) {

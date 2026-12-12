@@ -87,11 +87,15 @@ public class AuctionServiceImplement implements AuctionService {
     lock.lock();
 
     try {
-      if (Instant.now().isBefore(auction.getStartTimeUtc())) {
-        throw new IllegalStateException("Auction cannot start yet");
-      }
       if (auction.getStatus() != AuctionStatus.OPEN) {
         throw new IllegalStateException("Auction should be OPEN first");
+      }
+      Instant now = Instant.now();
+      if (now.isBefore(auction.getStartTimeUtc())) {
+        throw new IllegalStateException("Auction cannot start yet");
+      }
+      if (!now.isBefore(auction.getEndTimeUtc())) {
+        throw new IllegalStateException("Auction has expired");
       }
       // [SỬA] Ghi DB trước, thành công mới đổi trạng thái trong RAM
       transitionStatus(auction, AuctionStatus.RUNNING);
@@ -106,7 +110,10 @@ public class AuctionServiceImplement implements AuctionService {
     lock.lock();
 
     try {
-      if (auction.getStatus() != AuctionStatus.RUNNING) {
+      AuctionStatus status = auction.getStatus();
+      boolean expiredOpen =
+          status == AuctionStatus.OPEN && !Instant.now().isBefore(auction.getEndTimeUtc());
+      if (status != AuctionStatus.RUNNING && !expiredOpen) {
         throw new IllegalStateException("Auction isn't RUNNING");
       }
       // [SỬA] Ghi DB trước, thành công mới đổi trạng thái trong RAM

@@ -33,7 +33,8 @@ public enum MessageType {
 
   // NHÓM 3: Dùng cho Client khi báo Thoát, và Server khi báo Lỗi.
 
-  DISCONNECT,         // (C → S): Client báo Thoát trước khi đóng kết nối (không cần gói trả lời).
+  DISCONNECT,// (C → S): Client báo Thoát trước khi đóng kết nối (không cần gói trả lời).
+  ERROR
 
   // (S → C): Gói báo lỗi chung dùng cho mọi ca bất thường
   // (chưa đăng nhập, sai version, sai cú pháp JSON, không tìm thấy phiên...).

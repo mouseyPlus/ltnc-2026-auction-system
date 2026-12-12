@@ -51,6 +51,10 @@ public class AuctionScheduler implements AutoCloseable {
 
   /** Bắt đầu quét nền với chu kỳ tùy chỉnh (tính bằng mili-giây). */
   public synchronized void start(long periodMs) {
+    // Kiểm tra chu kỳ trước khi tạo executor để tránh rò rỉ luồng
+    if (periodMs <= 0) {
+      throw new IllegalArgumentException("periodMs must be positive: " + periodMs);
+    }
     if (executor != null) {
       return;
     }
@@ -121,33 +125,49 @@ public class AuctionScheduler implements AutoCloseable {
   }
 
   private void syncAuctionById(Long auctionId) {
-    Auction managed = auctionService.findAuction(auctionId);
-    if (managed != null) {
-      syncIfDue(managed);
+    try {
+      Auction managed = auctionService.findAuction(auctionId);
+      if (managed != null) {
+        syncIfDue(managed);
+      }
+    } catch (RuntimeException _) {
+      // Thử lại phiên này ở chu kỳ quét kế tiếp
     }
   }
 
   private void tryStart(Auction auction, Instant now) {
     try {
       auctionService.startAuction(auction);
-      LifecycleListener currentListener = listener;
-      if (currentListener != null) {
-        currentListener.onAuctionStarted(auction, now);
-      }
     } catch (IllegalStateException _) {
       // Luồng khác đã chuyển trạng thái trước
+      return;
+    }
+
+    LifecycleListener currentListener = listener;
+    if (currentListener != null) {
+      try {
+        currentListener.onAuctionStarted(auction, now);
+      } catch (IllegalStateException _) {
+        // Không để lỗi phía listener ảnh hưởng vòng quét scheduler
+      }
     }
   }
 
   private void tryFinish(Auction auction, Instant now) {
     try {
       auctionService.finishAuction(auction);
-      LifecycleListener currentListener = listener;
-      if (currentListener != null) {
-        currentListener.onAuctionClosed(auction, now);
-      }
     } catch (IllegalStateException ignored) {
-      // Luồng khác đã đóng phiên trước
+      // Luồng khác đã chuyển trạng thái trước
+      return;
+    }
+
+    LifecycleListener currentListener = listener;
+    if (currentListener != null) {
+      try {
+        currentListener.onAuctionClosed(auction, now);
+      } catch (RuntimeException _) {
+        // Không để lỗi phía listener ảnh hưởng vòng quét scheduler
+      }
     }
   }
 }
