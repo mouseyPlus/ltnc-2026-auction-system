@@ -2,6 +2,7 @@ package com.auction.database;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -90,12 +91,12 @@ class DatabaseInitializerVersionTest {
         ResultSet version =
             statement.executeQuery("PRAGMA user_version")) {
       assertTrue(version.next());
-      assertEquals(2, version.getInt(1));
+      assertEquals(3, version.getInt(1));
     }
   }
 
   @Test
-  void freshDatabaseInitializesAtVersionTwo(@TempDir Path temporaryDirectory)
+  void freshDatabaseInitializesAtVersionThree(@TempDir Path temporaryDirectory)
       throws Exception {
     DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
 
@@ -104,7 +105,7 @@ class DatabaseInitializerVersionTest {
         ResultSet resultSet =
             statement.executeQuery("PRAGMA user_version")) {
       assertTrue(resultSet.next());
-      assertEquals(2, resultSet.getInt(1));
+      assertEquals(3, resultSet.getInt(1));
     }
   }
 
@@ -123,7 +124,7 @@ class DatabaseInitializerVersionTest {
         ResultSet resultSet =
             statement.executeQuery("PRAGMA user_version")) {
       assertTrue(resultSet.next());
-      assertEquals(2, resultSet.getInt(1));
+      assertEquals(3, resultSet.getInt(1));
     }
   }
 
@@ -157,7 +158,7 @@ class DatabaseInitializerVersionTest {
       try (ResultSet versionResult =
           statement.executeQuery("PRAGMA user_version")) {
         assertTrue(versionResult.next());
-        assertEquals(2, versionResult.getInt(1));
+        assertEquals(3, versionResult.getInt(1));
       }
     }
   }
@@ -226,6 +227,179 @@ class DatabaseInitializerVersionTest {
       try (ResultSet violations =
           statement.executeQuery("PRAGMA foreign_key_check")) {
         assertFalse(violations.next());
+      }
+      try (ResultSet version =
+          statement.executeQuery("PRAGMA user_version")) {
+        assertTrue(version.next());
+        assertEquals(3, version.getInt(1));
+      }
+    }
+  }
+
+  @Test
+  void versionTwoCategoryMigrationPreservesItemsAndUpdatesCheck(
+      @TempDir Path temporaryDirectory) throws Exception {
+    try (Connection connection =
+        java.sql.DriverManager.getConnection(
+            "jdbc:sqlite:"
+                + temporaryDirectory.resolve("category-migration.db").toAbsolutePath());
+        Statement statement = connection.createStatement()) {
+      statement.executeUpdate(loadLegacyCategorySchema());
+      statement.executeUpdate(
+          "INSERT INTO USERS (user_id, username, email, phone, password_hash, "
+              + "display_name, created_at_utc) VALUES "
+              + "(1, 'user1', 'user1@example.com', '0900000001', 'hash', "
+              + "'User 1', '2026-01-01T00:00:00Z')");
+      statement.executeUpdate(
+          "INSERT INTO ITEMS "
+              + "(item_id, owner_id, name, description, category, "
+              + "created_at_utc, is_active) "
+              + "VALUES (10, 1, 'Item 10', 'Original description', 'ART', "
+              + "'2026-01-01T00:00:00Z', 0), "
+              + "(11, 1, 'Item 11', NULL, 'VEHICLE', "
+              + "'2026-01-02T00:00:00Z', 1)");
+      statement.executeUpdate(
+          "INSERT INTO AUCTIONS "
+              + "(auction_id, item_id, seller_id, starting_price_vnd, "
+              + "start_time_utc, end_time_utc, status) "
+              + "VALUES (20, 10, 1, 1500, '2026-01-03T00:00:00Z', "
+              + "'2026-01-04T00:00:00Z', 'FINISHED')");
+      statement.execute("PRAGMA user_version = 2");
+
+      DatabaseInitializer.initialize(connection);
+
+      try (ResultSet items =
+          statement.executeQuery(
+              "SELECT item_id, owner_id, name, description, category, "
+                  + "created_at_utc, is_active FROM ITEMS ORDER BY item_id")) {
+        assertTrue(items.next());
+        assertEquals(10, items.getInt("item_id"));
+        assertEquals(1, items.getInt("owner_id"));
+        assertEquals("Item 10", items.getString("name"));
+        assertEquals("Original description", items.getString("description"));
+        assertEquals("ART", items.getString("category"));
+        assertEquals("2026-01-01T00:00:00Z", items.getString("created_at_utc"));
+        assertEquals(0, items.getInt("is_active"));
+        assertTrue(items.next());
+        assertEquals(11, items.getInt("item_id"));
+        assertEquals(1, items.getInt("owner_id"));
+        assertEquals("Item 11", items.getString("name"));
+        assertNull(items.getString("description"));
+        assertEquals("VEHICLE", items.getString("category"));
+        assertEquals("2026-01-02T00:00:00Z", items.getString("created_at_utc"));
+        assertEquals(1, items.getInt("is_active"));
+        assertFalse(items.next());
+      }
+      try (ResultSet auctions =
+          statement.executeQuery(
+              "SELECT auction_id, item_id, seller_id, starting_price_vnd, "
+                  + "start_time_utc, end_time_utc, status FROM AUCTIONS "
+                  + "WHERE auction_id = 20")) {
+        assertTrue(auctions.next());
+        assertEquals(20, auctions.getInt("auction_id"));
+        assertEquals(10, auctions.getInt("item_id"));
+        assertEquals(1, auctions.getInt("seller_id"));
+        assertEquals(1500, auctions.getInt("starting_price_vnd"));
+        assertEquals("2026-01-03T00:00:00Z", auctions.getString("start_time_utc"));
+        assertEquals("2026-01-04T00:00:00Z", auctions.getString("end_time_utc"));
+        assertEquals("FINISHED", auctions.getString("status"));
+        assertFalse(auctions.next());
+      }
+      try (ResultSet violations =
+          statement.executeQuery("PRAGMA foreign_key_check")) {
+        assertFalse(violations.next());
+      }
+      try (ResultSet foreignKeys =
+          statement.executeQuery("PRAGMA foreign_key_list(AUCTIONS)")) {
+        boolean referencesItems = false;
+        while (foreignKeys.next()) {
+          if ("ITEMS".equalsIgnoreCase(foreignKeys.getString("table"))
+              && "item_id".equalsIgnoreCase(foreignKeys.getString("from"))
+              && "item_id".equalsIgnoreCase(foreignKeys.getString("to"))) {
+            referencesItems = true;
+          }
+        }
+        assertTrue(referencesItems);
+      }
+      try (ResultSet schema =
+          statement.executeQuery(
+              "SELECT sql FROM sqlite_master WHERE type = 'table' "
+                  + "AND name = 'ITEMS'")) {
+        assertTrue(schema.next());
+        assertTrue(schema.getString("sql").contains("'JEWELRY'"));
+        assertFalse(schema.getString("sql").contains("'ELECTRONICS'"));
+      }
+      try (ResultSet version =
+          statement.executeQuery("PRAGMA user_version")) {
+        assertTrue(version.next());
+        assertEquals(3, version.getInt(1));
+      }
+      try (ResultSet ownerIndex =
+          statement.executeQuery(
+              "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' "
+                  + "AND name = 'idx_items_owner_id'")) {
+        assertTrue(ownerIndex.next());
+        assertEquals(1, ownerIndex.getInt(1));
+      }
+      statement.executeUpdate(
+          "INSERT INTO ITEMS (item_id, owner_id, name, category, created_at_utc) "
+              + "VALUES (12, 1, 'Item 12', 'JEWELRY', '2026-01-01T00:00:00Z')");
+      assertThrows(
+          SQLException.class,
+          () ->
+              statement.executeUpdate(
+                  "INSERT INTO ITEMS "
+                      + "(item_id, owner_id, name, category, created_at_utc) "
+                      + "VALUES (13, 1, 'Item 13', 'ELECTRONICS', "
+                      + "'2026-01-01T00:00:00Z')"));
+    }
+  }
+
+  @Test
+  void categoryMigrationRejectsElectronicsWithoutChangingDatabase(
+      @TempDir Path temporaryDirectory) throws Exception {
+    try (Connection connection =
+        java.sql.DriverManager.getConnection(
+            "jdbc:sqlite:"
+                + temporaryDirectory.resolve("electronics-migration.db").toAbsolutePath());
+        Statement statement = connection.createStatement()) {
+      statement.executeUpdate(loadLegacyCategorySchema());
+      statement.executeUpdate(
+          "INSERT INTO USERS (user_id, username, email, phone, password_hash, "
+              + "display_name, created_at_utc) VALUES "
+              + "(1, 'user1', 'user1@example.com', '0900000001', 'hash', "
+              + "'User 1', '2026-01-01T00:00:00Z')");
+      statement.executeUpdate(
+          "INSERT INTO ITEMS (item_id, owner_id, name, category, created_at_utc) "
+              + "VALUES (10, 1, 'Item 10', 'ELECTRONICS', "
+              + "'2026-01-01T00:00:00Z')");
+      statement.execute("PRAGMA user_version = 2");
+      String originalItemsSchema;
+      try (ResultSet schema =
+          statement.executeQuery(
+              "SELECT sql FROM sqlite_master WHERE type = 'table' "
+                  + "AND name = 'ITEMS'")) {
+        assertTrue(schema.next());
+        originalItemsSchema = schema.getString("sql");
+      }
+
+      SQLException failure =
+          assertThrows(
+              SQLException.class,
+              () -> DatabaseInitializer.initialize(connection));
+      assertTrue(failure.getMessage().contains("manual reclassification"));
+      try (ResultSet item =
+          statement.executeQuery(
+              "SELECT category FROM ITEMS WHERE item_id = 10")) {
+        assertTrue(item.next());
+        assertEquals("ELECTRONICS", item.getString("category"));
+      }
+      try (ResultSet schema =
+          statement.executeQuery(
+              "SELECT sql FROM sqlite_master WHERE type = 'table' "
+                  + "AND name = 'ITEMS'")) {
+        assertTrue(schema.next());
+        assertEquals(originalItemsSchema, schema.getString("sql"));
       }
       try (ResultSet version =
           statement.executeQuery("PRAGMA user_version")) {
@@ -368,7 +542,7 @@ class DatabaseInitializerVersionTest {
 
     try (Connection connection = support.openConnection();
         Statement statement = connection.createStatement()) {
-      statement.execute("PRAGMA user_version = 3");
+      statement.execute("PRAGMA user_version = 4");
 
       SQLException failure =
           assertThrows(
@@ -378,7 +552,7 @@ class DatabaseInitializerVersionTest {
       try (ResultSet resultSet =
           statement.executeQuery("PRAGMA user_version")) {
         assertTrue(resultSet.next());
-        assertEquals(3, resultSet.getInt(1));
+        assertEquals(4, resultSet.getInt(1));
       }
     }
   }
@@ -524,7 +698,7 @@ class DatabaseInitializerVersionTest {
       throws Exception {
     String original =
         "category TEXT NOT NULL CHECK "
-            + "(category IN ('ELECTRONICS', 'ART', 'VEHICLE'))";
+            + "(category IN ('JEWELRY', 'ART', 'VEHICLE'))";
     assertSchemaCheckIsRequired(
         temporaryDirectory,
         "missing-items-category-check.db",
@@ -631,7 +805,7 @@ class DatabaseInitializerVersionTest {
   }
 
   private String loadVersionOneSchema() throws IOException {
-    String schema = loadSchema();
+    String schema = loadLegacyCategorySchema();
     String currentStatuses =
         "status IN ('OPEN', 'RUNNING', 'FINISHED', 'CANCELED')";
     String versionOneStatuses =
@@ -640,5 +814,19 @@ class DatabaseInitializerVersionTest {
       throw new IOException("Current auction status constraint was not found");
     }
     return schema.replace(currentStatuses, versionOneStatuses);
+  }
+
+  private String loadLegacyCategorySchema() throws IOException {
+    String currentCategoryCheck =
+        "category TEXT NOT NULL CHECK "
+            + "(category IN ('JEWELRY', 'ART', 'VEHICLE'))";
+    String legacyCategoryCheck =
+        "category TEXT NOT NULL CHECK "
+            + "(category IN ('ELECTRONICS', 'ART', 'VEHICLE'))";
+    String schema = loadSchema();
+    if (!schema.contains(currentCategoryCheck)) {
+      throw new IOException("Current item category constraint was not found");
+    }
+    return schema.replace(currentCategoryCheck, legacyCategoryCheck);
   }
 }
