@@ -8,7 +8,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -25,7 +24,6 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
 
   private volatile ServerSocket serverSocket;
   private ExecutorService clientExecutor;
-  private ExecutorService eventExecutor;
   private Thread acceptThread;
 
   /**
@@ -59,11 +57,6 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
       return t;
     });
 
-    eventExecutor = Executors.newSingleThreadExecutor(r -> {
-      Thread t = new Thread(r, "auction-event-broadcaster");
-      t.setDaemon(true);
-      return t;
-    });
 
     acceptThread = new Thread(this::acceptLoop, "auction-server-accept");
     acceptThread.setDaemon(true);
@@ -106,29 +99,15 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
 
   /**
    * Đăng ký một client handler nhận sự kiện realtime của phiên đấu giá.
-   * Chỉ đăng ký listener với {@code gateway} khi phòng có client đầu tiên (0 -> 1).
    *
    * @param auctionId mã phiên đấu giá cần theo dõi
    * @param handler bộ xử lý kết nối của client đăng ký
    */
   public void subscribe(long auctionId, ClientHandler handler) {
-    subscriptions.compute(auctionId, (id, set) -> {
-      if (set == null) {
-        set = ConcurrentHashMap.newKeySet();
-        set.add(handler);
-
-        gateway.addEventListener(id, this);
-
-      } else {
-        set.add(handler);
-      }
-      return set;
-    });
   }
 
   /**
    * Hủy đăng ký theo dõi phiên đấu giá của một client handler.
-   * Chỉ gỡ listener khỏi {@code gateway} khi client cuối cùng rời phòng (1 -> 0).
    *
    * @param auctionId mã phiên đấu giá cần hủy theo dõi
    * @param handler bộ xử lý kết nối của client cần gỡ bỏ
@@ -136,13 +115,6 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
   public void unsubscribe(long auctionId, ClientHandler handler) {
     subscriptions.computeIfPresent(auctionId, (id, set) -> {
       set.remove(handler);
-      if (set.isEmpty()) {
-
-        gateway.removeEventListener(id, this);
-
-        return null;
-      }
-      return set;
     });
   }
 
@@ -162,33 +134,17 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
 
   @Override
   public void onBidUpdate(AuctionServiceGateway.BidUpdateEvent event) {
-    dispatchBroadcast(
         event.getAuctionId(), AuctionMessage.event(MessageType.BID_UPDATE, event.toJson()));
   }
 
   @Override
   public void onAuctionStarted(AuctionServiceGateway.AuctionStartedEvent event) {
-    dispatchBroadcast(
         event.getAuctionId(), AuctionMessage.event(MessageType.AUCTION_STARTED, event.toJson()));
   }
 
   @Override
   public void onAuctionClosed(AuctionServiceGateway.AuctionClosedEvent event) {
-    dispatchBroadcast(
         event.getAuctionId(), AuctionMessage.event(MessageType.AUCTION_CLOSED, event.toJson()));
-  }
-
-  private void dispatchBroadcast(long auctionId, AuctionMessage event) {
-    ExecutorService executor = this.eventExecutor;
-    if (!running.get() || executor == null || executor.isShutdown()) {
-      return;
-    }
-
-    try {
-      executor.submit(() -> broadcast(auctionId, event));
-    } catch (RejectedExecutionException _) {
-      // Bỏ qua nếu server đang trong quá trình dừng
-    }
   }
 
   private void broadcast(long auctionId, AuctionMessage event) {
@@ -227,16 +183,6 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
       for (ClientHandler handler : activeHandlers) {
         handler.close();
       }
-    }
-
-    // gateway.removeEventListener(id, this) trong stop() được giữ lại
-    // với vai trò là lưới an toàn khi tắt server
-
-    for (Long auctionId : subscriptions.keySet()) {
-      subscriptions.computeIfPresent(auctionId, (id, set) -> {
-        gateway.removeEventListener(id, this);
-        return null;
-      });
     }
 
     activeHandlers.clear();
