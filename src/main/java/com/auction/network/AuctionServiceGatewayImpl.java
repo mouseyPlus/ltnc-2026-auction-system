@@ -78,10 +78,16 @@ public class AuctionServiceGatewayImpl
       String startTimeUtc,
       String endTimeUtc)
       throws ServiceException {
-    if (sellerId <= 0 || itemId <= 0 || startingPrice <= 0) {
+
+    if (sellerId <= 0 || itemId <= 0) {
       throw new ServiceException(
           AuctionMessage.ERR_INVALID_REQUEST,
-          "sellerId, itemId, and startingPrice must be positive");
+          "sellerId, and itemId must be positive");
+    }
+    if (startingPrice < 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "startingPrice must be non-negative");
     }
 
     Instant startTime;
@@ -139,10 +145,16 @@ public class AuctionServiceGatewayImpl
   @Override
   public BidResult placeBid(long auctionId, long bidderId, long amount)
       throws ServiceException {
-    if (auctionId <= 0 || bidderId <= 0 || amount <= 0) {
+
+    if (auctionId <= 0 || bidderId <= 0) {
       throw new ServiceException(
           AuctionMessage.ERR_INVALID_REQUEST,
-          "auctionId, bidderId, and amount must be positive");
+          "auctionId, and bidderId must be positive");
+    }
+    if (amount < 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "amount must be non-negative");
     }
 
     Auction auction = requireAuction(auctionId);
@@ -164,7 +176,9 @@ public class AuctionServiceGatewayImpl
       if (!serviceDispatchesBidEvents) {
         onBidCommitted(auction, bid, acceptedPrice);
       }
+
       return BidResult.accepted(auctionId, bidId, amount, acceptedPrice);
+
     } catch (AuctionClosedException e) {
       return BidResult.rejected(
           auctionId,

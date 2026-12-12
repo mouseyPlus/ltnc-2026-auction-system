@@ -338,6 +338,93 @@ class MultiClientTest {
   }
 
   /**
+   * Kiểm tra nghiệp vụ giá khởi điểm bằng 0 đồng qua toàn bộ stack Network + SQLite:
+   * - Giá khởi điểm âm (-10.000) bị từ chối với ERR_INVALID_REQUEST
+   * - Giá khởi điểm = 0 được tạo phiên thành công
+   * - Đặt giá 0 đồng bị từ chối (ERR_MINIMUM_INCREMENT_NOT_MET), đặt giá 1 đồng được chấp nhận.
+   */
+  @Test
+  void shouldAllowZeroStartingPrice() throws Exception {
+    AuctionClient seller = newClient(new LinkedBlockingQueue<>());
+    AuctionClient hung = newClient(new LinkedBlockingQueue<>());
+
+    assertAuthenticated(seller, "kiet_seller", "123456", sellerId);
+    assertAuthenticated(hung, "hung_bidder", "123456", bidder1Id);
+
+    // 1. Giá khởi điểm âm -> từ chối
+    AuctionMessage negativeCreate = seller.sendAndAwait(
+        AuctionMessage.createAuction(
+            seller.nextRequestId(),
+            artItemId,
+            -10_000L,
+            Instant.now().minusSeconds(2).toString(),
+            Instant.now().plusSeconds(60).toString()),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, negativeCreate.getType());
+    assertEquals(
+        AuctionMessage.ERR_INVALID_REQUEST,
+        negativeCreate.getPayload().get("code").getAsString());
+
+    // 2. Giá khởi điểm = 0 -> tạo phiên thành công
+    AuctionMessage created = seller.sendAndAwait(
+        AuctionMessage.createAuction(
+            seller.nextRequestId(),
+            artItemId,
+            0L,
+            Instant.now().minusSeconds(2).toString(),
+            Instant.now().plusSeconds(60).toString()),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUCTION_CREATED, created.getType());
+
+    long auctionId = created.getPayload().get("auctionId").getAsLong();
+
+    assertEquals(0L, created.getPayload().get("startingPrice").getAsLong());
+    assertEquals(0L, created.getPayload().get("currentPrice").getAsLong());
+    assertEquals("RUNNING", created.getPayload().get("status").getAsString());
+
+    // 3. Bidder tham gia phòng và thử đặt giá 0 đồng
+    // -> bị từ chối vì bước giá tối thiểu là 1 đồng
+    AuctionMessage joinRespond = hung.sendAndAwait(
+        AuctionMessage.joinAuction(hung.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
+
+    assertTrue(joinRespond.getPayload().get("joined").getAsBoolean());
+
+    AuctionMessage zeroBid = hung.sendAndAwait(
+        AuctionMessage.placeBid(hung.nextRequestId(), auctionId, 0L),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.BID_RESULT, zeroBid.getType());
+    assertFalse(zeroBid.getPayload().get("accepted").getAsBoolean());
+    assertEquals(
+        AuctionMessage.ERR_MINIMUM_INCREMENT_NOT_MET,
+        zeroBid.getPayload().get("reasonCode").getAsString());
+
+    // 4. Bidder đặt giá 1 đồng -> được chấp nhận và lưu thật vào SQLite
+    AuctionMessage oneDollar = hung.sendAndAwait(
+        AuctionMessage.placeBid(hung.nextRequestId(), auctionId, 1L),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.BID_RESULT, oneDollar.getType());
+    assertTrue(oneDollar.getPayload().get("accepted").getAsBoolean());
+    assertEquals(1L, oneDollar.getPayload().get("currentPrice").getAsLong());
+
+    Auction persistedAuction = auctionDao.findById(auctionId).orElseThrow();
+    assertEquals(0L, persistedAuction.getStartingPrice());
+
+    List<Bid> persistedBids = bidDao.findByAuctionId(auctionId);
+    assertEquals(1, persistedBids.size());
+    assertEquals(1L, persistedBids.get(0).getAmount());
+  }
+
+  /**
    * Kiểm tra tranh chấp đồng thời trên SQLite thật:
    * 2 BIDDER bắn cùng mức giá 120.000 tại cùng thời điểm -> chỉ đúng 1 người thành công.
    */

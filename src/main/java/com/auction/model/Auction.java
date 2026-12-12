@@ -28,8 +28,8 @@ public class Auction {
     private AuctionStatus status;
     private List<BidObserver> bidObservers;
     public Auction(Long id, Long itemId,Long sellerId, Long startingPrice, Instant startTimeUtc, Instant endTimeUtc, AuctionStatus status) {
-        if (startingPrice <= 0) {
-            throw new IllegalArgumentException("Must be higher than 0" );
+        if (startingPrice < 0) {
+            throw new IllegalArgumentException("Must be non-negative");
         }
         this.id = id;
         this.itemId = itemId;

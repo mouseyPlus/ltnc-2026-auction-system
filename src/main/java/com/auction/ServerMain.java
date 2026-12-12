@@ -90,7 +90,7 @@ public final class ServerMain {
 
   private static int resolvePort(String[] args) {
     String rawPort
-        = (args != null && args.length > 0 && args[0] != null && args[0].isBlank())
+        = (args != null && args.length > 0 && args[0] != null && !args[0].isBlank())
         ? args[0].trim()
         : System.getenv("AUCTION_PORT");
     if (rawPort == null || rawPort.isBlank()) {
@@ -102,7 +102,9 @@ public final class ServerMain {
       if (parsed < 1 || parsed > 65535) {
         throw new IllegalArgumentException("Port out of range: " + parsed);
       }
+
       return parsed;
+
     } catch (IllegalArgumentException e) {
       System.err.println(
           "Invalid port: " + rawPort + ". Falling back to default port " + DEFAULT_PORT);
