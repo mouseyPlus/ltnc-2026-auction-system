@@ -50,9 +50,10 @@ class AuctionTest {
         Bid bid = new Bid(
                 1L,
                 1L,
-                20L,
+                auction.getId(),
                 1_010_000L,
-                Instant.now());
+                Instant.now()
+        );
         assertDoesNotThrow(() -> auctionService.placeBid(auction,bid));
     }
     @Test
@@ -148,12 +149,21 @@ class AuctionTest {
                 try {
                     Bid bid = new Bid(
                             System.nanoTime(),
-                            1L,
                             bidderId,
+                            auction.getId(),
                             amount,
                             Instant.now()
                     );
-                    auctionService.placeBid(auction,bid);
+
+                    auctionService.placeBid(
+                            auction,
+                            bid
+                    );
+
+                    auctionService.recordPersistedBid(
+                            auction,
+                            bid
+                    );
                 } catch (Exception e) {
                     fail(e);
 

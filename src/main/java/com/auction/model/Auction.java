@@ -6,6 +6,8 @@ import java.util.Collections;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+
 /*
  * AUCTIONS
  * -----------------------------
@@ -28,9 +30,39 @@ public class Auction {
     private AuctionStatus status;
     private List<BidObserver> bidObservers;
     public Auction(Long id, Long itemId,Long sellerId, Long startingPrice, Instant startTimeUtc, Instant endTimeUtc, AuctionStatus status) {
-        if (startingPrice <= 0) {
-            throw new IllegalArgumentException("Must be higher than 0" );
+        if (startingPrice == null
+                || startingPrice < 0) {
+
+            throw new IllegalArgumentException(
+                    "Starting price cannot be negative"
+            );
         }
+        if (itemId == null || itemId <= 0) {
+            throw new IllegalArgumentException(
+                    "Item id must be positive"
+            );
+        }
+
+        if (sellerId == null || sellerId <= 0) {
+            throw new IllegalArgumentException(
+                    "Seller id must be positive"
+            );
+        }
+
+        Objects.requireNonNull(
+                startTimeUtc,
+                "startTimeUtc"
+        );
+
+        Objects.requireNonNull(
+                endTimeUtc,
+                "endTimeUtc"
+        );
+
+        Objects.requireNonNull(
+                status,
+                "status"
+        );
         this.id = id;
         this.itemId = itemId;
         this.sellerId = sellerId;
