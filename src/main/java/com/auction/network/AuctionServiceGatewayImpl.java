@@ -45,11 +45,20 @@ public class AuctionServiceGatewayImpl
     this.auctionService = Objects.requireNonNull(auctionService, "auctionService");
     this.authService = authService;
     this.scheduler = scheduler;
-    this.serviceDispatchesBidEvents =
-        auctionService.registerBidCommitListener(this::onBidCommitted);
+    this.serviceDispatchesBidEvents
+        = auctionService.registerBidCommitListener(this::onBidCommitted);
     if (scheduler != null) {
       scheduler.setListener(this);
     }
+  }
+
+  @Override
+  public RegisterResult register(String username, String phone, String email, String password)
+      throws ServiceException {
+
+    // BACKEND logic needed...
+
+    return null;
   }
 
   @Override
@@ -61,8 +70,13 @@ public class AuctionServiceGatewayImpl
 
     try {
       User user = authService.authenticate(username, password);
+      String displayName = (user.getDisplayName() != null && !user.getDisplayName().isBlank())
+          ? user.getDisplayName()
+          : user.getUsername();
+
       return AuthResult.success(
-          user.getId(), resolvePrimaryRole(user.getRoles()), user.getDisplayName());
+          user.getId(), resolvePrimaryRole(user.getRoles()), displayName);
+
     } catch (AuthenticationException e) {
       return AuthResult.failure(mapAuthFailureCode(e), e.getMessage());
     } catch (RuntimeException e) {

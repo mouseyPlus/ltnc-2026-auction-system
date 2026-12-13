@@ -8,6 +8,25 @@ import com.google.gson.JsonObject;
 public interface AuctionServiceGateway {
 
   /**
+   * Đăng ký tài khoản người dùng mới.
+   *
+   * @param username tên đăng nhập
+   * @param phone số điện thoại
+   * @param email địa chỉ email
+   * @param password mật khẩu
+   * @return kết quả xử lý đăng ký tài khoản
+   * @throws ServiceException nếu xảy ra lỗi trong quá trình xử lý ở tầng dịch vụ
+   */
+  default RegisterResult register(String username, String phone, String email, String password)
+      throws ServiceException {
+
+    // DEFAULT access; will return PUBLIC access as soon as backend adds logic...
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR,
+        "Register is NOT implemented!!!");
+  }
+
+  /**
    * Xác thực thông tin đăng nhập của người dùng.
    *
    * @param username tên đăng nhập
@@ -113,6 +132,80 @@ public interface AuctionServiceGateway {
 
     public String getErrorCode() {
       return errorCode;
+    }
+  }
+
+  /** Kết quả xử lý yêu cầu đăng ký tài khoản từ tầng dịch vụ. */
+  final class RegisterResult {
+    private final boolean registered;
+    private final Long userId;
+    private final String reasonCode;
+    private final String message;
+
+    private RegisterResult(
+        boolean registered,
+        Long userId,
+        String reasonCode,
+        String message) {
+      this.registered = registered;
+      this.userId = userId;
+      this.reasonCode = reasonCode;
+      this.message = message;
+    }
+
+    /**
+     * Tạo kết quả đăng ký thành công.
+     *
+     * @param userId mã định danh của người dùng vừa được tạo
+     * @return đối tượng {@code RegisterResult} ở trạng thái thành công
+     */
+    public static RegisterResult success(long userId) {
+      return new RegisterResult(
+          true,
+          userId,
+          null,
+          "Registered");
+    }
+
+    /**
+     * Tạo kết quả đăng ký thất bại kèm mã lý do và thông báo chi tiết.
+     *
+     * @param reasonCode mã lý do từ chối đăng ký
+     * @param message mô tả chi tiết lỗi đăng ký
+     * @return đối tượng {@code RegisterResult} ở trạng thái thất bại
+     */
+    public static RegisterResult failure(String reasonCode, String message) {
+      return new RegisterResult(
+          false,
+          null,
+          reasonCode,
+          message);
+    }
+
+    // Getters
+    public boolean isRegistered() {
+      return registered;
+    }
+
+    public Long getUserId() {
+      return userId;
+    }
+
+    public String getReasonCode() {
+      return reasonCode;
+    }
+
+    public String getMessage() {
+      return message;
+    }
+
+    public JsonObject toJson() {
+      JsonObject obj = new JsonObject();
+      obj.addProperty("registered", registered);
+      obj.addProperty("userId", userId);
+      obj.addProperty("reasonCode", reasonCode);
+      obj.addProperty("message", message);
+      return obj;
     }
   }
 

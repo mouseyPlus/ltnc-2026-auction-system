@@ -38,7 +38,8 @@ public class ClientHandler implements Runnable, AutoCloseable {
       Socket socket,
       AuctionServer server,
       AuctionServiceGateway gateway,
-      MessageCodec codec) throws IOException {
+      MessageCodec codec)
+      throws IOException {
     this.socket = Objects.requireNonNull(socket, "socket must be non-null.");
     this.server = Objects.requireNonNull(server, "server must be non-null.");
     this.gateway = Objects.requireNonNull(gateway, "gateway must be non-null.");
@@ -100,6 +101,11 @@ public class ClientHandler implements Runnable, AutoCloseable {
     }
 
     try {
+      if (type == MessageType.REGISTER) {
+        handleRegister(requestId, payload);
+        return;
+      }
+
       if (type == MessageType.AUTHENTICATE) {
         handleAuthenticate(requestId, payload);
         return;
@@ -146,6 +152,19 @@ public class ClientHandler implements Runnable, AutoCloseable {
           AuctionMessage.ERR_INTERNAL_ERROR,
           "Internal server error."));
     }
+  }
+
+  private void handleRegister(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    String username = requireNonBlankString(payload, "username");
+    String phone = requireNonBlankString(payload, "phone");
+    String email = requireNonBlankString(payload, "email");
+    String password = requireNonBlankString(payload, "password");
+
+    AuctionServiceGateway.RegisterResult result
+        = gateway.register(username, phone, email, password);
+
+    sendSafe(AuctionMessage.response(MessageType.REGISTER_RESULT, requestId, result.toJson()));
   }
 
   private void handleAuthenticate(String requestId, JsonObject payload)

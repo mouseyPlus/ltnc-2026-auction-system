@@ -9,6 +9,7 @@ public enum MessageType {
   // Server sẽ đáp lại đúng loại MessageType tương ứng.
 
   // Client -> Server [CONTRACT 3.3]
+  REGISTER,           // đăng ký
   AUTHENTICATE,       // đăng nhập
   CREATE_AUCTION,     // tạo phiên đấu giá
   GET_AUCTION,        // xem thông tin phiên đấu giá
@@ -17,6 +18,7 @@ public enum MessageType {
   LEAVE_AUCTION,      // rời phòng đấu giá
 
   // Server -> Client tương ứng [CONTRACT 3.4]
+  REGISTER_RESULT,    // báo đăng ký thành công, hay không đúng format
   AUTH_RESULT,        // báo đăng nhập thành công, hay sai mật khẩu/ tài khoản
   AUCTION_CREATED,    // trả về phiên đấu giá vừa tạo
   AUCTION_STATE,      // trả về trạng thái, thông tin đấu giá
