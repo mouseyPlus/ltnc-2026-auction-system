@@ -60,7 +60,7 @@ public final class AuctionMessage {
     return payload;
   }
 
-  // Factory Method dùng chung
+  // FACTORY METHOD dùng chung (TOTAL CURRENT: 12)
   /**
    * Tạo bản tin request từ client với phiên bản giao thức hiện tại.
    *
@@ -115,7 +115,32 @@ public final class AuctionMessage {
     return new AuctionMessage(PROTOCOL_VERSION, MessageType.ERROR, requestId, payload);
   }
 
-  // Factory tạo request phía Client
+  // Factory tạo request phía Client (total: 8)
+  /**
+   * Tạo request {@code REGISTER} để xác thực tài khoản.
+   *
+   * @param requestId mã định danh request
+   * @param username tên đăng ký
+   * @param phone số điện thoại đăng ký
+   * @param email email đăng ký
+   * @param password mật khẩu
+   * @return bản tin request đăng ký
+   */
+  public static AuctionMessage register(
+      String requestId,
+      String username,
+      String phone,
+      String email,
+      String password) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("username", username);
+    payload.addProperty("phone", phone);
+    payload.addProperty("email", email);
+    payload.addProperty("password", password);
+
+    return request(MessageType.REGISTER, requestId, payload);
+  }
+
   /**
    * Tạo request {@code AUTHENTICATE} để xác thực tài khoản.
    *
@@ -128,6 +153,7 @@ public final class AuctionMessage {
     JsonObject payload = new JsonObject();
     payload.addProperty("username", username);
     payload.addProperty("password", password);
+
     return request(MessageType.AUTHENTICATE, requestId, payload);
   }
 
@@ -152,6 +178,7 @@ public final class AuctionMessage {
     payload.addProperty("startingPrice", startingPrice);
     payload.addProperty("startTimeUtc", startTimeUtc);
     payload.addProperty("endTimeUtc", endTimeUtc);
+
     return request(MessageType.CREATE_AUCTION, requestId, payload);
   }
 
@@ -165,6 +192,7 @@ public final class AuctionMessage {
   public static AuctionMessage getAuction(String requestId, long auctionId) {
     JsonObject payload = new JsonObject();
     payload.addProperty("auctionId", auctionId);
+
     return request(MessageType.GET_AUCTION, requestId, payload);
   }
 
@@ -178,6 +206,7 @@ public final class AuctionMessage {
   public static AuctionMessage joinAuction(String requestId, long auctionId) {
     JsonObject payload = new JsonObject();
     payload.addProperty("auctionId", auctionId);
+
     return request(MessageType.JOIN_AUCTION, requestId, payload);
   }
 
@@ -191,6 +220,7 @@ public final class AuctionMessage {
   public static AuctionMessage leaveAuction(String requestId, long auctionId) {
     JsonObject payload = new JsonObject();
     payload.addProperty("auctionId", auctionId);
+
     return request(MessageType.LEAVE_AUCTION, requestId, payload);
   }
 
@@ -206,6 +236,7 @@ public final class AuctionMessage {
     JsonObject payload = new JsonObject();
     payload.addProperty("auctionId", auctionId);
     payload.addProperty("amount", amount);
+
     return request(MessageType.PLACE_BID, requestId, payload);
   }
 

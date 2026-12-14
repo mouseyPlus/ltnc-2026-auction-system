@@ -1,6 +1,6 @@
 package com.auction.database;
 
-import com.auction.enums.Role;
+import com.auction.model.Role;
 import com.auction.model.User;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -59,10 +59,10 @@ public class UserDAO {
         try (PreparedStatement statement =
             connection.prepareStatement(
                 """
-                INSERT INTO USERS (
-                    username, email, phone, password_hash,
-                    display_name, created_at_utc, is_active
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO USERS
+                    (username, email, phone, password_hash,
+                    display_name, created_at_utc, is_active)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 Statement.RETURN_GENERATED_KEYS)) {
           statement.setString(1, user.getUsername());
@@ -142,6 +142,50 @@ public class UserDAO {
     }
   }
 
+  /**
+   * Retrieves a complete user by username.
+   *
+   * @param username non-blank account username
+   * @return user and complete role set, or empty if not found
+   * @throws SQLException if lookup fails
+   */
+  public Optional<User> findByUsername(String username) throws SQLException {
+    if (username == null || username.isBlank()) {
+      return Optional.empty();
+    }
+
+    try (Connection connection = connectionProvider.getConnection()) {
+      try (PreparedStatement statement = connection.prepareStatement(
+          """
+              SELECT user_id, username, email, phone, password_hash,
+              display_name, created_at_utc, is_active
+              FROM USERS
+              WHERE username = ?
+          """)) {
+        statement.setString(1, username);
+
+        try (ResultSet resultSet = statement.executeQuery()) {
+          if (!resultSet.next()) {
+            return Optional.empty();
+          }
+
+          long userId = resultSet.getLong("user_id");
+          User user = new User(
+              userId,
+              resultSet.getString("username"),
+              resultSet.getString("email"),
+              resultSet.getString("phone"),
+              resultSet.getString("password_hash"),
+              resultSet.getString("display_name"),
+              Instant.parse(resultSet.getString("created_at_utc")),
+              resultSet.getInt("is_active") == 1,
+              readRoles(connection, userId));
+          return Optional.of(user);
+        }
+      }
+    }
+  }
+
   private long readGeneratedId(
       Connection connection,
       PreparedStatement insertStatement) throws SQLException {
@@ -182,6 +226,7 @@ public class UserDAO {
     }
     return roles;
   }
+
   private void rollback(
       Connection connection,
       Throwable failure) {
@@ -189,53 +234,6 @@ public class UserDAO {
       connection.rollback();
     } catch (SQLException rollbackFailure) {
       failure.addSuppressed(rollbackFailure);
-    }
-  }
-  public Optional<User> findByUsername(
-          String username)
-          throws SQLException {
-    if (username == null
-            || username.isBlank()) {
-      throw new IllegalArgumentException("Username must not be blank");
-    }
-    try (Connection connection =
-                 connectionProvider.getConnection();
-
-         PreparedStatement statement =
-                 connection.prepareStatement("""
-                         SELECT user_id,
-                                username,
-                                email,
-                                phone,
-                                password_hash,
-                                display_name,
-                                created_at_utc,
-                                is_active
-                         FROM USERS
-                         WHERE username = ?""")) {
-
-      statement.setString(1, username);
-
-      try (ResultSet resultSet =
-                   statement.executeQuery()) {
-
-        if (!resultSet.next()) {
-          return Optional.empty();
-        }
-
-        long userId =
-                resultSet.getLong("user_id");
-        User user =
-                new User(userId,
-                        resultSet.getString("username"),
-                        resultSet.getString("email"),
-                        resultSet.getString("phone"),
-                        resultSet.getString("password_hash"),
-                        resultSet.getString("display_name"),
-                        Instant.parse(resultSet.getString("created_at_utc")), resultSet.getInt("is_active") == 1,
-                        readRoles(connection, userId));
-        return Optional.of(user);
-      }
     }
   }
 }

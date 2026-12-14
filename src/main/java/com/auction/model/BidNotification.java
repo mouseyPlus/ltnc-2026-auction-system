@@ -2,14 +2,14 @@ package com.auction.model;
 
 import com.auction.pattern.BidObserver;
 
-/** Observer that prints a message when a new bid arrives. */
+/** Console-based {@link BidObserver} implementation that logs incoming bids. */
 public class BidNotification implements BidObserver {
   private String observerName;
 
   /**
-   * Creates a notification observer.
+   * Creates a bid notification observer with a display label.
    *
-   * @param observerName observer label shown in the notification
+   * @param observerName name identifying this observer in output messages
    */
   public BidNotification(String observerName) {
     this.observerName = observerName;

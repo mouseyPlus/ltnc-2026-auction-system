@@ -153,7 +153,7 @@ class ItemDAOTest {
     assertEquals(2L, updated.getOwnerId());
     assertEquals("Updated", updated.getName());
     assertNull(updated.getDescription());
-    assertEquals("JEWELRY", updated.getCategory());
+    assertEquals(ItemType.JEWELRY, updated.getCategory());
     assertEquals(CREATED_AT, updated.getCreatedAtUtc());
     assertFalse(updated.isActive());
 

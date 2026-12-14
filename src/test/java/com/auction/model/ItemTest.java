@@ -8,54 +8,46 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.time.Instant;
-
 import com.auction.enums.ItemType;
-import org.junit.jupiter.api.Test;
 import com.auction.factory.ItemFactory;
-class ItemTest {
+import java.time.Instant;
+import org.junit.jupiter.api.Test;
 
+class ItemTest {
   private static final Instant CREATED_AT =
       Instant.parse("2026-01-01T00:00:00Z");
 
   @Test
   void newItemHasNoIdAndAllowsNullDescription() {
-    Item item = ItemFactory.createItem(null,"Painting", 7L, null, ItemType.ART,null,false);
+    Item item = ItemFactory.createItem("Painting", 7L, null, ItemType.ART);
 
     assertNull(item.getId());
     assertEquals(7L, item.getOwnerId());
     assertEquals("Painting", item.getName());
     assertNull(item.getDescription());
-    assertEquals("ART", item.getCategory());
+    assertEquals(ItemType.ART, item.getCategory());
     assertTrue(item.isActive());
     assertNotNull(item.getCreatedAtUtc());
   }
 
   @Test
   void compatibleConstructorAcceptsNullIdAndNormalizesCategory() {
-    Item item = ItemFactory.createItem(null, "Painting", 7L, "Oil on canvas", ItemType.ART,null,false);
+    Item item = ItemFactory.createItem("Painting", 7L, null, ItemType.ART);
 
     assertNull(item.getId());
-    assertEquals("ART", item.getCategory());
+    assertEquals(ItemType.ART, item.getCategory());
   }
 
   @Test
   void persistedConstructorRestoresAllImmutableAndMutableState() {
-    Item item =
-        ItemFactory.createItem(
-            12L,
-            "Painting",
-            7L,
-            "Oil on canvas",
-            ItemType.ART,
-            CREATED_AT,
-            false);
+    Item item = ItemFactory.createItem(
+        12L, "Painting", 7L, "Oil on canvas", ItemType.ART, CREATED_AT, false);
 
     assertEquals(12L, item.getId());
     assertEquals(7L, item.getOwnerId());
     assertEquals("Painting", item.getName());
     assertEquals("Oil on canvas", item.getDescription());
-    assertEquals("ART", item.getCategory());
+    assertEquals(ItemType.ART, item.getCategory());
     assertEquals(CREATED_AT, item.getCreatedAtUtc());
     assertFalse(item.isActive());
   }
@@ -64,36 +56,40 @@ class ItemTest {
   void constructorsRejectInvalidIdOwnerNameCategoryAndTimestamp() {
     assertThrows(
         IllegalArgumentException.class,
-        () -> ItemFactory.createItem(0L, "Painting", 7L, null, ItemType.ART,null,true));
+        () -> ItemFactory.createItem(
+            0L, "Painting", 7L, null, ItemType.ART, CREATED_AT, true));
     assertThrows(
         IllegalArgumentException.class,
-        () ->  ItemFactory.createItem(-1L, "Painting", 7L, null, ItemType.ART,null,true));
+        () -> ItemFactory.createItem(
+            -1L, "Painting", 7L, null, ItemType.ART, CREATED_AT, true));
     assertThrows(
         IllegalArgumentException.class,
-        () ->  ItemFactory.createItem(null,"Painting", null, null, ItemType.ART,null,true));
+        () -> ItemFactory.createItem(
+            "Painting", null, null, ItemType.ART));
     assertThrows(
         IllegalArgumentException.class,
-        () ->  ItemFactory.createItem(null,"Painting", 0L, null, ItemType.ART,null,true));
+        () -> ItemFactory.createItem(
+            "Painting", 0L, null, ItemType.ART));
     assertThrows(
         IllegalArgumentException.class,
-        () ->  ItemFactory.createItem(null,"Painting", -1L, null, ItemType.ART,null,true));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->  ItemFactory.createItem(null,"  ", 7L, null, ItemType.ART,null,true));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->  ItemFactory.createItem(null,"Painting", 7L, null, ItemType.VEHICLE,null,true));
+        () -> ItemFactory.createItem(
+            "Painting", -1L, null, ItemType.ART));
     assertThrows(
         NullPointerException.class,
-        () ->
-                ItemFactory.createItem(
-                12L,
-                "Painting",
-                7L,
-                null,
-                ItemType.ART,
-                null,
-                true));
+        () -> ItemFactory.createItem(
+            null, 7L, null, ItemType.ART));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> ItemFactory.createItem(
+            "  ", 7L, null, ItemType.VEHICLE));
+    assertThrows(
+        NullPointerException.class,
+        () -> ItemFactory.createItem(
+            "Painting", 7L, null, null));
+    assertThrows(
+        NullPointerException.class,
+        () -> ItemFactory.createItem(
+            12L, "Painting", 7L, null, ItemType.ART, null, true));
   }
 
   @Test
@@ -108,11 +104,11 @@ class ItemTest {
     assertEquals("Sculpture", item.getName());
     assertEquals(8L, item.getOwnerId());
     assertNull(item.getDescription());
-    assertEquals("JEWELRY", item.getCategory());
+    assertEquals(ItemType.JEWELRY, item.getCategory());
     assertThrows(NullPointerException.class, () -> item.setName(null));
     assertThrows(IllegalArgumentException.class, () -> item.setName(" "));
     assertThrows(IllegalArgumentException.class, () -> item.setOwnerId(0L));
-    assertThrows(IllegalArgumentException.class, () -> ItemType.valueOf("FOOD"));
+    assertThrows(NullPointerException.class, () -> item.setCategory(null));
   }
 
   @Test
@@ -121,26 +117,27 @@ class ItemTest {
 
     assertThrows(
         IllegalArgumentException.class,
-        () -> item.assignGeneratedId(null));
+        () -> item.setItemId(null));
     assertThrows(
         IllegalArgumentException.class,
-        () -> item.assignGeneratedId(0L));
+        () -> item.setItemId(0L));
     assertThrows(
         IllegalArgumentException.class,
-        () -> item.assignGeneratedId(-1L));
+        () -> item.setItemId(-1L));
 
-    item.assignGeneratedId(42L);
+    item.setItemId(42L);
 
     assertEquals(42L, item.getId());
     assertThrows(
         IllegalStateException.class,
-        () -> item.assignGeneratedId(43L));
+        () -> item.setItemId(43L));
   }
 
   @Test
   void activateAndDeactivateChangeActiveState() {
     Item item =
-            ItemFactory.createItem(12L, "Painting", 7L, null, ItemType.ART, CREATED_AT, false);
+        ItemFactory.createItem(
+            12L, "Painting", 7L, null, ItemType.ART, CREATED_AT, false);
 
     item.activate();
     assertTrue(item.isActive());
@@ -153,7 +150,7 @@ class ItemTest {
   void factoryCreatesMatchingItemSubclasses() {
     assertInstanceOf(
         Art.class,
-        com.auction.factory.ItemFactory.createItem(
+        ItemFactory.createItem(
             null, "Painting", 7L, null, ItemType.ART, CREATED_AT, true));
     assertInstanceOf(
         Jewelry.class,
@@ -166,6 +163,6 @@ class ItemTest {
   }
 
   private Item createNewItem() {
-    return ItemFactory.createItem(null,"Painting", 7L, "Oil on canvas", ItemType.ART,null,true);
+    return ItemFactory.createItem("Painting", 7L, "Oil on canvas", ItemType.ART);
   }
 }

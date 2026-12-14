@@ -58,7 +58,7 @@ Long getBidId();
 void assignGeneratedId(Long bidId);
 ```
 
-Both `assignGeneratedId` methods accept only a positive ID and may assign it only
+Both `setItemId` methods accept only a positive ID and may assign it only
 once. `Auction.restoreBids(List<Bid>)` restores persisted history into Auction
 memory; it does not persist bids, preserves the supplied chronological order,
 does not notify observers during restoration, and does not expose a mutable

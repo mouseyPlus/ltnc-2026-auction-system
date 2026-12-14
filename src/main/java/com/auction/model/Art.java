@@ -1,22 +1,20 @@
 package com.auction.model;
 
 import com.auction.enums.ItemType;
-
 import java.time.Instant;
 
-/** Item subtype for works of art. */
+/** Represents an artwork item listed for auction. */
 public class Art extends Item {
-
   /**
-   * Reconstructs an art item from its persisted fields.
+   * Creates an artwork item with the specified attributes.
    *
-   * @param id item ID, or null for a new item
-   * @param name item name
-   * @param ownerId item owner's ID
-   * @param description optional item description
+   * @param id item identifier, or {@code null} if not yet persisted
+   * @param name display name of the artwork
+   * @param ownerId identifier of the user who owns the artwork
+   * @param description detailed description of the artwork
    * @param category item category
-   * @param createdAtUtc item creation time
-   * @param isActive whether the item is active
+   * @param createdAtUtc creation timestamp in UTC
+   * @param isActive whether the artwork is currently active
    */
   public Art(
       Long id,

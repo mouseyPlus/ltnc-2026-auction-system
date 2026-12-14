@@ -2,13 +2,12 @@ package com.auction.pattern;
 
 import com.auction.model.Bid;
 
-/** Receives notifications when a new bid is accepted. */
+/** Observer interface for receiving notifications when a new bid is placed. */
 public interface BidObserver {
-
   /**
-   * Handles an accepted bid notification.
+   * Handles a newly accepted bid event.
    *
-   * @param bid accepted bid
+   * @param bid accepted bid triggering the notification
    */
   void update(Bid bid);
 }

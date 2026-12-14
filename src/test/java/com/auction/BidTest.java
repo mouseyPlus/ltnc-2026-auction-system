@@ -34,33 +34,52 @@ class BidTest {
 
     @Test
     void constructorRejectsInvalidIdsAmountAndTimestamp() {
+        // bidId must be positive when provided
         assertThrows(
-                IllegalArgumentException.class,
-                () -> new Bid(0L, 10L, 20L, 100L, BID_TIME));
+            IllegalArgumentException.class,
+            () -> new Bid(0L, 10L, 20L, 100L, BID_TIME));
+
+        // Required fields cannot be null
         assertThrows(
-                IllegalArgumentException.class,
-                () -> new Bid(null, null, 20L, 100L, BID_TIME));
+            IllegalArgumentException.class,
+            () -> new Bid(null, null, 20L, 100L, BID_TIME));
+
         assertThrows(
-                IllegalArgumentException.class,
-                () -> new Bid(null, 0L, 20L, 100L, BID_TIME));
+            IllegalArgumentException.class,
+            () -> new Bid(null, 10L, null, 100L, BID_TIME));
+
         assertThrows(
-                IllegalArgumentException.class,
-                () -> new Bid(null, 10L, null, 100L, BID_TIME));
+            IllegalArgumentException.class,
+            () -> new Bid(null, 10L, 20L, null, BID_TIME));
+
+        // Negative values are invalid
         assertThrows(
-                IllegalArgumentException.class,
-                () -> new Bid(null, 10L, -1L, 100L, BID_TIME));
+            IllegalArgumentException.class,
+            () -> new Bid(null, 10L, -1L, 100L, BID_TIME));
+
         assertThrows(
-                IllegalArgumentException.class,
-                () -> new Bid(null, 10L, 20L, null, BID_TIME));
+            IllegalArgumentException.class,
+            () -> new Bid(null, 10L, 20L, -1L, BID_TIME));
+
+        // Timestamp cannot be null
         assertThrows(
-                IllegalArgumentException.class,
-                () -> new Bid(null, 10L, 20L, 0L, BID_TIME));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new Bid(null, 10L, 20L, -1L, BID_TIME));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new Bid(null, 10L, 20L, 100L, null));
+            IllegalArgumentException.class,
+            () -> new Bid(null, 10L, 20L, 100L, null));
+    }
+
+    @Test
+    void constructorAcceptsZeroIdsAndAmount() {
+        // bidderId = 0
+        Bid bid1 = new Bid(null, 0L, 20L, 100L, BID_TIME);
+        assertEquals(0L, bid1.getBidderId());
+
+        // auctionId = 0
+        Bid bid2 = new Bid(null, 10L, 0L, 100L, BID_TIME);
+        assertEquals(0L, bid2.getAuctionId());
+
+        // amount = 0
+        Bid bid3 = new Bid(null, 10L, 20L, 0L, BID_TIME);
+        assertEquals(0L, bid3.getAmount());
     }
 
     @Test
