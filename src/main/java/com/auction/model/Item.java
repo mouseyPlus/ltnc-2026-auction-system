@@ -1,9 +1,8 @@
 package com.auction.model;
-
 import com.auction.enums.ItemType;
+
 import java.time.Instant;
 import java.util.Objects;
-
 /*
  * ITEMS
  * -----------------------------
@@ -16,27 +15,20 @@ import java.util.Objects;
  * active          -> is_active
  */
 
-/** Base domain model representing an auctionable item owned by a user. */
 public abstract class Item {
   protected Long itemId;
   protected String name;
   protected Long ownerId;
   protected String description;
+  protected String location;
+  protected String imagePath;
   protected ItemType category;
   protected Instant createdAtUtc;
   protected boolean isActive;
+  public Item(Long id, String name, Long ownerId, String description, ItemType category,Instant createdAtUtc, boolean isActive) {
+    this(id, name, ownerId, description, category, createdAtUtc, isActive, null, null);
+  }
 
-  /**
-   * Creates an item with validated required attributes.
-   *
-   * @param id positive item identifier, or {@code null} if not yet persisted
-   * @param name non-blank display name of the item
-   * @param ownerId positive identifier of the item's owner
-   * @param description optional detailed description of the item
-   * @param category non-null item category
-   * @param createdAtUtc non-null creation timestamp in UTC
-   * @param isActive whether the item is currently active
-   */
   public Item(
       Long id,
       String name,
@@ -44,8 +36,9 @@ public abstract class Item {
       String description,
       ItemType category,
       Instant createdAtUtc,
-      boolean isActive) {
-
+      boolean isActive,
+      String location,
+      String imagePath) {
     // Khôi phục kiểm tra hợp lệ cho các trường bắt buộc
     if (id != null && id <= 0) {
       throw new IllegalArgumentException("itemId must be positive");
@@ -57,7 +50,6 @@ public abstract class Item {
     if (ownerId == null || ownerId <= 0) {
       throw new IllegalArgumentException("ownerId must be positive");
     }
-
     Objects.requireNonNull(category, "itemCategory must be non-null");
     Objects.requireNonNull(createdAtUtc, "createdAtUtc must be non-null");
 
@@ -65,6 +57,8 @@ public abstract class Item {
     this.name = name;
     this.ownerId = ownerId;
     this.description = description;
+    this.location = location;
+    this.imagePath = imagePath;
     this.category = category;
     this.createdAtUtc = createdAtUtc;
     this.isActive = isActive;
@@ -87,6 +81,14 @@ public abstract class Item {
     return description;
   }
 
+  public String getLocation() {
+    return location;
+  }
+
+  public String getImagePath() {
+    return imagePath;
+  }
+
   public ItemType getCategory() {
     return category;
   }
@@ -100,11 +102,6 @@ public abstract class Item {
   }
 
   // Setters
-  /**
-   * Updates the display name of the item.
-   *
-   * @param name non-blank display name
-   */
   public void setName(String name) {
     // Chặn tên null hoặc rỗng
     Objects.requireNonNull(name, "itemName must be non-null");
@@ -114,11 +111,6 @@ public abstract class Item {
     this.name = name;
   }
 
-  /**
-   * Updates the owner identifier of the item.
-   *
-   * @param ownerId positive user identifier of the new owner
-   */
   public void setOwnerId(Long ownerId) {
     // Chặn ownerId null hoặc <= 0
     if (ownerId == null || ownerId <= 0) {
@@ -131,16 +123,19 @@ public abstract class Item {
     this.description = description;
   }
 
+  public void setLocation(String location) {
+    this.location = location;
+  }
+
+  public void setImagePath(String imagePath) {
+    this.imagePath = imagePath;
+  }
+
   public void setCategory(ItemType category) {
     // Chặn category null
     this.category = Objects.requireNonNull(category, "Item category must be non-null");
   }
 
-  /**
-   * Assigns the database-generated identifier once after persistence.
-   *
-   * @param itemId positive generated item identifier
-   */
   public void setItemId(Long itemId) {
     if (itemId == null || itemId <= 0) {
       throw new IllegalArgumentException("Generated itemId must be positive");
@@ -155,12 +150,10 @@ public abstract class Item {
     return isActive;
   }
 
-  /** Marks this item as inactive. */
   public void deactivate() {
     this.isActive = false;
   }
 
-  /** Marks this item as active. */
   public void activate() {
     this.isActive = true;
   }

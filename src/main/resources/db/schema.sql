@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS ITEMS (
     owner_id INTEGER NOT NULL,
     name TEXT NOT NULL,
     description TEXT,
+    location TEXT,
+    image_path TEXT,
     category TEXT NOT NULL CHECK (category IN ('JEWELRY', 'ART', 'VEHICLE')),
     created_at_utc TEXT NOT NULL,
     is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
