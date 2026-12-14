@@ -13,7 +13,7 @@ public enum MessageType {
   AUTHENTICATE,       // đăng nhập
   CREATE_AUCTION,     // tạo phiên đấu giá
   GET_AUCTION,        // xem thông tin phiên đấu giá
-  LIST_AUCTIONS,
+  LIST_AUCTIONS,      // yêu cầu danh sách đấu giá
   JOIN_AUCTION,       // vào phòng đấu giá
   PLACE_BID,          // đặt giá và đấu giá
   LEAVE_AUCTION,      // rời phòng đấu giá
@@ -23,7 +23,7 @@ public enum MessageType {
   AUTH_RESULT,        // báo đăng nhập thành công, hay sai mật khẩu/ tài khoản
   AUCTION_CREATED,    // trả về phiên đấu giá vừa tạo
   AUCTION_STATE,      // trả về trạng thái, thông tin đấu giá
-  AUCTION_LIST,
+  AUCTION_LIST,       // show danh sách đấu giá, kể cả trường hợp danh sách rỗng ([])
   JOIN_RESULT,        // xác nhận đã vào phòng
   BID_RESULT,         // báo riêng người đặt là hợp lệ/ từ chối
   LEAVE_RESULT,       // xác nhận đã rời phòng
