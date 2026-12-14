@@ -20,10 +20,25 @@ public abstract class Item {
   protected String name;
   protected Long ownerId;
   protected String description;
+  protected String location;
+  protected String imagePath;
   protected ItemType category;
   protected Instant createdAtUtc;
   protected boolean isActive;
   public Item(Long id, String name, Long ownerId, String description, ItemType category,Instant createdAtUtc, boolean isActive) {
+    this(id, name, ownerId, description, category, createdAtUtc, isActive, null, null);
+  }
+
+  public Item(
+      Long id,
+      String name,
+      Long ownerId,
+      String description,
+      ItemType category,
+      Instant createdAtUtc,
+      boolean isActive,
+      String location,
+      String imagePath) {
     // Khôi phục kiểm tra hợp lệ cho các trường bắt buộc
     if (id != null && id <= 0) {
       throw new IllegalArgumentException("itemId must be positive");
@@ -42,6 +57,8 @@ public abstract class Item {
     this.name = name;
     this.ownerId = ownerId;
     this.description = description;
+    this.location = location;
+    this.imagePath = imagePath;
     this.category = category;
     this.createdAtUtc = createdAtUtc;
     this.isActive = isActive;
@@ -62,6 +79,14 @@ public abstract class Item {
 
   public String getDescription() {
     return description;
+  }
+
+  public String getLocation() {
+    return location;
+  }
+
+  public String getImagePath() {
+    return imagePath;
   }
 
   public ItemType getCategory() {
@@ -96,6 +121,14 @@ public abstract class Item {
 
   public void setDescription(String description) {
     this.description = description;
+  }
+
+  public void setLocation(String location) {
+    this.location = location;
+  }
+
+  public void setImagePath(String imagePath) {
+    this.imagePath = imagePath;
   }
 
   public void setCategory(ItemType category) {

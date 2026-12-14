@@ -26,6 +26,8 @@ class ItemTest {
     assertEquals("Painting", item.getName());
     assertNull(item.getDescription());
     assertEquals(ItemType.ART, item.getCategory());
+    assertNull(item.getLocation());
+    assertNull(item.getImagePath());
     assertTrue(item.isActive());
     assertNotNull(item.getCreatedAtUtc());
   }
@@ -50,6 +52,32 @@ class ItemTest {
     assertEquals(ItemType.ART, item.getCategory());
     assertEquals(CREATED_AT, item.getCreatedAtUtc());
     assertFalse(item.isActive());
+  }
+
+  @Test
+  void extendedFactoryConstructorStoresNullableMetadata() {
+    Item item = ItemFactory.createItem(
+        12L,
+        "Painting",
+        7L,
+        "Oil on canvas",
+        ItemType.ART,
+        CREATED_AT,
+        false,
+        "Hanoi",
+        "images/painting.jpg");
+
+    assertEquals("Hanoi", item.getLocation());
+    assertEquals("images/painting.jpg", item.getImagePath());
+    item.setLocation("Da Nang");
+    item.setImagePath("images/updated.jpg");
+    assertEquals("Da Nang", item.getLocation());
+    assertEquals("images/updated.jpg", item.getImagePath());
+
+    item.setLocation(null);
+    item.setImagePath(null);
+    assertNull(item.getLocation());
+    assertNull(item.getImagePath());
   }
 
   @Test
@@ -160,6 +188,31 @@ class ItemTest {
         Vehicle.class,
         com.auction.factory.ItemFactory.createItem(
             null, "Car", 7L, null, ItemType.VEHICLE, CREATED_AT, true));
+  }
+
+  @Test
+  void extendedFactoryCreatesEveryTypeWithMetadata() {
+    for (ItemType type : ItemType.values()) {
+      Item item = ItemFactory.createItem(
+          null,
+          "Item",
+          7L,
+          null,
+          type,
+          CREATED_AT,
+          true,
+          "Hanoi",
+          "images/item.jpg");
+
+      assertEquals(type, item.getCategory());
+      assertEquals("Hanoi", item.getLocation());
+      assertEquals("images/item.jpg", item.getImagePath());
+    }
+
+    Item newItem = ItemFactory.createItem(
+        "New item", 7L, null, ItemType.VEHICLE, "Hue", "images/car.jpg");
+    assertEquals("Hue", newItem.getLocation());
+    assertEquals("images/car.jpg", newItem.getImagePath());
   }
 
   private Item createNewItem() {
