@@ -15,6 +15,8 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -75,6 +77,36 @@ class SchemaTest {
                     }
                 }
                 assertTrue(phoneColumnFound);
+            }
+        }
+    }
+
+    @Test
+    void itemLocationAndImagePathAreNullableTextColumns() throws Exception {
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+            executeSchema(connection);
+
+            Set<String> itemColumns = new HashSet<>();
+            try (Statement statement = connection.createStatement();
+                 ResultSet resultSet = statement.executeQuery("PRAGMA table_info(ITEMS)")) {
+                while (resultSet.next()) {
+                    String name = resultSet.getString("name");
+                    if ("location".equals(name) || "image_path".equals(name)) {
+                        itemColumns.add(name);
+                        assertEquals("TEXT", resultSet.getString("type"));
+                        assertEquals(0, resultSet.getInt("notnull"));
+                        assertNull(resultSet.getString("dflt_value"));
+                    }
+                }
+            }
+            assertEquals(Set.of("location", "image_path"), itemColumns);
+
+            try (Statement statement = connection.createStatement();
+                 ResultSet resultSet = statement.executeQuery("PRAGMA table_info(AUCTIONS)")) {
+                while (resultSet.next()) {
+                    assertFalse(Set.of("location", "image_path")
+                            .contains(resultSet.getString("name")));
+                }
             }
         }
     }
