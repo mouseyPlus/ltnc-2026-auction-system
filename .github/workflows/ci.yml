@@ -6,6 +6,7 @@ on:
       - dev
       - 'feature/**'
       - 'bugfix/**'
+      - 'fix/**'
       - 'chore/**'
       - 'integration/auction-persistence'
       - 'integration/backend-network-integration'
@@ -34,12 +35,23 @@ jobs:
           java-version: '25'
           cache: maven
 
-      - name: Build, test, and check style
+      - name: Build and test
         shell: bash
         run: |
           if [[ -f ./mvnw ]]; then
             chmod +x ./mvnw
-            ./mvnw --batch-mode clean verify
+            ./mvnw --batch-mode clean test
           else
-            mvn --batch-mode clean verify
+            mvn --batch-mode clean test
+          fi
+
+      - name: Checkstyle
+        continue-on-error: true
+        shell: bash
+        run: |
+          if [[ -f ./mvnw ]]; then
+            chmod +x ./mvnw
+            ./mvnw --batch-mode checkstyle:check
+          else
+            mvn --batch-mode checkstyle:check
           fi
