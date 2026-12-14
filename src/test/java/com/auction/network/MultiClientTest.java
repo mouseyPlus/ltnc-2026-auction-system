@@ -17,7 +17,7 @@ import com.auction.factory.ItemFactory;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
 import com.auction.model.Item;
-import com.auction.model.Role;
+import com.auction.enums.Role;
 import com.auction.model.User;
 import com.auction.service.AuctionScheduler;
 import com.auction.service.AuctionService;

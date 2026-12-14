@@ -1,6 +1,6 @@
 package com.auction.database;
 
-import com.auction.model.Role;
+import com.auction.enums.Role;
 import com.auction.model.User;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
