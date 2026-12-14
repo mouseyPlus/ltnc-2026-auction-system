@@ -183,19 +183,19 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
   @Override
   public void onBidUpdate(AuctionServiceGateway.BidUpdateEvent event) {
     broadcast(
-        event.getAuctionId(), AuctionMessage.event(MessageType.BID_UPDATE, event.toJson()));
+        event.auctionId(), AuctionMessage.event(MessageType.BID_UPDATE, event.toJson()));
   }
 
   @Override
   public void onAuctionStarted(AuctionServiceGateway.AuctionStartedEvent event) {
     broadcast(
-        event.getAuctionId(), AuctionMessage.event(MessageType.AUCTION_STARTED, event.toJson()));
+        event.auctionId(), AuctionMessage.event(MessageType.AUCTION_STARTED, event.toJson()));
   }
 
   @Override
   public void onAuctionClosed(AuctionServiceGateway.AuctionClosedEvent event) {
     broadcast(
-        event.getAuctionId(), AuctionMessage.event(MessageType.AUCTION_CLOSED, event.toJson()));
+        event.auctionId(), AuctionMessage.event(MessageType.AUCTION_CLOSED, event.toJson()));
   }
 
   private void broadcast(long auctionId, AuctionMessage event) {

@@ -197,6 +197,16 @@ public final class AuctionMessage {
   }
 
   /**
+   * Tạo request {@code LIST_AUCTIONS} để lấy danh sách toàn bộ phiên đấu giá.
+   *
+   * @param requestId mã định danh request
+   * @return bản tin request lấy danh sách phiên đấu giá
+   */
+  public static AuctionMessage listAuctions(String requestId) {
+    return request(MessageType.LIST_AUCTIONS, requestId, new JsonObject());
+  }
+
+  /**
    * Tạo request {@code JOIN_AUCTION} để tham gia theo dõi phiên đấu giá.
    *
    * @param requestId mã định danh request

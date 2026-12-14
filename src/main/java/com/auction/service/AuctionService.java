@@ -2,6 +2,8 @@ package com.auction.service;
 
 import com.auction.model.Auction;
 import com.auction.model.Bid;
+import com.auction.model.Item;
+import java.util.List;
 
 /** Định nghĩa các nghiệp vụ cốt lõi quản lý phiên đấu giá và lượt đặt giá. */
 public interface AuctionService {
@@ -43,6 +45,25 @@ public interface AuctionService {
    * @return phiên đấu giá tìm thấy, hoặc {@code null} nếu không tồn tại
    */
   Auction findAuction(Long auctionId);
+
+  /**
+   * Lấy danh sách toàn bộ phiên đấu giá hiện có trong hệ thống.
+   *
+   * @return danh sách phiên đấu giá; trả về danh sách rỗng nếu chưa có phiên nào
+   */
+  default List<Auction> getAllAuctions() {
+    return List.of();
+  }
+
+  /**
+   * Tìm thông tin sản phẩm theo mã định danh.
+   *
+   * @param itemId mã định danh của sản phẩm
+   * @return đối tượng {@code Item} tìm thấy, hoặc {@code null} nếu không tồn tại
+   */
+  default Item findItem(Long itemId) {
+    return null;
+  }
 
   /**
    * Ghi nhận lượt đặt giá đã lưu vào lịch sử bộ nhớ của phiên.

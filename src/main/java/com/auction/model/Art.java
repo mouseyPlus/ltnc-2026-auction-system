@@ -27,6 +27,19 @@ public class Art extends Item {
     super(id, name, ownerId, description, category, createdAtUtc, isActive);
   }
 
+  /**
+   * Constructs an artwork with its basic information, location, and image path.
+   *
+   * @param id the item ID, or null if the item has not been persisted
+   * @param name the artwork name
+   * @param ownerId the ID of the item's owner
+   * @param description the artwork description
+   * @param category the item category
+   * @param createdAtUtc the creation timestamp in UTC
+   * @param isActive whether the item is active
+   * @param location the artwork's location
+   * @param imagePath the path to the artwork's image
+   */
   public Art(
       Long id,
       String name,
@@ -37,8 +50,6 @@ public class Art extends Item {
       boolean isActive,
       String location,
       String imagePath) {
-    super(
-        id, name, ownerId, description, category, createdAtUtc, isActive,
-        location, imagePath);
+    super(id, name, ownerId, description, category, createdAtUtc, isActive, location, imagePath);
   }
 }

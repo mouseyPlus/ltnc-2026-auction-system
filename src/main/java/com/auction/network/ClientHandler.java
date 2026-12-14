@@ -1,5 +1,6 @@
 package com.auction.network;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
@@ -7,6 +8,7 @@ import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Socket;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -126,6 +128,9 @@ public class ClientHandler implements Runnable, AutoCloseable {
         case GET_AUCTION:
           handleGetAuction(requestId, payload);
           break;
+        case LIST_AUCTIONS:
+          handleListAuctions(requestId);
+          break;
         case JOIN_AUCTION:
           handleJoinAuction(requestId, payload);
           break;
@@ -213,6 +218,23 @@ public class ClientHandler implements Runnable, AutoCloseable {
     AuctionServiceGateway.AuctionSnapshot snapshot = gateway.getAuction(auctionId);
 
     sendSafe(AuctionMessage.response(MessageType.AUCTION_STATE, requestId, snapshot.toJson()));
+  }
+
+  private void handleListAuctions(String requestId)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    List<AuctionServiceGateway.AuctionListItem> auctions = gateway.listAuctions();
+
+    JsonArray auctionsArray = new JsonArray();
+    if (auctions != null) {
+      for (AuctionServiceGateway.AuctionListItem item : auctions) {
+        auctionsArray.add(item.toJson());
+      }
+    }
+
+    JsonObject respondPayload = new JsonObject();
+    respondPayload.add("auctions", auctionsArray);
+
+    sendSafe(AuctionMessage.response(MessageType.AUCTION_LIST, requestId, respondPayload));
   }
 
   private void handleJoinAuction(String requestId, JsonObject payload)

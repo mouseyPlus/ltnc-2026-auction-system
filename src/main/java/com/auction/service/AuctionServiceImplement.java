@@ -11,6 +11,7 @@ import com.auction.model.Bid;
 import com.auction.model.Item;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -259,6 +260,59 @@ public class AuctionServiceImplement implements AuctionService {
     validateBidIncrement(auction, bid);
   }
 
+  /**
+   * Lấy toàn bộ danh sách phiên đấu giá từ cơ sở dữ liệu, đồng bộ qua {@code auctionCache}
+   * và nạp đầy đủ lịch sử đặt giá.
+   *
+   * @return danh sách {@code Auction} hiện có (trả về danh sách rỗng nếu chưa có phiên nào)
+   * @throws IllegalStateException nếu truy vấn cơ sở dữ liệu thất bại
+   */
+  @Override
+  public List<Auction> getAllAuctions() {
+    if (auctionDao == null) {
+      // Nếu service đang chạy chế độ in-memory (test đơn vị không có SQLite),
+      // trả về danh sách từ map lưu trong RAM (ví dụ: new ArrayList<>(auctions.values())).
+      return new ArrayList<>(auctionCache.values());
+    }
+
+    try {
+      List<Auction> persistedAuctions = auctionDao.findAll();
+      List<Auction> result = new ArrayList<>(persistedAuctions.size());
+
+      for (Auction persisted : persistedAuctions) {
+        if (persisted == null || persisted.getId() == null) {
+          continue;
+        }
+        result.add(resolveCachedAuction(persisted));
+      }
+      return result;
+
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to load auction list from database", e);
+    }
+  }
+
+  /**
+   * Tìm thông tin sản phẩm theo mã định danh để phục vụ hiển thị danh sách phiên đấu giá.
+   *
+   * @param itemId mã định danh của sản phẩm
+   * @return đối tượng {@code Item} tìm thấy,
+   *     hoặc {@code null} nếu mã không hợp lệ hoặc không tồn tại
+   * @throws IllegalStateException nếu truy vấn cơ sở dữ liệu thất bại
+   */
+  @Override
+  public Item findItem(Long itemId) {
+    if (itemId == null || itemId <= 0 || itemDao == null) {
+      return null;
+    }
+
+    try {
+      return itemDao.findById(itemId).orElse(null);
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to load item " + itemId, e);
+    }
+  }
+
   @Override
   public boolean placeBid(Auction auction, Bid bid)
       throws InvalidBidException, AuctionClosedException {
@@ -413,6 +467,40 @@ public class AuctionServiceImplement implements AuctionService {
       return fallbackLock;
     }
     return auctionLocks.computeIfAbsent(auctionId, id -> new ReentrantLock());
+  }
+
+  /**
+   * Lấy phiên đấu giá từ {@code auctionCache} nếu đã tồn tại; ngược lại nạp lịch sử đặt giá
+   * trong per-auction lock rồi lưu vào cache để dùng chung với {@code findAuction}
+   * và {@code placeBid}.
+   *
+   * @param persisted bản ghi phiên đấu giá vừa đọc từ cơ sở dữ liệu
+   * @return instance {@code Auction} dùng chung trong bộ nhớ
+   * @throws SQLException nếu truy vấn bảng {@code BIDS} thất bại
+   */
+  private Auction resolveCachedAuction(Auction persisted) throws SQLException {
+    Long auctionId = persisted.getId();
+    Auction cached = auctionCache.get(auctionId);
+    if (cached != null) {
+      return cached;
+    }
+
+    ReentrantLock lock = lockFor(auctionId);
+    lock.lock();
+    try {
+      Auction existing = auctionCache.get(auctionId);
+      if (existing != null) {
+        return existing;
+      }
+      if (bidDao != null) {
+        List<Bid> history = bidDao.findByAuctionId(auctionId);
+        persisted.loadBidHistory(history);
+      }
+      auctionCache.put(auctionId, persisted);
+      return persisted;
+    } finally {
+      lock.unlock();
+    }
   }
 
   private AuctionEventQueue eventQueueFor(Long auctionId) {

@@ -1,8 +1,9 @@
 package com.auction.model;
-import com.auction.enums.ItemType;
 
+import com.auction.enums.ItemType;
 import java.time.Instant;
 import java.util.Objects;
+
 /*
  * ITEMS
  * -----------------------------
@@ -15,6 +16,16 @@ import java.util.Objects;
  * active          -> is_active
  */
 
+/**
+ * Represents an abstract item listed in the auction system.
+ *
+ * <p>Stores common item information, including its ID, name, owner,
+ * description, location, image path, category, creation timestamp,
+ * and active status.</p>
+ *
+ * <p>Specific item types, such as Art, Jewelry, and Vehicle,
+ * extend this class.</p>
+ */
 public abstract class Item {
   protected Long itemId;
   protected String name;
@@ -25,10 +36,46 @@ public abstract class Item {
   protected ItemType category;
   protected Instant createdAtUtc;
   protected boolean isActive;
-  public Item(Long id, String name, Long ownerId, String description, ItemType category,Instant createdAtUtc, boolean isActive) {
+
+  /**
+   * Constructs an item with the specified basic information.
+   *
+   * @param id the item ID, or null if the item has not been persisted
+   * @param name the item name
+   * @param ownerId the ID of the item owner
+   * @param description the item description
+   * @param category the item category
+   * @param createdAtUtc the creation timestamp in UTC
+   * @param isActive whether the item is active
+   */
+  public Item(
+      Long id,
+      String name,
+      Long ownerId,
+      String description,
+      ItemType category,
+      Instant createdAtUtc,
+      boolean isActive) {
     this(id, name, ownerId, description, category, createdAtUtc, isActive, null, null);
   }
 
+  /**
+   * Constructs an item with the specified information, including its location
+   * and image path.
+   *
+   * @param id the item ID, or null if the item has not been persisted
+   * @param name the item name
+   * @param ownerId the ID of the item owner
+   * @param description the item description
+   * @param category the item category
+   * @param createdAtUtc the creation timestamp in UTC
+   * @param isActive whether the item is active
+   * @param location the item's location
+   * @param imagePath the path to the item's image
+   * @throws IllegalArgumentException if the ID or owner ID is not positive,
+   *                                  or if the name is blank
+   * @throws NullPointerException if the name, category, or creation timestamp is null
+   */
   public Item(
       Long id,
       String name,
@@ -102,6 +149,13 @@ public abstract class Item {
   }
 
   // Setters
+  /**
+   * Updates the item name.
+   *
+   * @param name the new item name
+   * @throws NullPointerException if the name is null
+   * @throws IllegalArgumentException if the name is blank
+   */
   public void setName(String name) {
     // Chặn tên null hoặc rỗng
     Objects.requireNonNull(name, "itemName must be non-null");
@@ -111,6 +165,12 @@ public abstract class Item {
     this.name = name;
   }
 
+  /**
+   * Updates the ID of the item's owner.
+   *
+   * @param ownerId the new owner ID; must be positive
+   * @throws IllegalArgumentException if the owner ID is null or not positive
+   */
   public void setOwnerId(Long ownerId) {
     // Chặn ownerId null hoặc <= 0
     if (ownerId == null || ownerId <= 0) {
@@ -136,6 +196,13 @@ public abstract class Item {
     this.category = Objects.requireNonNull(category, "Item category must be non-null");
   }
 
+  /**
+   * Assigns the database-generated ID to this item.
+   *
+   * @param itemId the generated item ID; must be positive
+   * @throws IllegalArgumentException if the ID is null or not positive
+   * @throws IllegalStateException if an ID has already been assigned
+   */
   public void setItemId(Long itemId) {
     if (itemId == null || itemId <= 0) {
       throw new IllegalArgumentException("Generated itemId must be positive");
@@ -150,10 +217,16 @@ public abstract class Item {
     return isActive;
   }
 
+  /**
+   * Marks this item as inactive.
+   */
   public void deactivate() {
     this.isActive = false;
   }
 
+  /**
+   * Marks this item as active.
+   */
   public void activate() {
     this.isActive = true;
   }

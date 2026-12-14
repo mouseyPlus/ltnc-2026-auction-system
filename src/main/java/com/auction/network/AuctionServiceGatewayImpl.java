@@ -6,6 +6,7 @@ import com.auction.exceptions.AuthenticationException;
 import com.auction.exceptions.InvalidBidException;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
+import com.auction.model.Item;
 import com.auction.model.Role;
 import com.auction.model.User;
 import com.auction.service.AuctionScheduler;
@@ -13,6 +14,7 @@ import com.auction.service.AuctionService;
 import com.auction.service.AuthService;
 import java.time.DateTimeException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -132,7 +134,9 @@ public class AuctionServiceGatewayImpl
               AuctionStatus.OPEN);
       auctionService.createAuction(auction);
       syncIfSchedulerPresent(auction);
+
       return toSnapshot(auction);
+
     } catch (SecurityException e) {
       throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, e.getMessage());
     } catch (IllegalArgumentException e) {
@@ -154,6 +158,27 @@ public class AuctionServiceGatewayImpl
     Auction auction = requireAuction(auctionId);
     syncIfSchedulerPresent(auction);
     return toSnapshot(auction);
+  }
+
+  @Override
+  public List<AuctionListItem> listAuctions() throws ServiceException {
+    try {
+      List<Auction> auctions = auctionService.getAllAuctions();
+      if (auctions == null || auctions.isEmpty()) {
+        return List.of();
+      }
+
+      List<AuctionListItem> result = new ArrayList<>(auctions.size());
+      for (Auction auction : auctions) {
+        syncIfSchedulerPresent(auction);
+        result.add(toListItem(auction));
+      }
+
+      return result;
+
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
+    }
   }
 
   @Override
@@ -310,6 +335,40 @@ public class AuctionServiceGatewayImpl
     return new AuctionSnapshot(
         auction.getId(),
         auction.getItemId(),
+        auction.getSellerId(),
+        auction.getStartingPrice(),
+        currentPrice,
+        auction.getStatus().name(),
+        auction.getStartTimeUtc().toString(),
+        auction.getEndTimeUtc().toString(),
+        auction.getBids().size(),
+        highestBidderId);
+  }
+
+  private AuctionListItem toListItem(Auction auction) {
+    Bid highestBid = auctionService.getHighestBid(auction);
+    long currentPrice = highestBid == null
+        ? auction.getStartingPrice()
+        : highestBid.getAmount();
+    Long highestBidderId = highestBid == null
+        ? null
+        : highestBid.getBidderId();
+
+    Item item = auctionService.findItem(auction.getItemId());
+    String itemName = (item != null) ? item.getName() : "Item #" + auction.getItemId();
+    String category = item != null && item.getCategory() != null
+        ? item.getCategory().name()
+        : "OTHER";
+    String location = (item != null) ? item.getLocation() : null;
+    String imagePath = (item != null) ? item.getImagePath() : null;
+
+    return new AuctionListItem(
+        auction.getId(),
+        auction.getItemId(),
+        itemName,
+        category,
+        location,
+        imagePath,
         auction.getSellerId(),
         auction.getStartingPrice(),
         currentPrice,
