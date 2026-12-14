@@ -8,6 +8,7 @@ on:
       - 'bugfix/**'
       - 'chore/**'
       - 'integration/auction-persistence'
+      - 'integration/backend-network-integration'
 
   pull_request:
     branches:
