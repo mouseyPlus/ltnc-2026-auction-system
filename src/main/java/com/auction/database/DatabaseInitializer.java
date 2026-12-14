@@ -14,7 +14,7 @@ import java.util.Set;
 public final class DatabaseInitializer {
 
   private static final String SCHEMA_RESOURCE = "/db/schema.sql";
-  private static final int CURRENT_SCHEMA_VERSION = 3;
+  private static final int CURRENT_SCHEMA_VERSION = 4;
   private static final Set<String> APPLICATION_TABLES =
       Set.of("USERS", "USER_ROLES", "ITEMS", "AUCTIONS", "BIDS");
   private static final Map<String, Set<String>> REQUIRED_COLUMNS =
@@ -111,6 +111,7 @@ public final class DatabaseInitializer {
       ensureItemCategoriesCanBeMigrated(connection);
       migrateVersionOneToTwo(connection);
       migrateVersionTwoToThree(connection);
+      migrateVersionThreeToFour(connection);
     } else if (version == 0) {
       boolean hasLegacyPaidStatus = hasLegacyPaidStatusConstraint(connection);
       boolean hasLegacyItemCategories =
@@ -123,6 +124,7 @@ public final class DatabaseInitializer {
         migrateVersionOneToTwo(connection);
       }
       migrateVersionTwoToThree(connection);
+      migrateVersionThreeToFour(connection);
     } else if (version == 2) {
       boolean hasLegacyItemCategories =
           hasLegacyItemsCategoryConstraint(connection);
@@ -131,8 +133,12 @@ public final class DatabaseInitializer {
         ensureItemCategoriesCanBeMigrated(connection);
       }
       migrateVersionTwoToThree(connection);
+      migrateVersionThreeToFour(connection);
+    } else if (version == 3) {
+      migrateVersionThreeToFour(connection);
     } else if (version == CURRENT_SCHEMA_VERSION) {
       validateCurrentSchema(connection, false, false);
+      validateVersionFourColumns(connection);
     } else {
       throw incompatibleDatabase(
           "unsupported schema version " + version);
@@ -149,6 +155,7 @@ public final class DatabaseInitializer {
       }
 
       validateCurrentSchema(connection, false, false);
+      validateVersionFourColumns(connection);
       setUserVersion(connection, CURRENT_SCHEMA_VERSION);
       connection.commit();
     } catch (SQLException exception) {
@@ -281,6 +288,36 @@ public final class DatabaseInitializer {
         connection, "BIDS", "auction_id", "AUCTIONS", "auction_id");
     validateForeignKey(
         connection, "BIDS", "bidder_id", "USERS", "user_id");
+  }
+
+  private static void validateVersionFourColumns(Connection connection)
+      throws SQLException {
+    Set<String> validatedColumns = new LinkedHashSet<>();
+    try (Statement statement = connection.createStatement();
+        var resultSet = statement.executeQuery("PRAGMA table_info(ITEMS)")) {
+      while (resultSet.next()) {
+        String name = resultSet.getString("name");
+        if ("location".equals(name) || "image_path".equals(name)) {
+          String type = resultSet.getString("type");
+          if (!"TEXT".equalsIgnoreCase(type)
+              || resultSet.getInt("notnull") != 0
+              || resultSet.getString("dflt_value") != null) {
+            throw incompatibleDatabase(
+                "ITEMS."
+                    + name
+                    + " must be nullable TEXT without a default value");
+          }
+          validatedColumns.add(name);
+        }
+      }
+    }
+
+    Set<String> missingColumns = new LinkedHashSet<>(Set.of("location", "image_path"));
+    missingColumns.removeAll(validatedColumns);
+    if (!missingColumns.isEmpty()) {
+      throw incompatibleDatabase(
+          "ITEMS is missing required version 4 columns: " + missingColumns);
+    }
   }
 
   private static void validatePrimaryKey(
@@ -514,7 +551,7 @@ public final class DatabaseInitializer {
       throws SQLException {
     if (!hasLegacyItemsCategoryConstraint(connection)) {
       validateCurrentSchema(connection, false, false);
-      updateUserVersion(connection, CURRENT_SCHEMA_VERSION);
+      updateUserVersion(connection, 3);
       return;
     }
 
@@ -564,7 +601,7 @@ public final class DatabaseInitializer {
 
         validateCurrentSchema(connection, false, false);
         validateForeignKeyIntegrity(connection);
-        setUserVersion(connection, CURRENT_SCHEMA_VERSION);
+        setUserVersion(connection, 3);
         connection.commit();
       } catch (SQLException failure) {
         rollback(connection, failure);
@@ -576,6 +613,41 @@ public final class DatabaseInitializer {
       } finally {
         setForeignKeys(connection, foreignKeysEnabled);
       }
+    }
+  }
+
+  private static void migrateVersionThreeToFour(Connection connection)
+      throws SQLException {
+    boolean originalAutoCommit = connection.getAutoCommit();
+    if (!originalAutoCommit) {
+      throw new SQLException("Schema migration requires an auto-commit connection");
+    }
+
+    try {
+      connection.setAutoCommit(false);
+      try {
+        validateCurrentSchema(connection, false, false);
+        Set<String> itemColumns = findColumns(connection, "ITEMS");
+        try (Statement statement = connection.createStatement()) {
+          if (!itemColumns.contains("location")) {
+            statement.execute("ALTER TABLE ITEMS ADD COLUMN location TEXT");
+          }
+          if (!itemColumns.contains("image_path")) {
+            statement.execute("ALTER TABLE ITEMS ADD COLUMN image_path TEXT");
+          }
+        }
+
+        validateCurrentSchema(connection, false, false);
+        validateVersionFourColumns(connection);
+        validateForeignKeyIntegrity(connection);
+        setUserVersion(connection, CURRENT_SCHEMA_VERSION);
+        connection.commit();
+      } catch (SQLException failure) {
+        rollback(connection, failure);
+        throw failure;
+      }
+    } finally {
+      connection.setAutoCommit(originalAutoCommit);
     }
   }
 
