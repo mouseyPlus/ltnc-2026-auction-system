@@ -281,8 +281,10 @@ class DatabaseInitializerVersionTest {
               + "(1, 'user1', 'user1@example.com', '0900000001', 'hash', "
               + "'User 1', '2026-01-01T00:00:00Z')");
       statement.executeUpdate(
-          "INSERT INTO ITEMS (item_id, owner_id, name, category, created_at_utc) "
-              + "VALUES (10, 1, 'Item 10', 'ART', '2026-01-01T00:00:00Z')");
+          "INSERT INTO ITEMS (item_id, owner_id, name, description, category, "
+              + "created_at_utc, is_active) VALUES "
+              + "(10, 1, 'Item 10', 'Preserved item description', 'ART', "
+              + "'2026-01-01T00:00:00Z', 0)");
       statement.executeUpdate(
           "INSERT INTO AUCTIONS (auction_id, item_id, seller_id, "
               + "starting_price_vnd, start_time_utc, end_time_utc, status) "
@@ -297,6 +299,21 @@ class DatabaseInitializerVersionTest {
       statement.execute("PRAGMA user_version = 1");
 
       DatabaseInitializer.initialize(connection);
+
+      try (ResultSet item =
+          statement.executeQuery(
+              "SELECT item_id, owner_id, name, description, category, "
+                  + "created_at_utc, is_active FROM ITEMS WHERE item_id = 10")) {
+        assertTrue(item.next());
+        assertEquals(10, item.getInt("item_id"));
+        assertEquals(1, item.getInt("owner_id"));
+        assertEquals("Item 10", item.getString("name"));
+        assertEquals("Preserved item description", item.getString("description"));
+        assertEquals("ART", item.getString("category"));
+        assertEquals("2026-01-01T00:00:00Z", item.getString("created_at_utc"));
+        assertEquals(0, item.getInt("is_active"));
+        assertFalse(item.next());
+      }
 
       try (ResultSet auctions =
           statement.executeQuery(
@@ -371,10 +388,23 @@ class DatabaseInitializerVersionTest {
 
       DatabaseInitializer.initialize(connection);
 
+      try (ResultSet columns = statement.executeQuery("PRAGMA table_info(ITEMS)")) {
+        Set<String> nullableMetadataColumns = new LinkedHashSet<>();
+        while (columns.next()) {
+          String name = columns.getString("name");
+          if ("location".equals(name) || "image_path".equals(name)) {
+            assertEquals(0, columns.getInt("notnull"));
+            nullableMetadataColumns.add(name);
+          }
+        }
+        assertEquals(Set.of("location", "image_path"), nullableMetadataColumns);
+      }
+
       try (ResultSet items =
           statement.executeQuery(
               "SELECT item_id, owner_id, name, description, category, "
-                  + "created_at_utc, is_active FROM ITEMS ORDER BY item_id")) {
+                  + "created_at_utc, is_active, location, image_path "
+                  + "FROM ITEMS ORDER BY item_id")) {
         assertTrue(items.next());
         assertEquals(10, items.getInt("item_id"));
         assertEquals(1, items.getInt("owner_id"));
@@ -383,6 +413,8 @@ class DatabaseInitializerVersionTest {
         assertEquals("ART", items.getString("category"));
         assertEquals("2026-01-01T00:00:00Z", items.getString("created_at_utc"));
         assertEquals(0, items.getInt("is_active"));
+        assertNull(items.getString("location"));
+        assertNull(items.getString("image_path"));
         assertTrue(items.next());
         assertEquals(11, items.getInt("item_id"));
         assertEquals(1, items.getInt("owner_id"));
@@ -391,6 +423,8 @@ class DatabaseInitializerVersionTest {
         assertEquals("VEHICLE", items.getString("category"));
         assertEquals("2026-01-02T00:00:00Z", items.getString("created_at_utc"));
         assertEquals(1, items.getInt("is_active"));
+        assertNull(items.getString("location"));
+        assertNull(items.getString("image_path"));
         assertFalse(items.next());
       }
       try (ResultSet auctions =
