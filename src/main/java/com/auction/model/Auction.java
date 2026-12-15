@@ -20,6 +20,7 @@ import java.util.List;
 public class Auction {
     private Long id;
     private Long itemId;
+    private Long sessionId;
     private Long startingPrice;
     private Long sellerId;
     private Instant startTimeUtc;
@@ -82,6 +83,14 @@ public class Auction {
 
     public Long getItemId() {
         return itemId;
+    }
+
+    public Long getSessionId() {
+        return sessionId;
+    }
+
+    public void setSessionId(Long sessionId) {
+        this.sessionId = sessionId;
     }
 
     public void setItemId(Long itemId) {

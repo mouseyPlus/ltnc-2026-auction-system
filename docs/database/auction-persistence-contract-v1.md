@@ -4,7 +4,7 @@ This contract defines the persistence boundary between the Backend and Database
 modules. The `Auction`, `Bid`, and status models are part of the Backend;
 their persistence implementations belong to the Database module. Column
 mappings and database constraints below reflect
-`src/main/resources/db/schema.sql` (schema version 4).
+`src/main/resources/db/schema.sql` (schema version 5).
 
 ## Field mappings
 
@@ -26,6 +26,22 @@ mappings and database constraints below reflect
 | `start_time_utc` | `startTimeUtc: Instant` | `NOT NULL`; UTC text |
 | `end_time_utc` | `endTimeUtc: Instant` | `NOT NULL`; must be after `start_time_utc` |
 | `status` | `status: AuctionStatus` | `NOT NULL`; `OPEN`, `RUNNING`, `FINISHED`, or `CANCELED` |
+| `session_id` | `sessionId: Long?` | Nullable FK to `AUCTION_SESSIONS.session_id`; null for legacy auctions |
+
+### `AUCTION_SESSIONS`
+
+Sessions have generated integer IDs, a required name, description, one of the
+existing item categories (`ART`, `JEWELRY`, `VEHICLE`), start/end/deadline and
+creation timestamps, a status (`DRAFT`, `OPEN`, `CLOSED`, `COMPLETED`, or
+`CANCELED`), and a lot capacity from 1 to 15. The default capacity is 15. The
+deadline must precede the start time, and the end time must follow the start.
+Ordering is checked with SQLite `julianday()`.
+
+Session-linked auction inserts require an `OPEN` session before its deadline,
+matching item category and the exact stored start/end schedule, and available
+capacity. Session assignment is immutable; session category and schedule cannot
+change after the first linked auction. Existing v4 auctions migrate with a null
+session ID and keep their existing lifecycle behavior.
 
 The Backend `Auction` constructor must apply the same starting-price rule as the
 schema: zero is allowed; negative values are not. The Auction constructor and database schema both allow a
@@ -105,9 +121,9 @@ integration are outside this contract's current implementation scope.
 
 ### Schema migration
 
-Fresh databases are initialized directly at schema version 4. Initialization
+Fresh databases are initialized directly at schema version 5. Initialization
 migrates version 1 through versions 2 and 3, version 2 through version 3, and
-version 3 directly to version 4. The version 1 migration rebuilds `AUCTIONS`
+version 3 through version 4 and then version 5. The version 1 migration rebuilds `AUCTIONS`
 transactionally, converting legacy `PAID` auction statuses to `FINISHED` while
 preserving auction IDs, bids, foreign-key relationships, and schema indexes.
 The version 2 migration updates the legacy `ITEMS` category constraint while
@@ -115,8 +131,11 @@ preserving item data. The version 3 migration transactionally adds nullable
 `location TEXT` and `image_path TEXT` columns to `ITEMS` with `ALTER TABLE`,
 preserving existing rows and setting both new values to `NULL`. Each migration
 updates `user_version` only after successful validation; on migration failure,
-changes are rolled back. Compatible version 0 databases are adopted through
-the same legacy migration path, and versions higher than 4 are rejected.
+changes are rolled back. The v4-to-v5 migration creates `AUCTION_SESSIONS`,
+adds nullable `AUCTIONS.session_id`, and installs a session lookup index and
+integrity triggers without rebuilding `AUCTIONS`. Compatible version 0
+databases are adopted through the same legacy migration path, and versions
+higher than 5 are rejected.
 
 ## Constraints and DAO contract
 
@@ -127,6 +146,13 @@ auction/bidder references must exist. Bid amounts must be positive. These foreig
 keys use `ON DELETE RESTRICT`, so persistence must not physically delete
 referenced auctions or bids. SQLite foreign-key enforcement must be enabled for
 each connection.
+
+The session triggers enforce session status/deadline, category and schedule
+matching, capacity, immutable session assignment, and protection against
+changing the session schedule/category or reducing capacity below existing
+lots. The existing active-item unique index is unchanged. The DAO's
+session-linked create operation stores the session ID; the existing overload
+continues to support sessionless legacy auctions.
 
 Both DAOs are in `com.auction.database`, receive `ConnectionProvider` through
 constructor injection, use prepared statements and try-with-resources, and
@@ -142,6 +168,7 @@ List<Auction> findByItemId(Long itemId) throws SQLException;
 List<Auction> findBySellerId(Long sellerId) throws SQLException;
 List<Auction> findByStatus(AuctionStatus status) throws SQLException;
 boolean updateAuction(Auction auction) throws SQLException;
+Long createAuction(Auction auction, Long sessionId) throws SQLException;
 
 public BidDAO(ConnectionProvider connectionProvider);
 
@@ -150,6 +177,14 @@ Optional<Bid> findById(Long bidId) throws SQLException;
 List<Bid> findByAuctionId(Long auctionId) throws SQLException;
 List<Bid> findByBidderId(Long bidderId) throws SQLException;
 Optional<Bid> findHighestBid(Long auctionId) throws SQLException;
+
+public SessionDAO(ConnectionProvider connectionProvider);
+
+Long createSession(AuctionSession session) throws SQLException;
+Optional<AuctionSession> findById(Long id) throws SQLException;
+List<AuctionSession> findAll() throws SQLException;
+boolean updateSession(AuctionSession session) throws SQLException;
+boolean deleteSession(Long id) throws SQLException;
 ```
 
 Create methods require non-null objects with null IDs and assign the generated

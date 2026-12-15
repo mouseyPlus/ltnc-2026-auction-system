@@ -39,6 +39,19 @@ public class AuctionDAO {
    * @throws IllegalArgumentException if auction is null or has a preassigned ID
    */
   public Long createAuction(Auction auction) throws SQLException {
+    return createAuction(auction, auction == null ? null : auction.getSessionId());
+  }
+
+  /**
+   * Persists a new auction, optionally linking it to an auction session.
+   *
+   * @param auction new auction with a null ID
+   * @param sessionId session ID, or null for a sessionless auction
+   * @return generated positive auction ID
+   * @throws SQLException if insertion or transaction management fails
+   * @throws IllegalArgumentException if auction is null or has a preassigned ID
+   */
+  public Long createAuction(Auction auction, Long sessionId) throws SQLException {
     if (auction == null) {
       throw new IllegalArgumentException("Auction must not be null");
     }
@@ -57,8 +70,8 @@ public class AuctionDAO {
                 """
                 INSERT INTO AUCTIONS (
                     item_id, seller_id, starting_price_vnd,
-                    start_time_utc, end_time_utc, status
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    start_time_utc, end_time_utc, status, session_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 Statement.RETURN_GENERATED_KEYS)) {
           statement.setLong(1, auction.getItemId());
@@ -67,11 +80,17 @@ public class AuctionDAO {
           statement.setString(4, auction.getStartTimeUtc().toString());
           statement.setString(5, auction.getEndTimeUtc().toString());
           statement.setString(6, auction.getStatus().name());
+          if (sessionId == null) {
+            statement.setNull(7, java.sql.Types.INTEGER);
+          } else {
+            statement.setLong(7, sessionId);
+          }
           statement.executeUpdate();
           generatedId = readGeneratedId(connection, statement);
         }
 
         connection.commit();
+        auction.setSessionId(sessionId);
         auction.assignGeneratedId(generatedId);
         return generatedId;
       } catch (SQLException | RuntimeException failure) {
@@ -97,7 +116,7 @@ public class AuctionDAO {
             connection.prepareStatement(
                 """
                 SELECT auction_id, item_id, seller_id, starting_price_vnd,
-                       start_time_utc, end_time_utc, status
+                       start_time_utc, end_time_utc, status, session_id
                 FROM AUCTIONS
                 WHERE auction_id = ?
                 """)) {
@@ -123,7 +142,7 @@ public class AuctionDAO {
             connection.prepareStatement(
                 """
                 SELECT auction_id, item_id, seller_id, starting_price_vnd,
-                       start_time_utc, end_time_utc, status
+                       start_time_utc, end_time_utc, status, session_id
                 FROM AUCTIONS
                 ORDER BY auction_id ASC
                 """);
@@ -152,7 +171,7 @@ public class AuctionDAO {
             connection.prepareStatement(
                 """
                 SELECT auction_id, item_id, seller_id, starting_price_vnd,
-                       start_time_utc, end_time_utc, status
+                       start_time_utc, end_time_utc, status, session_id
                 FROM AUCTIONS
                 WHERE item_id = ?
                 ORDER BY auction_id ASC
@@ -184,7 +203,7 @@ public class AuctionDAO {
             connection.prepareStatement(
                 """
                 SELECT auction_id, item_id, seller_id, starting_price_vnd,
-                       start_time_utc, end_time_utc, status
+                       start_time_utc, end_time_utc, status, session_id
                 FROM AUCTIONS
                 WHERE seller_id = ?
                 ORDER BY auction_id ASC
@@ -218,7 +237,7 @@ public class AuctionDAO {
             connection.prepareStatement(
                 """
                 SELECT auction_id, item_id, seller_id, starting_price_vnd,
-                       start_time_utc, end_time_utc, status
+                       start_time_utc, end_time_utc, status, session_id
                 FROM AUCTIONS
                 WHERE status = ?
                 ORDER BY auction_id ASC
@@ -269,7 +288,8 @@ public class AuctionDAO {
   }
 
   private Auction mapAuction(ResultSet resultSet) throws SQLException {
-    return new Auction(
+    Auction auction =
+        new Auction(
         resultSet.getLong("auction_id"),
         resultSet.getLong("item_id"),
         resultSet.getLong("seller_id"),
@@ -277,6 +297,9 @@ public class AuctionDAO {
         Instant.parse(resultSet.getString("start_time_utc")),
         Instant.parse(resultSet.getString("end_time_utc")),
         AuctionStatus.valueOf(resultSet.getString("status")));
+    long sessionId = resultSet.getLong("session_id");
+    auction.setSessionId(resultSet.wasNull() ? null : sessionId);
+    return auction;
   }
 
   private long readGeneratedId(

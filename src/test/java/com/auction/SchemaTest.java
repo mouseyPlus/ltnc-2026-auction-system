@@ -30,7 +30,13 @@ class SchemaTest {
             executeSchema(connection);
 
             assertEquals(
-                    Set.of("USERS", "USER_ROLES", "ITEMS", "AUCTIONS", "BIDS"),
+                    Set.of(
+                            "USERS",
+                            "USER_ROLES",
+                            "ITEMS",
+                            "AUCTION_SESSIONS",
+                            "AUCTIONS",
+                            "BIDS"),
                     objectNames(connection, "table")
             );
 
@@ -39,6 +45,7 @@ class SchemaTest {
                     "idx_auctions_item_id",
                     "idx_items_owner_id",
                     "idx_auctions_status_start_time",
+                    "idx_auctions_session_id",
                     "idx_bids_auction_time",
                     "idx_bids_bidder_time",
                     "idx_bids_auction_amount"
