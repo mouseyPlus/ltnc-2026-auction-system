@@ -10,11 +10,8 @@ import com.auction.database.UserDAO;
 import com.auction.network.AuctionServer;
 import com.auction.network.AuctionServiceGateway;
 import com.auction.network.AuctionServiceGatewayImpl;
-import com.auction.service.AuctionScheduler;
-import com.auction.service.AuctionService;
-import com.auction.service.AuctionServiceImplement;
-import com.auction.service.AuthService;
-import com.auction.service.AuthServiceImplement;
+import com.auction.service.*;
+
 import java.io.IOException;
 import java.sql.SQLException;
 import java.util.concurrent.CountDownLatch;
@@ -45,7 +42,7 @@ public final class ServerMain {
       BidDAO bidDao = new BidDAO(provider);
 
       // 3. Nối tầng Service, Scheduler và Gateway
-      AuthService authService = new AuthServiceImplement(userDao);
+      AuthenticationService authService = new AuthenticationServiceImpl(userDao);
       AuctionService auctionService = new AuctionServiceImplement(auctionDao, bidDao, itemDao);
       AuctionScheduler scheduler = new AuctionScheduler(auctionService, auctionDao);
       AuctionServiceGateway gateway

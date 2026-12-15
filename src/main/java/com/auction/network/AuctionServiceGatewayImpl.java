@@ -10,7 +10,9 @@ import com.auction.enums.Role;
 import com.auction.model.User;
 import com.auction.service.AuctionScheduler;
 import com.auction.service.AuctionService;
-import com.auction.service.AuthService;
+import com.auction.service.AuthenticationService;
+
+import java.sql.SQLException;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.List;
@@ -25,7 +27,7 @@ import java.util.function.Consumer;
 public class AuctionServiceGatewayImpl
     implements AuctionServiceGateway, AuctionScheduler.LifecycleListener {
   private final AuctionService auctionService;
-  private final AuthService authService;
+  private final AuthenticationService authService;
   private final AuctionScheduler scheduler;
   private final boolean serviceDispatchesBidEvents;
   private final Map<Long, CopyOnWriteArrayList<AuctionEventListener>> listenersByAuction =
@@ -40,7 +42,7 @@ public class AuctionServiceGatewayImpl
    */
   public AuctionServiceGatewayImpl(
       AuctionService auctionService,
-      AuthService authService,
+      AuthenticationService authService,
       AuctionScheduler scheduler) {
     this.auctionService = Objects.requireNonNull(auctionService, "auctionService");
     this.authService = authService;
@@ -51,16 +53,57 @@ public class AuctionServiceGatewayImpl
       scheduler.setListener(this);
     }
   }
-
   @Override
-  public RegisterResult register(String username, String phone, String email, String password)
-      throws ServiceException {
+  public AuctionServiceGateway.RegisterResult register(
+          String username,
+          String phone,
+          String email,
+          String password) throws ServiceException {
+    if (authService == null) {
+      throw new ServiceException(
+              AuctionMessage.ERR_INTERNAL_ERROR,
+              "AuthenticationService is not configured"
+      );
+    }
+    try {
+      // Gọi tầng Authentication Service để đăng ký
+      User user = authService.register(
+              username,
+              phone,
+              email,
+              password
+      );
+      // Trả về kết quả đăng ký thành công
+      return AuctionServiceGateway.RegisterResult.success(
+              user.getId()
+      );
+    } catch (IllegalArgumentException e) {
+      // Dữ liệu đăng ký không hợp lệ
+      return AuctionServiceGateway.RegisterResult.failure(
+              AuctionMessage.ERR_INVALID_REQUEST,
+              e.getMessage()
+      );
+    } catch (SQLException e) {
+      // Kiểm tra lỗi trùng username, email hoặc phone
+      if (isUniqueConstraintViolation(e)) {
+        return AuctionServiceGateway.RegisterResult.failure(
+                AuctionMessage.ERR_INVALID_REQUEST,
+                "Username, email, or phone already exists"
+        );
+      }
+      // Lỗi database khác
+      throw new ServiceException(
+              AuctionMessage.ERR_INTERNAL_ERROR,
+              "Registration failed due to a database error"
+      );
+    } catch (RuntimeException e) {
 
-    // BACKEND logic needed...
-
-    return null;
+      throw new ServiceException(
+              AuctionMessage.ERR_INTERNAL_ERROR,
+              "Registration failed"
+      );
+    }
   }
-
   @Override
   public AuthResult authenticate(String username, String password) throws ServiceException {
     if (authService == null) {
@@ -381,5 +424,12 @@ public class AuctionServiceGatewayImpl
       return AuctionMessage.ERR_MINIMUM_INCREMENT_NOT_MET;
     }
     return AuctionMessage.ERR_INVALID_BID;
+  }
+  private boolean isUniqueConstraintViolation(SQLException e) {
+    String message = e.getMessage();
+
+    return message != null
+            && message.toLowerCase(java.util.Locale.ROOT)
+            .contains("unique constraint failed");
   }
 }
