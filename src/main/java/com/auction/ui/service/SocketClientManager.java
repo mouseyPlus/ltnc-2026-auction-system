@@ -20,6 +20,10 @@ public final class SocketClientManager {
    */
   public static synchronized void connect(String host, int port)
       throws IOException {
+    // nếu đang kết nối rồi thì giữ nguyên, chưa kết nối (hoặc đã đứt) thì mới mở mới.
+    if (client != null && client.isConnected()) {
+      return;
+    }
     disconnect();
 
     AuctionClient newClient = new AuctionClient();
@@ -39,7 +43,7 @@ public final class SocketClientManager {
    * @return the auction client
    */
   public static synchronized AuctionClient getClient() {
-    if (client == null) {
+    if (client == null || !client.isConnected()) {
       throw new IllegalStateException("Client is not connected.");
     }
 

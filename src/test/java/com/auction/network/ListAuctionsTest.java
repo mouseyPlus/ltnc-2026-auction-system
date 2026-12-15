@@ -297,23 +297,72 @@ public class ListAuctionsTest {
   }
 
   /**
-   * Kiểm tra client chưa đăng nhập gửi {@code LIST_AUCTIONS} bị từ chối với
+   * Kiểm tra client chưa đăng nhập gửi {@code LIST_AUCTIONS} được chấp nhận,
+   * nhưng nếu chính client đó gửi {@code PLACE_BID} thì bị từ chối và nhận về
    * {@code ERR_UNAUTHENTICATED}.
    */
   @Test
-  void listAuctions_rejectedWhenClientIsNotAuthenticated() throws Exception {
-    AuctionClient client = newClient(new LinkedBlockingQueue<>());
-    String requestId = client.nextRequestId();
-    AuctionMessage response = client.sendAndAwait(
-        AuctionMessage.listAuctions(requestId),
+  void listAuctions_allowsUnauthenticatedGuestClient() throws Exception {
+    long sellerId = seedUser(
+        "kiettt2two",
+        "kiettt2two@gmail.com",
+        "0903000001",
+        DEFAULT_PASSWORD,
+        "Guest View Seller",
+        Set.of(Role.SELLER));
+
+    long itemId = seedItem(
+        "Public Gallery Piece",
+        sellerId,
+        "Visible to unauthenticated guests",
+        ItemType.ART,
+        "Hanoi",
+        "/com/auction/image/auctions/art1.jpg");
+
+    Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+    long auctionId = auctionDao.createAuction(
+        new Auction(
+            null,
+            itemId,
+            sellerId,
+            3_000_000L,
+            now.minus(1, ChronoUnit.HOURS),
+            now.plus(2, ChronoUnit.HOURS),
+            AuctionStatus.RUNNING));
+
+    // Khách mở kết nối mới và KHÔNG gọi AUTHENTICATE
+    AuctionClient guest = newClient(new LinkedBlockingQueue<>());
+
+    String listRequestId = guest.nextRequestId();
+    AuctionMessage listResponse = guest.sendAndAwait(
+        AuctionMessage.listAuctions(listRequestId),
         3,
         TimeUnit.SECONDS);
 
-    assertEquals(MessageType.ERROR, response.getType());
-    assertEquals(requestId, response.getRequestId());
+    assertEquals(MessageType.AUCTION_LIST, listResponse.getType());
+    assertEquals(listRequestId, listResponse.getRequestId());
+
+    JsonArray auctions = listResponse.getPayload().getAsJsonArray("auctions");
+    assertNotNull(auctions);
+    assertEquals(1, auctions.size());
+
+    JsonObject card = auctions.get(0).getAsJsonObject();
+    assertEquals(auctionId, card.get("auctionId").getAsLong());
+    assertEquals("Public Gallery Piece", card.get("itemName").getAsString());
+    assertEquals(AuctionStatus.RUNNING.name(), card.get("status").getAsString());
+
+    // Đảm bảo các thao tác ghi như PLACE_BID vẫn chặn khách chưa đăng nhập
+    String bidRequestId = guest.nextRequestId();
+    AuctionMessage bidResponse = guest.sendAndAwait(
+        AuctionMessage.placeBid(bidRequestId, auctionId, 3_500_000L),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, bidResponse.getType());
+    assertEquals(bidRequestId, bidResponse.getRequestId());
     assertEquals(
         AuctionMessage.ERR_UNAUTHENTICATED,
-        response.getPayload().get("code").getAsString());
+        bidResponse.getPayload().get("code").getAsString());
   }
 
   /**

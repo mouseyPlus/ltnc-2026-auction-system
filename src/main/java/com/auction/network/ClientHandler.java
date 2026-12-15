@@ -103,6 +103,7 @@ public class ClientHandler implements Runnable, AutoCloseable {
     }
 
     try {
+      // Các bản tin công khai (không yêu cầu đăng nhập)
       if (type == MessageType.REGISTER) {
         handleRegister(requestId, payload);
         return;
@@ -113,6 +114,12 @@ public class ClientHandler implements Runnable, AutoCloseable {
         return;
       }
 
+      if (type == MessageType.LIST_AUCTIONS) {
+        handleListAuctions(requestId);
+        return;
+      }
+
+      // Chặn toàn bộ thao tác cần xác thực bên dưới
       if (!session.isAuthenticated()) {
         sendSafe(AuctionMessage.error(
             requestId,
@@ -127,9 +134,6 @@ public class ClientHandler implements Runnable, AutoCloseable {
           break;
         case GET_AUCTION:
           handleGetAuction(requestId, payload);
-          break;
-        case LIST_AUCTIONS:
-          handleListAuctions(requestId);
           break;
         case JOIN_AUCTION:
           handleJoinAuction(requestId, payload);
