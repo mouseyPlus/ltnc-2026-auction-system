@@ -1,5 +1,6 @@
 package com.auction;
 
+import com.auction.ui.service.SocketClientManager;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Scene;
@@ -60,6 +61,11 @@ public class Main extends Application {
     stage.setResizable(true);
     stage.setMaximized(true);
     stage.show();
+  }
+
+  @Override
+  public void stop() {
+    SocketClientManager.disconnect();
   }
 
   /**
