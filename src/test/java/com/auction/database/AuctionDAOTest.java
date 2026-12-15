@@ -26,6 +26,12 @@ class AuctionDAOTest {
       Instant.parse("2026-01-02T03:04:05Z");
   private static final Instant END_TIME =
       Instant.parse("2026-01-03T03:04:05Z");
+  private static final Instant SESSION_START =
+      Instant.parse("2030-01-02T03:04:05Z");
+  private static final Instant SESSION_END =
+      Instant.parse("2030-01-03T03:04:05Z");
+  private static final Instant SESSION_DEADLINE =
+      Instant.parse("2030-01-01T03:04:05Z");
 
   @Test
   void createAuctionPersistsFieldsAssignsIdAndAcceptsZeroPrice(
@@ -280,6 +286,298 @@ class AuctionDAOTest {
         createAuction(10L, 1L, 300L, AuctionStatus.FINISHED);
     assertNotNull(dao.createAuction(historical));
     assertEquals(2, dao.findByItemId(10L).size());
+  }
+
+  @Test
+  void sessionAuctionPersistsSessionAndRequiresMatchingData(
+      @TempDir Path temporaryDirectory) throws Exception {
+    DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
+    AuctionDAO auctionDao = new AuctionDAO(support::openConnection);
+    SessionDAO sessionDao = new SessionDAO(support::openConnection);
+    insertUser(support, 1);
+    insertItem(support, 10, 1);
+    Long sessionId =
+        createSession(
+            sessionDao,
+            "ART",
+            "OPEN",
+            SESSION_START,
+            SESSION_END,
+            Instant.parse("2029-01-01T00:00:00Z"));
+    Auction auction =
+        createAuctionAtTimes(
+            10L, 1L, 100L, AuctionStatus.OPEN, SESSION_START, SESSION_END);
+
+    Long auctionId = auctionDao.createAuction(auction, sessionId);
+
+    assertEquals(sessionId, auction.getSessionId());
+    assertEquals(sessionId, auctionDao.findById(auctionId).orElseThrow().getSessionId());
+
+    Auction invalidStatus =
+        createAuctionAtTimes(
+            10L, 1L, 100L, AuctionStatus.RUNNING, SESSION_START, SESSION_END);
+    assertThrows(
+        SQLException.class,
+        () -> auctionDao.createAuction(invalidStatus, sessionId));
+    assertNull(invalidStatus.getId());
+
+    try (Connection connection = support.openConnection();
+        Statement statement = connection.createStatement()) {
+      assertThrows(
+          SQLException.class,
+          () ->
+              statement.executeUpdate(
+                  "UPDATE AUCTIONS SET session_id = NULL "
+                      + "WHERE auction_id = " + auctionId));
+    }
+
+    SessionDAO.AuctionSession current = sessionDao.findById(sessionId).orElseThrow();
+    SessionDAO.AuctionSession changedSchedule =
+        new SessionDAO.AuctionSession(
+            current.id(),
+            current.name(),
+            current.description(),
+            current.category(),
+            SESSION_START.plusSeconds(60),
+            current.endTimeUtc(),
+            current.submissionDeadlineUtc(),
+            current.maxLots(),
+            current.status(),
+            current.createdAtUtc());
+    assertThrows(SQLException.class, () -> sessionDao.updateSession(changedSchedule));
+  }
+
+  @Test
+  void sessionAuctionCannotBeDeletedButSessionlessAuctionCan(
+      @TempDir Path temporaryDirectory) throws Exception {
+    DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
+    AuctionDAO auctionDao = new AuctionDAO(support::openConnection);
+    SessionDAO sessionDao = new SessionDAO(support::openConnection);
+    insertUser(support, 1);
+    insertItem(support, 10, 1);
+    insertItem(support, 11, 1);
+    insertItem(support, 12, 1);
+    Long sessionId =
+        createSession(
+            sessionDao,
+            "ART",
+            "OPEN",
+            SESSION_START,
+            SESSION_END,
+            SESSION_DEADLINE);
+    Auction finishedSessionAuction =
+        createAuctionAtTimes(
+            10L, 1L, 100L, AuctionStatus.OPEN, SESSION_START, SESSION_END);
+    Long finishedSessionAuctionId =
+        auctionDao.createAuction(finishedSessionAuction, sessionId);
+    finishedSessionAuction.setStatus(AuctionStatus.FINISHED);
+    assertTrue(auctionDao.updateAuction(finishedSessionAuction));
+
+    Auction canceledSessionAuction =
+        createAuctionAtTimes(
+            11L, 1L, 100L, AuctionStatus.OPEN, SESSION_START, SESSION_END);
+    Long canceledSessionAuctionId =
+        auctionDao.createAuction(canceledSessionAuction, sessionId);
+    canceledSessionAuction.setStatus(AuctionStatus.CANCELED);
+    assertTrue(auctionDao.updateAuction(canceledSessionAuction));
+
+    Long sessionlessAuctionId =
+        auctionDao.createAuction(
+            createAuction(12L, 1L, 100L, AuctionStatus.OPEN));
+
+    try (Connection connection = support.openConnection();
+        Statement statement = connection.createStatement()) {
+      assertThrows(
+          SQLException.class,
+          () ->
+              statement.executeUpdate(
+                  "DELETE FROM AUCTIONS WHERE auction_id = " + finishedSessionAuctionId));
+      assertThrows(
+          SQLException.class,
+          () ->
+              statement.executeUpdate(
+                  "DELETE FROM AUCTIONS WHERE auction_id = " + canceledSessionAuctionId));
+      assertEquals(
+          1,
+          statement.executeUpdate(
+              "DELETE FROM AUCTIONS WHERE auction_id = " + sessionlessAuctionId));
+    }
+
+    assertTrue(auctionDao.findById(finishedSessionAuctionId).isPresent());
+    assertTrue(auctionDao.findById(canceledSessionAuctionId).isPresent());
+    assertTrue(auctionDao.findById(sessionlessAuctionId).isEmpty());
+  }
+
+  @Test
+  void auctionQueriesMapSessionIdsAndNullSessionIds(
+      @TempDir Path temporaryDirectory) throws Exception {
+    DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
+    AuctionDAO auctionDao = new AuctionDAO(support::openConnection);
+    SessionDAO sessionDao = new SessionDAO(support::openConnection);
+    insertUser(support, 1);
+    insertItem(support, 10, 1);
+    insertItem(support, 11, 1);
+    Long sessionId =
+        createSession(
+            sessionDao,
+            "ART",
+            "OPEN",
+            SESSION_START,
+            SESSION_END,
+            SESSION_DEADLINE);
+    Long sessionAuctionId =
+        auctionDao.createAuction(
+            createAuctionAtTimes(
+                10L, 1L, 100L, AuctionStatus.OPEN, SESSION_START, SESSION_END),
+            sessionId);
+    Long sessionlessAuctionId =
+        auctionDao.createAuction(
+            createAuction(11L, 1L, 100L, AuctionStatus.OPEN));
+
+    Auction mappedSessionAuction = auctionDao.findById(sessionAuctionId).orElseThrow();
+    Auction mappedSessionlessAuction =
+        auctionDao.findById(sessionlessAuctionId).orElseThrow();
+
+    assertEquals(sessionId, mappedSessionAuction.getSessionId());
+    assertNull(mappedSessionlessAuction.getSessionId());
+    assertEquals(sessionId, auctionDao.findByItemId(10L).getFirst().getSessionId());
+    assertNull(auctionDao.findAll().get(1).getSessionId());
+  }
+
+  @Test
+  void sessionSubmissionEnforcesDeadlineStatusCategoryAndSchedule(
+      @TempDir Path temporaryDirectory) throws Exception {
+    DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
+    AuctionDAO auctionDao = new AuctionDAO(support::openConnection);
+    SessionDAO sessionDao = new SessionDAO(support::openConnection);
+    insertUser(support, 1);
+    insertItem(support, 10, 1);
+    insertItem(support, 11, 1);
+    insertItem(support, 12, 1);
+
+    Long closedSession =
+        createSession(
+            sessionDao,
+            "ART",
+            "CLOSED",
+            SESSION_START,
+            SESSION_END,
+            Instant.parse("2029-01-01T00:00:00Z"));
+    Long expiredSession =
+        createSession(
+            sessionDao,
+            "ART",
+            "OPEN",
+            SESSION_START,
+            SESSION_END,
+            Instant.parse("2020-01-01T00:00:00Z"));
+    Long wrongCategorySession =
+        createSession(
+            sessionDao,
+            "VEHICLE",
+            "OPEN",
+            SESSION_START,
+            SESSION_END,
+            Instant.parse("2029-01-01T00:00:00Z"));
+    Long wrongScheduleSession =
+        createSession(
+            sessionDao,
+            "ART",
+            "OPEN",
+            SESSION_START.plusSeconds(60),
+            SESSION_END,
+            Instant.parse("2029-01-01T00:00:00Z"));
+
+    assertThrows(
+        SQLException.class,
+        () -> auctionDao.createAuction(
+            createAuctionAtTimes(
+                10L, 1L, 100L, AuctionStatus.OPEN, SESSION_START, SESSION_END),
+            closedSession));
+    assertThrows(
+        SQLException.class,
+        () -> auctionDao.createAuction(
+            createAuctionAtTimes(
+                10L, 1L, 100L, AuctionStatus.OPEN, SESSION_START, SESSION_END),
+            expiredSession));
+    assertThrows(
+        SQLException.class,
+        () -> auctionDao.createAuction(
+            createAuctionAtTimes(
+                11L, 1L, 100L, AuctionStatus.OPEN, SESSION_START, SESSION_END),
+            wrongCategorySession));
+    assertThrows(
+        SQLException.class,
+        () -> auctionDao.createAuction(
+            createAuctionAtTimes(
+                12L, 1L, 100L, AuctionStatus.OPEN, SESSION_START, SESSION_END),
+            wrongScheduleSession));
+  }
+
+  @Test
+  void sessionCapacityAcceptsFifteenLotsAndRejectsSixteenth(
+      @TempDir Path temporaryDirectory) throws Exception {
+    DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
+    AuctionDAO auctionDao = new AuctionDAO(support::openConnection);
+    SessionDAO sessionDao = new SessionDAO(support::openConnection);
+    insertUser(support, 1);
+    Long sessionId =
+        createSession(
+            sessionDao,
+            "ART",
+            "OPEN",
+            SESSION_START,
+            SESSION_END,
+            SESSION_DEADLINE);
+
+    for (int itemId = 10; itemId <= 25; itemId++) {
+      insertItem(support, itemId, 1);
+    }
+    for (int itemId = 10; itemId < 25; itemId++) {
+      auctionDao.createAuction(
+          createAuctionAtTimes(
+              (long) itemId, 1L, 100L, AuctionStatus.OPEN, SESSION_START, SESSION_END),
+          sessionId);
+    }
+    Auction sixteenth =
+        createAuctionAtTimes(
+            25L, 1L, 100L, AuctionStatus.OPEN, SESSION_START, SESSION_END);
+
+    assertThrows(SQLException.class, () -> auctionDao.createAuction(sixteenth, sessionId));
+    assertNull(sixteenth.getId());
+    assertEquals(15, auctionDao.findAll().size());
+  }
+
+  private Long createSession(
+      SessionDAO sessionDao,
+      String category,
+      String status,
+      Instant start,
+      Instant end,
+      Instant deadline) throws SQLException {
+    return sessionDao.createSession(
+        new SessionDAO.AuctionSession(
+            null,
+            "Test session",
+            null,
+            category,
+            start,
+            end,
+            deadline,
+            15,
+            status,
+            Instant.parse("2026-01-01T00:00:00Z")));
+  }
+
+  private Auction createAuctionAtTimes(
+      Long itemId,
+      Long sellerId,
+      Long startingPrice,
+      AuctionStatus status,
+      Instant startTime,
+      Instant endTime) {
+    return new Auction(
+        null, itemId, sellerId, startingPrice, startTime, endTime, status);
   }
 
   private Auction createAuction(
