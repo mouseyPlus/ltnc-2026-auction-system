@@ -1,5 +1,7 @@
 package com.auction.model;
 
+import com.auction.enums.Role;
+
 import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashSet;

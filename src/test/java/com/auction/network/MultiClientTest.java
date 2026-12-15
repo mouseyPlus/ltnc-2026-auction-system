@@ -17,14 +17,10 @@ import com.auction.factory.ItemFactory;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
 import com.auction.model.Item;
-import com.auction.model.Role;
+import com.auction.enums.Role;
 import com.auction.model.User;
-import com.auction.service.AuctionScheduler;
-import com.auction.service.AuctionService;
-import com.auction.service.AuctionServiceImplement;
-import com.auction.service.AuthService;
-import com.auction.service.AuthServiceImplement;
-import com.auction.service.PasswordHasher;
+import com.auction.service.*;
+
 import java.io.IOException;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -138,7 +134,7 @@ class MultiClientTest {
     otherOwnerItemId = itemDao.createItem(otherItem);
 
   // 4. Nối toàn bộ stack thật: Service -> Scheduler -> Gateway -> Server
-    AuthService authService = new AuthServiceImplement(userDao);
+    AuthenticationService authService = new AuthenticationServiceImpl(userDao);
     AuctionService auctionService = new AuctionServiceImplement(auctionDao, bidDao, itemDao);
     scheduler = new AuctionScheduler(auctionService, auctionDao);
     AuctionServiceGateway gateway
