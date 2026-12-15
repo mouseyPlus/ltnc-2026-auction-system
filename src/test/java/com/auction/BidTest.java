@@ -54,13 +54,17 @@ class BidTest {
                 () -> new Bid(null, 10L, 20L, null, BID_TIME));
         assertThrows(
                 IllegalArgumentException.class,
-                () -> new Bid(null, 10L, 20L, 0L, BID_TIME));
-        assertThrows(
-                IllegalArgumentException.class,
                 () -> new Bid(null, 10L, 20L, -1L, BID_TIME));
         assertThrows(
                 IllegalArgumentException.class,
                 () -> new Bid(null, 10L, 20L, 100L, null));
+    }
+
+    @Test
+    void constructorAllowsZeroAmountForBusinessValidation() {
+        Bid bid = new Bid(null, 10L, 20L, 0L, BID_TIME);
+
+        assertEquals(0L, bid.getAmount());
     }
 
     @Test

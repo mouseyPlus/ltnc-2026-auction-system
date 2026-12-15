@@ -1,11 +1,31 @@
 package com.auction.network;
 
 import com.google.gson.JsonObject;
+import java.util.List;
 
 /**
  * Cổng giao tiếp giữa tầng mạng (Network) và tầng dịch vụ nghiệp vụ đấu giá (Backend).
  */
 public interface AuctionServiceGateway {
+
+  /**
+   * Đăng ký tài khoản người dùng mới.
+   *
+   * @param username tên đăng nhập
+   * @param phone số điện thoại
+   * @param email địa chỉ email
+   * @param password mật khẩu
+   * @return kết quả xử lý đăng ký tài khoản
+   * @throws ServiceException nếu xảy ra lỗi trong quá trình xử lý ở tầng dịch vụ
+   */
+  default RegisterResult register(String username, String phone, String email, String password)
+      throws ServiceException {
+
+    // DEFAULT access; will return PUBLIC access as soon as backend adds logic...
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR,
+        "Register is NOT implemented!!!");
+  }
 
   /**
    * Xác thực thông tin đăng nhập của người dùng.
@@ -46,6 +66,20 @@ public interface AuctionServiceGateway {
   AuctionSnapshot getAuction(long auctionId) throws ServiceException;
 
   /**
+   * Lấy danh sách toàn bộ phiên đấu giá để hiển thị trên màn hình chính.
+   *
+   * @return danh sách thông tin tóm tắt của các phiên đấu giá (rỗng nếu chưa có dữ liệu)
+   * @throws ServiceException nếu xảy ra lỗi trong quá trình truy vấn ở tầng dịch vụ
+   */
+  default List<AuctionListItem> listAuctions() throws ServiceException {
+
+    // DEFAULT access; will return PUBLIC access as soon as backend adds logic...
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR,
+        "List auctions is NOT implemented!!!");
+  }
+
+  /**
    * Thực hiện đặt giá cho một phiên đấu giá đang diễn ra.
    *
    * @param auctionId mã phiên đấu giá
@@ -56,19 +90,22 @@ public interface AuctionServiceGateway {
    */
   BidResult placeBid(long auctionId, long bidderId, long amount) throws ServiceException;
 
+  // [SỬA] Khôi phục 2 phương thức đăng ký/hủy listener bị mất khỏi interface
   /**
-   * Đăng ký bộ lắng nghe sự kiện đấu giá realtime từ tầng dịch vụ.
+   * Đăng ký listener lắng nghe sự kiện realtime của một phiên đấu giá.
    *
+   * @param auctionId mã phiên đấu giá cần theo dõi
    * @param listener đối tượng nhận thông báo sự kiện
    */
-  void addEventListener(AuctionEventListener listener);
+  void addEventListener(long auctionId, AuctionEventListener listener);
 
   /**
-   * Hủy đăng ký bộ lắng nghe sự kiện đấu giá realtime.
+   * Gỡ bỏ listener khỏi danh sách theo dõi của một phiên đấu giá.
    *
+   * @param auctionId mã phiên đấu giá cần hủy theo dõi
    * @param listener đối tượng cần gỡ bỏ khỏi danh sách nhận thông báo
    */
-  void removeEventListener(AuctionEventListener listener);
+  void removeEventListener(long auctionId, AuctionEventListener listener);
 
   /**
    * Giao diện lắng nghe các sự kiện đấu giá realtime phát ra từ tầng dịch vụ.
@@ -110,6 +147,80 @@ public interface AuctionServiceGateway {
 
     public String getErrorCode() {
       return errorCode;
+    }
+  }
+
+  /** Kết quả xử lý yêu cầu đăng ký tài khoản từ tầng dịch vụ. */
+  final class RegisterResult {
+    private final boolean registered;
+    private final Long userId;
+    private final String reasonCode;
+    private final String message;
+
+    private RegisterResult(
+        boolean registered,
+        Long userId,
+        String reasonCode,
+        String message) {
+      this.registered = registered;
+      this.userId = userId;
+      this.reasonCode = reasonCode;
+      this.message = message;
+    }
+
+    /**
+     * Tạo kết quả đăng ký thành công.
+     *
+     * @param userId mã định danh của người dùng vừa được tạo
+     * @return đối tượng {@code RegisterResult} ở trạng thái thành công
+     */
+    public static RegisterResult success(long userId) {
+      return new RegisterResult(
+          true,
+          userId,
+          null,
+          "Registered");
+    }
+
+    /**
+     * Tạo kết quả đăng ký thất bại kèm mã lý do và thông báo chi tiết.
+     *
+     * @param reasonCode mã lý do từ chối đăng ký
+     * @param message mô tả chi tiết lỗi đăng ký
+     * @return đối tượng {@code RegisterResult} ở trạng thái thất bại
+     */
+    public static RegisterResult failure(String reasonCode, String message) {
+      return new RegisterResult(
+          false,
+          null,
+          reasonCode,
+          message);
+    }
+
+    // Getters
+    public boolean isRegistered() {
+      return registered;
+    }
+
+    public Long getUserId() {
+      return userId;
+    }
+
+    public String getReasonCode() {
+      return reasonCode;
+    }
+
+    public String getMessage() {
+      return message;
+    }
+
+    public JsonObject toJson() {
+      JsonObject obj = new JsonObject();
+      obj.addProperty("registered", registered);
+      obj.addProperty("userId", userId);
+      obj.addProperty("reasonCode", reasonCode);
+      obj.addProperty("message", message);
+      return obj;
     }
   }
 
@@ -176,6 +287,14 @@ public interface AuctionServiceGateway {
       return displayName;
     }
 
+    public String getReasonCode() {
+      return reasonCode;
+    }
+
+    public String getMessage() {
+      return message;
+    }
+
     public JsonObject toJson() {
       JsonObject obj = new JsonObject();
       obj.addProperty("authenticated", authenticated);
@@ -189,141 +308,189 @@ public interface AuctionServiceGateway {
   }
 
   /**
-   * DTO biểu diễn ảnh chụp trạng thái hiện tại của một phiên đấu giá.
+   * DTO chứa ảnh chụp trạng thái hiện tại của một phiên đấu giá.
+   *
    */
-  final class AuctionSnapshot {
-    // gồm các field DTO như trong [CONTRACT 2.2]
-    private final long auctionId;
-
-    private final long itemId;
-    private final String itemName;
-    private final long sellerId;
-    private final long startingPrice;
-
-    private final long currentHighestBid;
-    private final Long highestBidderId;
-    private final String highestBidderName;
-
-    private final long minimumIncrement;
-    private final String status;
-
-    private final String startTimeUtc;
-    private final String endTimeUtc;
-
-    public AuctionSnapshot(
-        long auctionId,
-        long itemId,
-        String itemName,
-        long sellerId,
-        long startingPrice,
-        long currentHighestBid,
-        Long highestBidderId,
-        String highestBidderName,
-        long minimumIncrement,
-        String status,
-        String startTimeUtc,
-        String endTimeUtc) {
-      this.auctionId = auctionId;
-      this.itemId = itemId;
-      this.itemName = itemName;
-      this.sellerId = sellerId;
-      this.startingPrice = startingPrice;
-      this.currentHighestBid = currentHighestBid;
-      this.highestBidderId = highestBidderId;
-      this.highestBidderName = highestBidderName;
-      this.minimumIncrement = minimumIncrement;
-      this.status = status;
-      this.startTimeUtc = startTimeUtc;
-      this.endTimeUtc = endTimeUtc;
-    }
-
-    public long getAuctionId() {
-      return auctionId;
-    }
+  record AuctionSnapshot(
+      long auctionId,
+      long itemId,
+      long sellerId,
+      long startingPrice,
+      long currentPrice,
+      String status,
+      String startTimeUtc,
+      String endTimeUtc,
+      int bidCount,
+      Long highestBidderId) {
 
     public JsonObject toJson() {
       JsonObject obj = new JsonObject();
       obj.addProperty("auctionId", auctionId);
       obj.addProperty("itemId", itemId);
-      obj.addProperty("itemName", itemName);
       obj.addProperty("sellerId", sellerId);
       obj.addProperty("startingPrice", startingPrice);
-      obj.addProperty("currentHighestBid", currentHighestBid);
-      obj.addProperty("highestBidderId", highestBidderId);
-      obj.addProperty("highestBidderName", highestBidderName);
-      obj.addProperty("minimumIncrement", minimumIncrement);
+      obj.addProperty("currentPrice", currentPrice);
       obj.addProperty("status", status);
       obj.addProperty("startTimeUtc", startTimeUtc);
       obj.addProperty("endTimeUtc", endTimeUtc);
+      obj.addProperty("bidCount", bidCount);
+      obj.addProperty("highestBidderId", highestBidderId);
+      return obj;
+    }
+  }
+
+  /** Dữ liệu tóm tắt của một phiên đấu giá dùng cho gói tin {@code AUCTION_LIST}. */
+  final class AuctionListItem {
+    private final long auctionId;
+    private final long itemId;
+    private final String itemName;
+    private final String category;
+    private final String location;
+    private final String imagePath;
+    private final long sellerId;
+    private final long startingPrice;
+    private final long currentPrice;
+    private final String status;
+    private final String startTimeUtc;
+    private final String endTimeUtc;
+    private final int bidCount;
+    private final Long highestBidderId;
+
+    public AuctionListItem(
+        long auctionId,
+        long itemId,
+        String itemName,
+        String category,
+        String location,
+        String imagePath,
+        long sellerId,
+        long startingPrice,
+        long currentPrice,
+        String status,
+        String startTimeUtc,
+        String endTimeUtc,
+        int bidCount,
+        Long highestBidderId) {
+      this.auctionId = auctionId;
+      this.itemId = itemId;
+      this.itemName = itemName;
+      this.category = category;
+      this.location = location;
+      this.imagePath = imagePath;
+      this.sellerId = sellerId;
+      this.startingPrice = startingPrice;
+      this.currentPrice = currentPrice;
+      this.status = status;
+      this.startTimeUtc = startTimeUtc;
+      this.endTimeUtc = endTimeUtc;
+      this.bidCount = bidCount;
+      this.highestBidderId = highestBidderId;
+    }
+
+    // Getters
+    public long getAuctionId() {
+      return auctionId;
+    }
+
+    public long getItemId() {
+      return itemId;
+    }
+
+    public String getItemName() {
+      return itemName;
+    }
+
+    public String getCategory() {
+      return category;
+    }
+
+    public String getLocation() {
+      return location;
+    }
+
+    public String getImagePath() {
+      return imagePath;
+    }
+
+    public long getSellerId() {
+      return sellerId;
+    }
+
+    public long getStartingPrice() {
+      return startingPrice;
+    }
+
+    public long getCurrentPrice() {
+      return currentPrice;
+    }
+
+    public String getStatus() {
+      return status;
+    }
+
+    public String getStartTimeUtc() {
+      return startTimeUtc;
+    }
+
+    public String getEndTimeUtc() {
+      return endTimeUtc;
+    }
+
+    public int getBidCount() {
+      return bidCount;
+    }
+
+    public Long getHighestBidderId() {
+      return highestBidderId;
+    }
+
+    /**
+     * Chuyển đổi thông tin tóm tắt phiên đấu giá sang đối tượng JSON để gửi qua mạng.
+     *
+     * @return đối tượng {@code JsonObject} biểu diễn phiên đấu giá
+     */
+    public JsonObject toJson() {
+      JsonObject obj = new JsonObject();
+      obj.addProperty("auctionId", auctionId);
+      obj.addProperty("itemId", itemId);
+      obj.addProperty("itemName", itemName);
+      obj.addProperty("category", category);
+      obj.addProperty("location", location);
+      obj.addProperty("imagePath", imagePath);
+      obj.addProperty("sellerId", sellerId);
+      obj.addProperty("startingPrice", startingPrice);
+      obj.addProperty("currentPrice", currentPrice);
+      obj.addProperty("status", status);
+      obj.addProperty("startTimeUtc", startTimeUtc);
+      obj.addProperty("endTimeUtc", endTimeUtc);
+      obj.addProperty("bidCount", bidCount);
+      obj.addProperty("highestBidderId", highestBidderId);
       return obj;
     }
   }
 
   /**
-   * DTO chứa kết quả xử lý một yêu cầu đặt giá từ client.
+   * DTO chứa kết quả xử lý một lượt đặt giá (chấp nhận hoặc từ chối).
+   *
+   * @param amount       Bổ sung trường amount bị mất
+   * @param currentPrice Bổ sung trường currentPrice bị mất
    */
-  final class BidResult {
-    private final boolean accepted;
-    private final long auctionId;
-    private final Long bidId;
-    private final long currentHighestBid;
-    private final Long highestBidderId;
-    private final String highestBidderName;
-    private final String reasonCode;
-    private final String message;
-
-    public BidResult(
-        boolean accepted,
-        long auctionId,
-        Long bidId,
-        long currentHighestBid,
-        Long highestBidderId,
-        String highestBidderName,
-        String reasonCode,
-        String message) {
-      this.accepted = accepted;
-      this.auctionId = auctionId;
-      this.bidId = bidId;
-      this.currentHighestBid = currentHighestBid;
-      this.highestBidderId = highestBidderId;
-      this.highestBidderName = highestBidderName;
-      this.reasonCode = reasonCode;
-      this.message = message;
-    }
+  record BidResult(
+      boolean accepted,
+      long auctionId,
+      Long bidId,
+      long amount,
+      long currentPrice,
+      String reasonCode) {
 
     public static BidResult accepted(
-        long auctionId,
-        long bidId,
-        long amount,
-        long bidderId,
-        String bidderName) {
-      return new BidResult(
-          true,
-          auctionId,
-          bidId,
-          amount,
-          bidderId,
-          bidderName,
-          null,
-          "Bid accepted.");
+        long auctionId, long bidId, long amount, long currentPrice) {
+      return new BidResult(true, auctionId, bidId, amount, currentPrice, null);
     }
 
     public static BidResult rejected(
-        long auctionId,
-        long currentHighestBid,
-        Long highestBidderId,
-        String highestBidderName,
-        String reasonCode,
-        String message) {
-      return new BidResult(
-          false,
-          auctionId,
-          null,
-          currentHighestBid,
-          highestBidderId,
-          highestBidderName,
-          reasonCode,
-          message);
+        long auctionId, long amount, long currentPrice, String reasonCode) {
+      return new BidResult(false, auctionId, null, amount, currentPrice, reasonCode);
     }
 
     public JsonObject toJson() {
@@ -331,52 +498,31 @@ public interface AuctionServiceGateway {
       obj.addProperty("accepted", accepted);
       obj.addProperty("auctionId", auctionId);
       obj.addProperty("bidId", bidId);
-      obj.addProperty("currentHighestBid", currentHighestBid);
-      obj.addProperty("highestBidderId", highestBidderId);
-      obj.addProperty("highestBidderName", highestBidderName);
+      obj.addProperty("amount", amount);
+      obj.addProperty("currentPrice", currentPrice);
       obj.addProperty("reasonCode", reasonCode);
-      obj.addProperty("message", message);
       return obj;
     }
   }
 
   /**
-   * Sự kiện realtime thông báo phiên đấu giá vừa có lượt đặt giá mới hợp lệ.
+   * Sự kiện realtime thông báo có lượt đặt giá mới được chấp nhận.
    */
-  final class BidUpdateEvent {
-    private final long auctionId;
-    private final long bidId;
-    private final long bidderId;
-    private final String bidderName;
-    private final long amount;
-    private final String timestampUtc;
-
-    public BidUpdateEvent(
-        long auctionId,
-        long bidId,
-        long bidderId,
-        String bidderName,
-        long amount,
-        String timestampUtc) {
-      this.auctionId = auctionId;
-      this.bidId = bidId;
-      this.bidderId = bidderId;
-      this.bidderName = bidderName;
-      this.amount = amount;
-      this.timestampUtc = timestampUtc;
-    }
-
-    public long getAuctionId() {
-      return auctionId;
-    }
+  record BidUpdateEvent(
+      long auctionId,
+      long bidId,
+      long bidderId,
+      long amount,
+      long currentPrice,
+      String timestampUtc) {
 
     public JsonObject toJson() {
       JsonObject obj = new JsonObject();
       obj.addProperty("auctionId", auctionId);
       obj.addProperty("bidId", bidId);
       obj.addProperty("bidderId", bidderId);
-      obj.addProperty("bidderName", bidderName);
       obj.addProperty("amount", amount);
+      obj.addProperty("currentPrice", currentPrice);
       obj.addProperty("timestampUtc", timestampUtc);
       return obj;
     }
@@ -385,19 +531,7 @@ public interface AuctionServiceGateway {
   /**
    * Sự kiện realtime thông báo phiên đấu giá đã chính thức bắt đầu.
    */
-  final class AuctionStartedEvent {
-    private final long auctionId;
-    private final String startedAtUtc;
-
-    public AuctionStartedEvent(
-        long auctionId, String startedAtUtc) {
-      this.auctionId = auctionId;
-      this.startedAtUtc = startedAtUtc;
-    }
-
-    public long getAuctionId() {
-      return auctionId;
-    }
+  record AuctionStartedEvent(long auctionId, String startedAtUtc) {
 
     public JsonObject toJson() {
       JsonObject obj = new JsonObject();
@@ -408,37 +542,22 @@ public interface AuctionServiceGateway {
   }
 
   /**
-   * Sự kiện realtime thông báo phiên đấu giá đã kết thúc kèm kết quả người thắng.
+   * Sự kiện realtime thông báo phiên đấu giá đã kết thúc.
    */
-  final class AuctionClosedEvent {
-    private final long auctionId;
-    private final Long winnerId;
-    private final String winnerName;
-    private final long finalPrice;
-    private final String closedAtUtc;
-
-    public AuctionClosedEvent(
-        long auctionId,
-        Long winnerId,
-        String winnerName,
-        long finalPrice,
-        String closedAtUtc) {
-      this.auctionId = auctionId;
-      this.winnerId = winnerId;
-      this.winnerName = winnerName;
-      this.finalPrice = finalPrice;
-      this.closedAtUtc = closedAtUtc;
-    }
-
-    public long getAuctionId() {
-      return auctionId;
-    }
+  record AuctionClosedEvent(
+      long auctionId,
+      String status,
+      Long winnerId,
+      Long winningBidId,
+      Long finalPrice,
+      String closedAtUtc) {
 
     public JsonObject toJson() {
       JsonObject obj = new JsonObject();
       obj.addProperty("auctionId", auctionId);
+      obj.addProperty("status", status);
       obj.addProperty("winnerId", winnerId);
-      obj.addProperty("winnerName", winnerName);
+      obj.addProperty("winningBidId", winningBidId);
       obj.addProperty("finalPrice", finalPrice);
       obj.addProperty("closedAtUtc", closedAtUtc);
       return obj;

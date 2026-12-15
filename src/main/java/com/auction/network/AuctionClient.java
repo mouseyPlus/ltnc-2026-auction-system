@@ -23,7 +23,7 @@ public class AuctionClient implements AutoCloseable {
       = new ConcurrentHashMap<>();
   private final AtomicBoolean closed = new AtomicBoolean(false);
 
-  private Socket socket;
+  private volatile Socket socket;
   private ConnectionWriter writer;
   private Consumer<AuctionMessage> messageListener;
   private Thread readerThread;
@@ -46,6 +46,19 @@ public class AuctionClient implements AutoCloseable {
     this.readerThread = new Thread(this::readerLoop, "auction-client-reader");
     this.readerThread.setDaemon(true);
     this.readerThread.start();
+  }
+
+  /**
+   * Kiểm tra kết nối TCP tới server hiện có đang mở hay không.
+   *
+   * @return {@code true} nếu socket đã kết nối và chưa bị đóng
+   */
+  public boolean isConnected() {
+    Socket current = this.socket;
+    return !closed.get()
+        && current != null
+        && current.isConnected()
+        && !current.isClosed();
   }
 
   /**

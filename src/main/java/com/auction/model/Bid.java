@@ -32,7 +32,7 @@ public class Bid {
     this.bidId = bidId;
     this.bidderId = requirePositive(bidderId, "bidderId");
     this.auctionId = requirePositive(auctionId, "auctionId");
-    this.amount = requirePositive(amount, "amount");
+    this.amount = requireNonNegative(amount, "amount");
     if (timestamp == null) {
       throw new IllegalArgumentException("timestamp must not be null");
     }
@@ -74,9 +74,17 @@ public class Bid {
     this.bidId = bidId;
   }
 
+  private static Long requireNonNegative(Long value, String fieldName) {
+    if (value == null || value < 0) {
+      throw new IllegalArgumentException(fieldName + " must be non-negative");
+    }
+    return value;
+  }
+
   private static Long requirePositive(Long value, String fieldName) {
     if (value == null || value <= 0) {
-      throw new IllegalArgumentException(fieldName + " must be positive");
+      throw new IllegalArgumentException(
+              fieldName + " must be positive");
     }
     return value;
   }

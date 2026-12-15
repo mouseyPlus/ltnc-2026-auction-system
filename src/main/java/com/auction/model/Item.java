@@ -1,59 +1,51 @@
 package com.auction.model;
 
+import com.auction.enums.ItemType;
 import java.time.Instant;
-import java.util.Locale;
 import java.util.Objects;
 
-/** Represents an item listed in the auction system. */
-public class Item {
+/*
+ * ITEMS
+ * -----------------------------
+ * id              -> item_id
+ * ownerId         -> owner_id
+ * name            -> name
+ * description     -> description
+ * category        -> category
+ * createdAtUtc    -> created_at_utc
+ * active          -> is_active
+ */
 
-  private Long id;
-  private Long ownerId;
-  private String name;
-  private String description;
-  private String category;
-  private final Instant createdAtUtc;
-  private boolean isActive;
-
-  /**
-   * Creates a new item that has not yet received a generated database ID.
-   *
-   * @param name item name
-   * @param ownerId positive ID of the item's owner
-   * @param description optional item description
-   * @param category item category
-   */
-  public Item(String name, Long ownerId, String description, String category) {
-    this(null, name, ownerId, description, category, Instant.now(), true);
-  }
-
-  /**
-   * Creates an item using the constructor signature shared by item subclasses.
-   *
-   * @param id positive persisted ID, or {@code null} for a new item
-   * @param name item name
-   * @param ownerId positive ID of the item's owner
-   * @param description optional item description
-   * @param category item category
-   */
-  public Item(
-      Long id,
-      String name,
-      Long ownerId,
-      String description,
-      String category) {
-    this(id, name, ownerId, description, category, Instant.now(), true);
-  }
+/**
+ * Represents an abstract item listed in the auction system.
+ *
+ * <p>Stores common item information, including its ID, name, owner,
+ * description, location, image path, category, creation timestamp,
+ * and active status.</p>
+ *
+ * <p>Specific item types, such as Art, Jewelry, and Vehicle,
+ * extend this class.</p>
+ */
+public abstract class Item {
+  protected Long itemId;
+  protected String name;
+  protected Long ownerId;
+  protected String description;
+  protected String location;
+  protected String imagePath;
+  protected ItemType category;
+  protected Instant createdAtUtc;
+  protected boolean isActive;
 
   /**
-   * Reconstructs an item, including its persisted state.
+   * Constructs an item with the specified basic information.
    *
-   * @param id positive persisted ID, or {@code null} for a new item
-   * @param name item name
-   * @param ownerId positive ID of the item's owner
-   * @param description optional item description
-   * @param category item category
-   * @param createdAtUtc UTC creation timestamp
+   * @param id the item ID, or null if the item has not been persisted
+   * @param name the item name
+   * @param ownerId the ID of the item owner
+   * @param description the item description
+   * @param category the item category
+   * @param createdAtUtc the creation timestamp in UTC
    * @param isActive whether the item is active
    */
   public Item(
@@ -61,118 +53,181 @@ public class Item {
       String name,
       Long ownerId,
       String description,
-      String category,
+      ItemType category,
       Instant createdAtUtc,
       boolean isActive) {
+    this(id, name, ownerId, description, category, createdAtUtc, isActive, null, null);
+  }
+
+  /**
+   * Constructs an item with the specified information, including its location
+   * and image path.
+   *
+   * @param id the item ID, or null if the item has not been persisted
+   * @param name the item name
+   * @param ownerId the ID of the item owner
+   * @param description the item description
+   * @param category the item category
+   * @param createdAtUtc the creation timestamp in UTC
+   * @param isActive whether the item is active
+   * @param location the item's location
+   * @param imagePath the path to the item's image
+   * @throws IllegalArgumentException if the ID or owner ID is not positive,
+   *                                  or if the name is blank
+   * @throws NullPointerException if the name, category, or creation timestamp is null
+   */
+  public Item(
+      Long id,
+      String name,
+      Long ownerId,
+      String description,
+      ItemType category,
+      Instant createdAtUtc,
+      boolean isActive,
+      String location,
+      String imagePath) {
+    // Khôi phục kiểm tra hợp lệ cho các trường bắt buộc
     if (id != null && id <= 0) {
-      throw new IllegalArgumentException("Item id must be positive");
+      throw new IllegalArgumentException("itemId must be positive");
     }
-    this.id = id;
-    this.ownerId = validateOwnerId(ownerId);
-    this.name = validateName(name);
+    Objects.requireNonNull(name, "itemName must be non-null");
+    if (name.isBlank()) {
+      throw new IllegalArgumentException("itemName must not be blank");
+    }
+    if (ownerId == null || ownerId <= 0) {
+      throw new IllegalArgumentException("ownerId must be positive");
+    }
+    Objects.requireNonNull(category, "itemCategory must be non-null");
+    Objects.requireNonNull(createdAtUtc, "createdAtUtc must be non-null");
+
+    this.itemId = id;
+    this.name = name;
+    this.ownerId = ownerId;
     this.description = description;
-    this.category = normalizeCategory(category);
-    this.createdAtUtc =
-        Objects.requireNonNull(createdAtUtc, "createdAtUtc");
+    this.location = location;
+    this.imagePath = imagePath;
+    this.category = category;
+    this.createdAtUtc = createdAtUtc;
     this.isActive = isActive;
   }
 
+  // Getters
   public Long getId() {
-    return id;
-  }
-
-  public Long getOwnerId() {
-    return ownerId;
+    return itemId;
   }
 
   public String getName() {
     return name;
   }
 
+  public Long getOwnerId() {
+    return ownerId;
+  }
+
   public String getDescription() {
     return description;
   }
 
-  public String getCategory() {
+  public String getLocation() {
+    return location;
+  }
+
+  public String getImagePath() {
+    return imagePath;
+  }
+
+  public ItemType getCategory() {
     return category;
+  }
+
+  public Long getItemId() {
+    return itemId;
   }
 
   public Instant getCreatedAtUtc() {
     return createdAtUtc;
   }
 
-  public boolean isActive() {
-    return isActive;
-  }
-
-  public void setOwnerId(Long ownerId) {
-    this.ownerId = validateOwnerId(ownerId);
-  }
-
+  // Setters
+  /**
+   * Updates the item name.
+   *
+   * @param name the new item name
+   * @throws NullPointerException if the name is null
+   * @throws IllegalArgumentException if the name is blank
+   */
   public void setName(String name) {
-    this.name = validateName(name);
+    // Chặn tên null hoặc rỗng
+    Objects.requireNonNull(name, "itemName must be non-null");
+    if (name.isBlank()) {
+      throw new IllegalArgumentException("itemName must not be blank");
+    }
+    this.name = name;
+  }
+
+  /**
+   * Updates the ID of the item's owner.
+   *
+   * @param ownerId the new owner ID; must be positive
+   * @throws IllegalArgumentException if the owner ID is null or not positive
+   */
+  public void setOwnerId(Long ownerId) {
+    // Chặn ownerId null hoặc <= 0
+    if (ownerId == null || ownerId <= 0) {
+      throw new IllegalArgumentException("Owner id must be positive");
+    }
+    this.ownerId = ownerId;
   }
 
   public void setDescription(String description) {
     this.description = description;
   }
 
-  public void setCategory(String category) {
-    this.category = normalizeCategory(category);
+  public void setLocation(String location) {
+    this.location = location;
+  }
+
+  public void setImagePath(String imagePath) {
+    this.imagePath = imagePath;
+  }
+
+  public void setCategory(ItemType category) {
+    // Chặn category null
+    this.category = Objects.requireNonNull(category, "Item category must be non-null");
   }
 
   /**
-   * Assigns a database-generated ID after successful creation.
+   * Assigns the database-generated ID to this item.
    *
-   * @param id positive generated ID
+   * @param itemId the generated item ID; must be positive
    * @throws IllegalArgumentException if the ID is null or not positive
-   * @throws IllegalStateException if the ID has already been assigned
+   * @throws IllegalStateException if an ID has already been assigned
    */
-  public void assignGeneratedId(Long id) {
-    if (id == null || id <= 0) {
-      throw new IllegalArgumentException("Generated item id must be positive");
+  public void setItemId(Long itemId) {
+    if (itemId == null || itemId <= 0) {
+      throw new IllegalArgumentException("Generated itemId must be positive");
     }
-    if (this.id != null) {
-      throw new IllegalStateException("Item id has already been assigned");
+    if (this.itemId != null) {
+      throw new IllegalStateException("itemId has already been assigned");
     }
-    this.id = id;
+    this.itemId = itemId;
   }
 
-  /** Marks this item active. */
-  public void activate() {
-    isActive = true;
+  public boolean isActive() {
+    return isActive;
   }
 
-  /** Marks this item inactive. */
+  /**
+   * Marks this item as inactive.
+   */
   public void deactivate() {
-    isActive = false;
+    this.isActive = false;
   }
 
-  private static Long validateOwnerId(Long ownerId) {
-    if (ownerId == null || ownerId <= 0) {
-      throw new IllegalArgumentException("Owner id must be positive");
-    }
-    return ownerId;
-  }
-
-  private static String validateName(String name) {
-    Objects.requireNonNull(name, "name");
-    if (name.isBlank()) {
-      throw new IllegalArgumentException("Item name must not be blank");
-    }
-    return name;
-  }
-
-  private static String normalizeCategory(String category) {
-    String normalized =
-        Objects.requireNonNull(category, "category")
-            .trim()
-            .toUpperCase(Locale.ROOT);
-    if (!normalized.equals("ART")
-        && !normalized.equals("ELECTRONICS")
-        && !normalized.equals("VEHICLE")) {
-      throw new IllegalArgumentException("Unsupported item category: " + category);
-    }
-    return normalized;
+  /**
+   * Marks this item as active.
+   */
+  public void activate() {
+    this.isActive = true;
   }
 }

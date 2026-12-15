@@ -1,5 +1,7 @@
 package com.auction.database;
 
+import com.auction.enums.ItemType;
+import com.auction.factory.ItemFactory;
 import com.auction.model.Item;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -55,23 +57,25 @@ public class ItemDAO {
             connection.prepareStatement(
                 """
                 INSERT INTO ITEMS (
-                    owner_id, name, description, category,
+                    owner_id, name, description, location, image_path, category,
                     created_at_utc, is_active
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 Statement.RETURN_GENERATED_KEYS)) {
           statement.setLong(1, item.getOwnerId());
           statement.setString(2, item.getName());
           statement.setString(3, item.getDescription());
-          statement.setString(4, item.getCategory());
-          statement.setString(5, item.getCreatedAtUtc().toString());
-          statement.setInt(6, item.isActive() ? 1 : 0);
+          statement.setString(4, item.getLocation());
+          statement.setString(5, item.getImagePath());
+          statement.setString(6, item.getCategory().name());
+          statement.setString(7, item.getCreatedAtUtc().toString());
+          statement.setInt(8, item.isActive() ? 1 : 0);
           statement.executeUpdate();
           generatedId = readGeneratedId(connection, statement);
         }
 
         connection.commit();
-        item.assignGeneratedId(generatedId);
+        item.setItemId(generatedId);
         return generatedId;
       } catch (SQLException | RuntimeException failure) {
         rollback(connection, failure);
@@ -95,7 +99,7 @@ public class ItemDAO {
         PreparedStatement statement =
             connection.prepareStatement(
                 """
-                SELECT item_id, owner_id, name, description, category,
+                SELECT item_id, owner_id, name, description, location, image_path, category,
                        created_at_utc, is_active
                 FROM ITEMS
                 WHERE item_id = ?
@@ -121,7 +125,7 @@ public class ItemDAO {
         PreparedStatement statement =
             connection.prepareStatement(
                 """
-                SELECT item_id, owner_id, name, description, category,
+                SELECT item_id, owner_id, name, description, location, image_path, category,
                        created_at_utc, is_active
                 FROM ITEMS
                 ORDER BY item_id
@@ -150,7 +154,7 @@ public class ItemDAO {
         PreparedStatement statement =
             connection.prepareStatement(
                 """
-                SELECT item_id, owner_id, name, description, category,
+                SELECT item_id, owner_id, name, description, location, image_path, category,
                        created_at_utc, is_active
                 FROM ITEMS
                 WHERE owner_id = ?
@@ -187,15 +191,17 @@ public class ItemDAO {
                 """
                 UPDATE ITEMS
                 SET owner_id = ?, name = ?, description = ?,
-                    category = ?, is_active = ?
+                    location = ?, image_path = ?, category = ?, is_active = ?
                 WHERE item_id = ?
                 """)) {
       statement.setLong(1, item.getOwnerId());
       statement.setString(2, item.getName());
       statement.setString(3, item.getDescription());
-      statement.setString(4, item.getCategory());
-      statement.setInt(5, item.isActive() ? 1 : 0);
-      statement.setLong(6, item.getId());
+      statement.setString(4, item.getLocation());
+      statement.setString(5, item.getImagePath());
+      statement.setString(6, item.getCategory().name());
+      statement.setInt(7, item.isActive() ? 1 : 0);
+      statement.setLong(8, item.getId());
       return statement.executeUpdate() > 0;
     }
   }
@@ -221,14 +227,20 @@ public class ItemDAO {
   }
 
   private Item mapItem(ResultSet resultSet) throws SQLException {
-    return new Item(
+    String categoryStr = resultSet.getString("category");
+    ItemType category = (categoryStr != null && !categoryStr.isBlank())
+            ? ItemType.valueOf(categoryStr.trim().toUpperCase())
+            : null;
+    return ItemFactory.createItem(
         resultSet.getLong("item_id"),
         resultSet.getString("name"),
         resultSet.getLong("owner_id"),
         resultSet.getString("description"),
-        resultSet.getString("category"),
+        category,
         Instant.parse(resultSet.getString("created_at_utc")),
-        resultSet.getInt("is_active") == 1);
+        resultSet.getInt("is_active") == 1,
+        resultSet.getString("location"),
+        resultSet.getString("image_path"));
   }
 
   private long readGeneratedId(

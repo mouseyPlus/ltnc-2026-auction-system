@@ -4,9 +4,16 @@ This contract defines the persistence boundary between the Backend and Database
 modules. The `Auction`, `Bid`, and status models are part of the Backend;
 their persistence implementations belong to the Database module. Column
 mappings and database constraints below reflect
-`src/main/resources/db/schema.sql` (schema version 2).
+`src/main/resources/db/schema.sql` (schema version 4).
 
 ## Field mappings
+
+### `ITEMS` metadata
+
+| Database column | Meaning | Constraint |
+|---|---|---|
+| `location` | Item location text | Nullable `TEXT` |
+| `image_path` | Relative path to an item image | Nullable `TEXT`; image binary data is not stored in SQLite |
 
 ### `AUCTIONS`
 
@@ -58,7 +65,7 @@ Long getBidId();
 void assignGeneratedId(Long bidId);
 ```
 
-Both `assignGeneratedId` methods accept only a positive ID and may assign it only
+Both `setItemId` methods accept only a positive ID and may assign it only
 once. `Auction.restoreBids(List<Bid>)` restores persisted history into Auction
 memory; it does not persist bids, preserves the supplied chronological order,
 does not notify observers during restoration, and does not expose a mutable
@@ -98,11 +105,18 @@ integration are outside this contract's current implementation scope.
 
 ### Schema migration
 
-Fresh databases are initialized directly at schema version 2. Initialization
-migrates version 1 by rebuilding `AUCTIONS` transactionally, converting legacy
-`PAID` auction statuses to `FINISHED`, preserving auction IDs, bids, foreign-key
-relationships, and schema indexes, and updating `user_version` only on commit.
-On migration failure, changes are rolled back.
+Fresh databases are initialized directly at schema version 4. Initialization
+migrates version 1 through versions 2 and 3, version 2 through version 3, and
+version 3 directly to version 4. The version 1 migration rebuilds `AUCTIONS`
+transactionally, converting legacy `PAID` auction statuses to `FINISHED` while
+preserving auction IDs, bids, foreign-key relationships, and schema indexes.
+The version 2 migration updates the legacy `ITEMS` category constraint while
+preserving item data. The version 3 migration transactionally adds nullable
+`location TEXT` and `image_path TEXT` columns to `ITEMS` with `ALTER TABLE`,
+preserving existing rows and setting both new values to `NULL`. Each migration
+updates `user_version` only after successful validation; on migration failure,
+changes are rolled back. Compatible version 0 databases are adopted through
+the same legacy migration path, and versions higher than 4 are rejected.
 
 ## Constraints and DAO contract
 

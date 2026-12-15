@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.auction.enums.ItemType;
+import com.auction.factory.ItemFactory;
 import com.auction.model.Item;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -42,7 +44,8 @@ class ItemDAOTest {
         ResultSet resultSet =
             statement.executeQuery(
                 "SELECT item_id, owner_id, name, description, category, "
-                    + "created_at_utc, is_active FROM ITEMS WHERE item_id = "
+                    + "location, image_path, created_at_utc, is_active "
+                    + "FROM ITEMS WHERE item_id = "
                     + id)) {
       assertTrue(resultSet.next());
       assertEquals(id, resultSet.getLong("item_id"));
@@ -50,6 +53,8 @@ class ItemDAOTest {
       assertEquals("Painting", resultSet.getString("name"));
       assertEquals("Oil on canvas", resultSet.getString("description"));
       assertEquals("ART", resultSet.getString("category"));
+      assertNull(resultSet.getString("location"));
+      assertNull(resultSet.getString("image_path"));
       assertEquals(CREATED_AT.toString(), resultSet.getString("created_at_utc"));
       assertEquals(1, resultSet.getInt("is_active"));
     }
@@ -59,13 +64,12 @@ class ItemDAOTest {
   void createItemRejectsNullAndPreassignedId(
       @TempDir Path temporaryDirectory) throws Exception {
     ItemDAO dao = new ItemDAO(new DatabaseTestSupport(temporaryDirectory)::openConnection);
-    Item persisted =
-        new Item(
+    Item persisted = ItemFactory.createItem(
             7L,
             "Painting",
             1L,
             null,
-            "ART",
+            ItemType.ART,
             CREATED_AT,
             true);
 
@@ -90,10 +94,38 @@ class ItemDAOTest {
     assertEquals(1L, restored.getOwnerId());
     assertEquals("Painting", restored.getName());
     assertEquals("Oil on canvas", restored.getDescription());
-    assertEquals("ART", restored.getCategory());
+    assertEquals(ItemType.ART, restored.getCategory());
     assertEquals(CREATED_AT, restored.getCreatedAtUtc());
     assertFalse(restored.isActive());
+    assertNull(restored.getLocation());
+    assertNull(restored.getImagePath());
     assertEquals(Optional.empty(), dao.findById(999999L));
+  }
+
+  @Test
+  void optionalMetadataPersistsThroughAllFindMethods(
+      @TempDir Path temporaryDirectory) throws Exception {
+    DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
+    ItemDAO dao = new ItemDAO(support::openConnection);
+    insertUser(support, 1);
+    Item source = ItemFactory.createItem(
+        null,
+        "Located painting",
+        1L,
+        "Description",
+        ItemType.ART,
+        CREATED_AT,
+        true,
+        "Hanoi",
+        "images/painting.jpg");
+
+    Long id = dao.createItem(source);
+
+    Item byId = dao.findById(id).orElseThrow();
+    assertOptionalMetadata(byId, "Hanoi", "images/painting.jpg");
+    assertOptionalMetadata(dao.findAll().get(0), "Hanoi", "images/painting.jpg");
+    assertOptionalMetadata(
+        dao.findByOwnerId(1L).get(0), "Hanoi", "images/painting.jpg");
   }
 
   @Test
@@ -120,7 +152,7 @@ class ItemDAOTest {
     ItemDAO dao = new ItemDAO(support::openConnection);
     insertUser(support, 1);
     insertUser(support, 2);
-    dao.createItem(createItem(1L, "Owner one item", null, "ART", true));
+    dao.createItem(createItem(1L, "Owner one item", null, "ART" ,true));
     dao.createItem(createItem(2L, "Owner two item", null, "VEHICLE", true));
     dao.createItem(createItem(1L, "Owner one item two", null, "ART", true));
 
@@ -129,6 +161,8 @@ class ItemDAOTest {
     assertEquals(2, items.size());
     assertEquals("Owner one item", items.get(0).getName());
     assertEquals("Owner one item two", items.get(1).getName());
+    assertNull(items.get(0).getLocation());
+    assertNull(items.get(0).getImagePath());
   }
 
   @Test
@@ -138,12 +172,14 @@ class ItemDAOTest {
     ItemDAO dao = new ItemDAO(support::openConnection);
     insertUser(support, 1);
     insertUser(support, 2);
-    Item item = createItem(1L, "Original", "Original description", "ART", true);
+    Item item = createItem(1L, "Original", "Original description", "VEHICLE", true);
     Long id = dao.createItem(item);
     item.setOwnerId(2L);
     item.setName("Updated");
     item.setDescription(null);
-    item.setCategory("electronics");
+    item.setLocation("Da Nang");
+    item.setImagePath("images/car.jpg");
+    item.setCategory(ItemType.JEWELRY);
     item.deactivate();
 
     assertTrue(dao.updateItem(item));
@@ -152,17 +188,26 @@ class ItemDAOTest {
     assertEquals(2L, updated.getOwnerId());
     assertEquals("Updated", updated.getName());
     assertNull(updated.getDescription());
-    assertEquals("ELECTRONICS", updated.getCategory());
+    assertEquals("Da Nang", updated.getLocation());
+    assertEquals("images/car.jpg", updated.getImagePath());
+    assertEquals(ItemType.JEWELRY, updated.getCategory());
     assertEquals(CREATED_AT, updated.getCreatedAtUtc());
     assertFalse(updated.isActive());
 
+    item.setLocation(null);
+    item.setImagePath(null);
+    assertTrue(dao.updateItem(item));
+    Item cleared = dao.findById(id).orElseThrow();
+    assertNull(cleared.getLocation());
+    assertNull(cleared.getImagePath());
+
     Item missing =
-        new Item(
+        ItemFactory.createItem(
             999999L,
             "Missing",
             1L,
             null,
-            "ART",
+            ItemType.ART,
             CREATED_AT,
             true);
     assertFalse(dao.updateItem(missing));
@@ -174,7 +219,7 @@ class ItemDAOTest {
     DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
     ItemDAO dao = new ItemDAO(support::openConnection);
     insertUser(support, 1);
-    Long id = dao.createItem(createItem(1L, "Painting", null, "ART", true));
+    Long id = dao.createItem(createItem(1L, "Painting", null, "VEHICLE", true));
 
     assertTrue(dao.deleteItem(id));
     assertFalse(dao.findById(id).orElseThrow().isActive());
@@ -201,7 +246,7 @@ class ItemDAOTest {
         IllegalArgumentException.class,
         () ->
             dao.updateItem(
-                new Item("Unsaved", 1L, null, "ART")));
+                ItemFactory.createItem("Unsaved", 1L, null, ItemType.ART)));
   }
 
   @Test
@@ -238,15 +283,21 @@ class ItemDAOTest {
       String description,
       String category,
       boolean isActive) {
-    return new Item(
+    return ItemFactory.createItem(
         null,
         name,
         ownerId,
         description,
-        category,
+        ItemType.valueOf(category.toUpperCase()),
         CREATED_AT,
         isActive);
   }
+
+  private void assertOptionalMetadata(Item item, String location, String imagePath) {
+    assertEquals(location, item.getLocation());
+    assertEquals(imagePath, item.getImagePath());
+  }
+
 
   private void insertUser(DatabaseTestSupport support, int userId)
       throws SQLException {

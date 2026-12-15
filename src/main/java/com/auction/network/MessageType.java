@@ -9,17 +9,21 @@ public enum MessageType {
   // Server sẽ đáp lại đúng loại MessageType tương ứng.
 
   // Client -> Server [CONTRACT 3.3]
+  REGISTER,           // đăng ký
   AUTHENTICATE,       // đăng nhập
   CREATE_AUCTION,     // tạo phiên đấu giá
   GET_AUCTION,        // xem thông tin phiên đấu giá
+  LIST_AUCTIONS,      // yêu cầu danh sách đấu giá
   JOIN_AUCTION,       // vào phòng đấu giá
   PLACE_BID,          // đặt giá và đấu giá
   LEAVE_AUCTION,      // rời phòng đấu giá
 
   // Server -> Client tương ứng [CONTRACT 3.4]
+  REGISTER_RESULT,    // báo đăng ký thành công, hay không đúng format
   AUTH_RESULT,        // báo đăng nhập thành công, hay sai mật khẩu/ tài khoản
   AUCTION_CREATED,    // trả về phiên đấu giá vừa tạo
   AUCTION_STATE,      // trả về trạng thái, thông tin đấu giá
+  AUCTION_LIST,       // show danh sách đấu giá, kể cả trường hợp danh sách rỗng ([])
   JOIN_RESULT,        // xác nhận đã vào phòng
   BID_RESULT,         // báo riêng người đặt là hợp lệ/ từ chối
   LEAVE_RESULT,       // xác nhận đã rời phòng
@@ -34,8 +38,8 @@ public enum MessageType {
   // NHÓM 3: Dùng cho Client khi báo Thoát, và Server khi báo Lỗi.
 
   DISCONNECT,         // (C → S): Client báo Thoát trước khi đóng kết nối (không cần gói trả lời).
+  ERROR
 
   // (S → C): Gói báo lỗi chung dùng cho mọi ca bất thường
   // (chưa đăng nhập, sai version, sai cú pháp JSON, không tìm thấy phiên...).
-  ERROR
 }

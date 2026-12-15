@@ -7,11 +7,8 @@ import javafx.scene.Scene;
 import javafx.scene.text.Font;
 import javafx.stage.Stage;
 
-/**
- * Entry point for the online auction application.
- */
+/** JavaFX application entry point for the online auction desktop client. */
 public class Main extends Application {
-
   private void loadFonts() {
     String[] fonts = {
         "BodoniModa_28pt-Regular.ttf",
@@ -72,9 +69,9 @@ public class Main extends Application {
   }
 
   /**
-   * Launches the JavaFX application.
+   * Launches the JavaFX auction client application.
    *
-   * @param args command-line arguments
+   * @param args command-line arguments passed to the application
    */
   public static void main(String[] args) {
     launch(args);

@@ -1,5 +1,6 @@
 package com.auction.network;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
@@ -7,6 +8,7 @@ import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Socket;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -38,7 +40,8 @@ public class ClientHandler implements Runnable, AutoCloseable {
       Socket socket,
       AuctionServer server,
       AuctionServiceGateway gateway,
-      MessageCodec codec) throws IOException {
+      MessageCodec codec)
+      throws IOException {
     this.socket = Objects.requireNonNull(socket, "socket must be non-null.");
     this.server = Objects.requireNonNull(server, "server must be non-null.");
     this.gateway = Objects.requireNonNull(gateway, "gateway must be non-null.");
@@ -100,11 +103,23 @@ public class ClientHandler implements Runnable, AutoCloseable {
     }
 
     try {
+      // Các bản tin công khai (không yêu cầu đăng nhập)
+      if (type == MessageType.REGISTER) {
+        handleRegister(requestId, payload);
+        return;
+      }
+
       if (type == MessageType.AUTHENTICATE) {
         handleAuthenticate(requestId, payload);
         return;
       }
 
+      if (type == MessageType.LIST_AUCTIONS) {
+        handleListAuctions(requestId);
+        return;
+      }
+
+      // Chặn toàn bộ thao tác cần xác thực bên dưới
       if (!session.isAuthenticated()) {
         sendSafe(AuctionMessage.error(
             requestId,
@@ -148,6 +163,19 @@ public class ClientHandler implements Runnable, AutoCloseable {
     }
   }
 
+  private void handleRegister(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    String username = requireNonBlankString(payload, "username");
+    String phone = requireNonBlankString(payload, "phone");
+    String email = requireNonBlankString(payload, "email");
+    String password = requireNonBlankString(payload, "password");
+
+    AuctionServiceGateway.RegisterResult result
+        = gateway.register(username, phone, email, password);
+
+    sendSafe(AuctionMessage.response(MessageType.REGISTER_RESULT, requestId, result.toJson()));
+  }
+
   private void handleAuthenticate(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
     String username = requireNonBlankString(payload, "username");
@@ -164,6 +192,16 @@ public class ClientHandler implements Runnable, AutoCloseable {
 
   private void handleCreateAuction(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    // Chặn tài khoản không có quyền SELLER hoặc ADMIN tạo phiên đấu giá
+    String role = session.getRole();
+    if (!"SELLER".equalsIgnoreCase(role) && !"ADMIN".equalsIgnoreCase(role)) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_FORBIDDEN,
+          "Only SELLER or ADMIN can create auctions."));
+      return;
+    }
+
     long itemId = requireLong(payload, "itemId");
     long startingPrice = requireLong(payload, "startingPrice");
     String startTimeUtc = requireNonBlankString(payload, "startTimeUtc");
@@ -184,6 +222,23 @@ public class ClientHandler implements Runnable, AutoCloseable {
     AuctionServiceGateway.AuctionSnapshot snapshot = gateway.getAuction(auctionId);
 
     sendSafe(AuctionMessage.response(MessageType.AUCTION_STATE, requestId, snapshot.toJson()));
+  }
+
+  private void handleListAuctions(String requestId)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    List<AuctionServiceGateway.AuctionListItem> auctions = gateway.listAuctions();
+
+    JsonArray auctionsArray = new JsonArray();
+    if (auctions != null) {
+      for (AuctionServiceGateway.AuctionListItem item : auctions) {
+        auctionsArray.add(item.toJson());
+      }
+    }
+
+    JsonObject respondPayload = new JsonObject();
+    respondPayload.add("auctions", auctionsArray);
+
+    sendSafe(AuctionMessage.response(MessageType.AUCTION_LIST, requestId, respondPayload));
   }
 
   private void handleJoinAuction(String requestId, JsonObject payload)
@@ -252,6 +307,12 @@ public class ClientHandler implements Runnable, AutoCloseable {
 
   private long requireLong(JsonObject payload, String field)
       throws MessageCodec.ProtocolException {
+    // Tránh NullPointerException rơi sang ERR_INTERNAL_ERROR khi thiếu payload
+    if (payload == null) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Payload is required.");
+    }
+
     JsonElement el = payload.get(field);
     if (el == null || !el.isJsonPrimitive()) {
       throw new MessageCodec.ProtocolException(
@@ -274,6 +335,12 @@ public class ClientHandler implements Runnable, AutoCloseable {
 
   private String requireNonBlankString(JsonObject payload, String field)
       throws MessageCodec.ProtocolException {
+    // [SỬA] Tránh NullPointerException rơi sang ERR_INTERNAL_ERROR khi thiếu payload
+    if (payload == null) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Payload is required.");
+    }
+
     JsonElement el = payload.get(field);
     if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
       throw new MessageCodec.ProtocolException(
