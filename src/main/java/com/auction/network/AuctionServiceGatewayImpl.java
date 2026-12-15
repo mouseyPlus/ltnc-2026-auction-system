@@ -1,19 +1,17 @@
 package com.auction.network;
 
 import com.auction.enums.AuctionStatus;
+import com.auction.enums.Role;
 import com.auction.exceptions.AuctionClosedException;
 import com.auction.exceptions.AuthenticationException;
 import com.auction.exceptions.InvalidBidException;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
 import com.auction.model.Item;
-import com.auction.model.Role;
-
 import com.auction.model.User;
 import com.auction.service.AuctionScheduler;
 import com.auction.service.AuctionService;
 import com.auction.service.AuthenticationService;
-
 import java.sql.SQLException;
 import java.time.DateTimeException;
 import java.time.Instant;
@@ -56,6 +54,7 @@ public class AuctionServiceGatewayImpl
       scheduler.setListener(this);
     }
   }
+
   @Override
   public AuctionServiceGateway.RegisterResult register(
           String username,
@@ -68,45 +67,37 @@ public class AuctionServiceGatewayImpl
               "AuthenticationService is not configured"
       );
     }
+
     try {
       // Gọi tầng Authentication Service để đăng ký
-      User user = authService.register(
-              username,
-              phone,
-              email,
-              password
-      );
+      User user = authService.register(username, phone, email, password);
+
       // Trả về kết quả đăng ký thành công
-      return AuctionServiceGateway.RegisterResult.success(
-              user.getId()
-      );
+      return AuctionServiceGateway.RegisterResult.success(user.getId());
     } catch (IllegalArgumentException e) {
       // Dữ liệu đăng ký không hợp lệ
       return AuctionServiceGateway.RegisterResult.failure(
               AuctionMessage.ERR_INVALID_REQUEST,
-              e.getMessage()
-      );
+              e.getMessage());
     } catch (SQLException e) {
       // Kiểm tra lỗi trùng username, email hoặc phone
       if (isUniqueConstraintViolation(e)) {
         return AuctionServiceGateway.RegisterResult.failure(
                 AuctionMessage.ERR_INVALID_REQUEST,
-                "Username, email, or phone already exists"
-        );
+                "Username, email, or phone already exists");
       }
+
       // Lỗi database khác
       throw new ServiceException(
               AuctionMessage.ERR_INTERNAL_ERROR,
-              "Registration failed due to a database error"
-      );
+              "Registration failed due to a database error");
     } catch (RuntimeException e) {
-
       throw new ServiceException(
               AuctionMessage.ERR_INTERNAL_ERROR,
-              "Registration failed"
-      );
+              "Registration failed");
     }
   }
+
   @Override
   public AuthResult authenticate(String username, String password) throws ServiceException {
     if (authService == null) {
@@ -485,6 +476,7 @@ public class AuctionServiceGatewayImpl
     }
     return AuctionMessage.ERR_INVALID_BID;
   }
+
   private boolean isUniqueConstraintViolation(SQLException e) {
     String message = e.getMessage();
 

@@ -10,8 +10,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
 /**
  * Máy chủ TCP xử lý kết nối client, quản lý đăng ký theo dõi và phát sự kiện đấu giá realtime.
  */
@@ -20,8 +21,8 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
   private final AuctionServiceGateway gateway;
   private final MessageCodec codec;
   private final Set<ClientHandler> activeHandlers = ConcurrentHashMap.newKeySet();
-  private final ConcurrentHashMap<Long, Set<ClientHandler>> subscriptions =
-      new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<Long, Set<ClientHandler>> subscriptions
+      = new ConcurrentHashMap<>();
   private final AtomicBoolean running = new AtomicBoolean(false);
 
   private volatile ServerSocket serverSocket;

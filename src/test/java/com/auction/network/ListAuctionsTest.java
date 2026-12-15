@@ -3,7 +3,6 @@ package com.auction.network;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import com.auction.database.AuctionDAO;
 import com.auction.database.BidDAO;
 import com.auction.database.ConnectionProvider;
@@ -15,13 +14,13 @@ import com.auction.enums.ItemType;
 import com.auction.factory.ItemFactory;
 import com.auction.model.Auction;
 import com.auction.model.Item;
-import com.auction.model.Role;
+import com.auction.enums.Role;
 import com.auction.model.User;
 import com.auction.service.AuctionScheduler;
 import com.auction.service.AuctionService;
 import com.auction.service.AuctionServiceImplement;
-import com.auction.service.AuthService;
-import com.auction.service.AuthServiceImplement;
+import com.auction.service.AuthenticationService;
+import com.auction.service.AuthenticationServiceImpl;
 import com.auction.service.PasswordHasher;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -93,7 +92,7 @@ public class ListAuctionsTest {
     auctionDao = new AuctionDAO(provider);
     bidDao = new BidDAO(provider);
 
-    AuthService authService = new AuthServiceImplement(userDao);
+    AuthenticationService authService = new AuthenticationServiceImpl(userDao);
     AuctionService auctionService = new AuctionServiceImplement(auctionDao, bidDao, itemDao);
     scheduler = new AuctionScheduler(auctionService, auctionDao);
     AuctionServiceGateway gateway =

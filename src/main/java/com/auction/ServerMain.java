@@ -10,8 +10,11 @@ import com.auction.database.UserDAO;
 import com.auction.network.AuctionServer;
 import com.auction.network.AuctionServiceGateway;
 import com.auction.network.AuctionServiceGatewayImpl;
-import com.auction.service.*;
-
+import com.auction.service.AuctionScheduler;
+import com.auction.service.AuctionService;
+import com.auction.service.AuctionServiceImplement;
+import com.auction.service.AuthenticationService;
+import com.auction.service.AuthenticationServiceImpl;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.util.concurrent.CountDownLatch;

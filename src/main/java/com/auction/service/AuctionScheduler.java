@@ -116,14 +116,9 @@ public class AuctionScheduler implements AutoCloseable {
     }
     executor.shutdownNow();
     try {
-      boolean terminated = executor.awaitTermination(
-              5,
-              TimeUnit.SECONDS
-      );
+      boolean terminated = executor.awaitTermination(5, TimeUnit.SECONDS);
       if (!terminated) {
-        throw new IllegalStateException(
-                "AuctionScheduler did not terminate in time"
-        );
+        throw new IllegalStateException("AuctionScheduler did not terminate in time");
       }
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
