@@ -41,6 +41,15 @@ public class AuthenticationServiceImpl implements AuthenticationService {
         passwordMatches = PasswordHasher.verify(password, storedPassword);
       } else {
         passwordMatches = storedPassword.equals(password);
+
+        if (passwordMatches) {
+          String newPasswordHash = PasswordHasher.hash(password);
+          userDao.updatePasswordHash(
+              user.getId(),
+              storedPassword,
+              newPasswordHash
+          );
+        }
       }
 
       if (!passwordMatches) {

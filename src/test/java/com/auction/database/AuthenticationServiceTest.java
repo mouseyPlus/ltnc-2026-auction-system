@@ -16,12 +16,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class AuthenticationServiceTest {
-
   @Test
   void successfulLegacyLoginMigratesPasswordToHash(@TempDir Path temporaryDirectory)
       throws Exception {
     DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
-    UserDAO userDAO = new UserDAO(support::openConnection);
+    UserDAO userDao = new UserDAO(support::openConnection);
     User legacyUser = new User(
         "legacy",
         "legacy@example.com",
@@ -31,12 +30,12 @@ class AuthenticationServiceTest {
         Instant.now(),
         true,
         Set.of(Role.BIDDER));
-    userDAO.createUser(legacyUser);
-    AuthenticationServiceImpl service = new AuthenticationServiceImpl(userDAO);
+    userDao.createUser(legacyUser);
+    AuthenticationServiceImpl service = new AuthenticationServiceImpl(userDao);
 
     service.authenticate("legacy", "old-password");
+    String storedPassword = userDao.findByUsername("legacy").orElseThrow().getPasswordHash();
 
-    String storedPassword = userDAO.findByUsername("legacy").orElseThrow().getPasswordHash();
     assertTrue(storedPassword.startsWith("pbkdf2_sha256$"));
     assertTrue(PasswordHasher.verify("old-password", storedPassword));
     assertThrows(
@@ -44,6 +43,6 @@ class AuthenticationServiceTest {
         () -> service.authenticate("legacy", "wrong-password"));
     assertEquals(
         storedPassword,
-        userDAO.findByUsername("legacy").orElseThrow().getPasswordHash());
+        userDao.findByUsername("legacy").orElseThrow().getPasswordHash());
   }
 }

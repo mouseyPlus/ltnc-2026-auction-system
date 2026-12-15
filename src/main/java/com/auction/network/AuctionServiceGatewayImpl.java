@@ -447,7 +447,6 @@ public class AuctionServiceGatewayImpl
       return AuctionMessage.ERR_INVALID_REQUEST;
     }
     if (message.contains("unique") || message.contains("active auction")) {
-      // Nếu AuctionMessage có hằng số ERR_CONFLICT thì đổi dòng này thành ERR_CONFLICT
       return AuctionMessage.ERR_INVALID_REQUEST;
     }
     return AuctionMessage.ERR_INTERNAL_ERROR;
