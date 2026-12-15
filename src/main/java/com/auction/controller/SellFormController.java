@@ -1,43 +1,240 @@
 package com.auction.controller;
 
 import java.io.IOException;
+import javafx.application.Platform;
+import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
-import javafx.scene.Parent;
-import javafx.scene.layout.VBox;
-import javafx.event.ActionEvent;
 import javafx.scene.Node;
+import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
+import javafx.scene.shape.Circle;
 
 /** Controller for the selling submission form. */
 public class SellFormController {
 
-  @FXML
-  private VBox stepContentBox;
+  private static final Color NAVY = Color.web("#142B50");
+  private static final Color GRAY = Color.web("#888888");
+  private static final Color BORDER = Color.web("#BDBDBD");
+
+  @FXML private Button closeButton;
+  @FXML private Button saveDraftButton;
+  @FXML private Button backButton;
+  @FXML private Button continueButton;
+
+  @FXML private ScrollPane stepScrollPane;
+  @FXML private VBox stepContentBox;
+
+  @FXML private Circle step1Circle;
+  @FXML private Label step1Number;
+  @FXML private Label step1Label;
+  @FXML private Region step1Line;
+
+  @FXML private Circle step2Circle;
+  @FXML private Label step2Number;
+  @FXML private Label step2Label;
+  @FXML private Region step2Line;
+
+  @FXML private Circle step3Circle;
+  @FXML private Label step3Number;
+  @FXML private Label step3Label;
+  @FXML private Region step3Line;
+
+  @FXML private Circle step4Circle;
+  @FXML private Label step4Number;
+  @FXML private Label step4Label;
+
+  private int currentStep = 1;
+
+  private Parent typeContent;
+  private Parent detailsContent;
 
   private SellTypeController sellTypeController;
+  private SellDetailsController sellDetailsController;
 
   @FXML
   private void initialize() throws IOException {
     loadTypeStep();
+    loadDetailsStep();
+
+    showStep(1);
+
+    backButton.setOnAction(event -> handleBack());
+    continueButton.setOnAction(event -> handleContinue());
   }
 
   private void loadTypeStep() throws IOException {
     FXMLLoader loader = new FXMLLoader(
-        getClass().getResource("/com/auction/fxml/sell-type.fxml"));
+        getClass().getResource(
+            "/com/auction/fxml/sell-type.fxml"));
 
-    Parent content = loader.load();
+    typeContent = loader.load();
     sellTypeController = loader.getController();
+  }
 
-    stepContentBox.getChildren().setAll(content);
+  private void loadDetailsStep() throws IOException {
+    FXMLLoader loader = new FXMLLoader(
+        getClass().getResource(
+            "/com/auction/fxml/sell-details.fxml"));
+
+    detailsContent = loader.load();
+    sellDetailsController = loader.getController();
+  }
+
+  private void showStep(int step) {
+    currentStep = step;
+
+    switch (step) {
+      case 1 -> stepContentBox.getChildren()
+          .setAll(typeContent);
+
+      case 2 -> {
+        sellDetailsController.setCategory(
+            sellTypeController.getCategory());
+
+        stepContentBox.getChildren()
+            .setAll(detailsContent);
+      }
+
+      default -> throw new IllegalArgumentException(
+          "Unsupported step: " + step);
+    }
+
+    backButton.setDisable(currentStep == 1);
+
+    updateProgressStepper();
+
+    Platform.runLater(() -> stepScrollPane.setVvalue(0));
+  }
+
+  private void handleContinue() {
+    switch (currentStep) {
+      case 1 -> {
+        if (!sellTypeController.isValid()) {
+          showWarning(
+              "Please select an item category.");
+          return;
+        }
+
+        showStep(2);
+      }
+
+      case 2 -> {
+        if (!sellDetailsController.isValid()) {
+          showWarning(
+              "Please complete all required fields "
+                  + "and upload at least 3 photographs.");
+          return;
+        }
+
+        showInformation(
+            "Item details are valid. "
+                + "Auction Session is not available yet.");
+      }
+
+      default -> {
+        // Additional steps will be implemented later.
+      }
+    }
+  }
+
+  private void handleBack() {
+    if (currentStep > 1) {
+      showStep(currentStep - 1);
+    }
+  }
+
+  private void updateProgressStepper() {
+    updateStep(
+        1, step1Circle, step1Number, step1Label);
+
+    updateStep(
+        2, step2Circle, step2Number, step2Label);
+
+    updateStep(
+        3, step3Circle, step3Number, step3Label);
+
+    updateStep(
+        4, step4Circle, step4Number, step4Label);
+
+    updateLine(step1Line, currentStep > 1);
+    updateLine(step2Line, currentStep > 2);
+    updateLine(step3Line, currentStep > 3);
+  }
+
+  private void updateStep(
+      int step,
+      Circle circle,
+      Label number,
+      Label label) {
+
+    boolean completed = step < currentStep;
+    boolean active = step == currentStep;
+
+    if (completed || active) {
+      circle.setFill(NAVY);
+      circle.setStroke(NAVY);
+
+      number.setTextFill(Color.WHITE);
+      label.setTextFill(NAVY);
+
+      number.setText(
+          completed ? "✓" : String.valueOf(step));
+    } else {
+      circle.setFill(Color.WHITE);
+      circle.setStroke(BORDER);
+
+      number.setTextFill(GRAY);
+      label.setTextFill(GRAY);
+
+      number.setText(String.valueOf(step));
+    }
+  }
+
+  private void updateLine(
+      Region line, boolean completed) {
+
+    String color = completed ? "#142B50" : "#D6D2C9";
+
+    line.setStyle("-fx-background-color: " + color + ";");
+  }
+
+  private void showWarning(String message) {
+    showAlert(Alert.AlertType.WARNING, message);
+  }
+
+  private void showInformation(String message) {
+    showAlert(Alert.AlertType.INFORMATION, message);
+  }
+
+  private void showAlert(
+      Alert.AlertType type, String message) {
+
+    Alert alert = new Alert(type);
+    alert.initOwner(stepContentBox.getScene().getWindow());
+    alert.setTitle("AuctionFlow");
+    alert.setHeaderText(null);
+    alert.setContentText(message);
+    alert.showAndWait();
   }
 
   @FXML
-  private void handleClose(ActionEvent event) throws IOException {
+  private void handleClose(ActionEvent event)
+      throws IOException {
+
     FXMLLoader loader = new FXMLLoader(
-        getClass().getResource("/com/auction/fxml/sell.fxml"));
+        getClass().getResource(
+            "/com/auction/fxml/sell.fxml"));
 
     Parent root = loader.load();
+
     Scene scene = ((Node) event.getSource()).getScene();
     scene.setRoot(root);
   }

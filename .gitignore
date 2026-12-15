@@ -79,3 +79,4 @@ build/
 
 ### Local SQLite databases and backups ###
 /data/
+/src/main/resources/com/auction/image/image(3).png

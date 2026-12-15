@@ -281,3 +281,211 @@
     -fx-text-fill: white;
 }
 
+/* SELL FORM - RADIO BUTTON */
+
+.sell-radio-button {
+    -fx-font-family: "Inter";
+    -fx-font-size: 14px;
+    -fx-text-fill: #171717;
+    -fx-cursor: hand;
+    -fx-label-padding: 0 0 0 8;
+    -fx-focus-color: transparent;
+    -fx-faint-focus-color: transparent;
+}
+
+.sell-radio-button .radio {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 50%;
+    -fx-border-color: #BDBDBD;
+    -fx-border-width: 1.2;
+    -fx-border-radius: 50%;
+    -fx-padding: 4;
+    -fx-effect: null;
+}
+
+.sell-radio-button .dot {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 50%;
+    -fx-padding: 4;
+}
+
+.sell-radio-button:hover .radio {
+    -fx-background-color: #F5F2EB;
+    -fx-border-color: #142B50;
+}
+
+.sell-radio-button:selected .radio {
+    -fx-background-color: #FFFFFF;
+    -fx-border-color: #142B50;
+}
+
+.sell-radio-button:selected .dot {
+    -fx-background-color: #142B50;
+}
+
+.sell-radio-button:focused .radio {
+    -fx-border-color: #142B50;
+}
+
+/* SELL FORM - PHOTO PREVIEW */
+
+.sell-photo-card {
+    -fx-background-color: #FFFFFF;
+    -fx-border-color: #D6D2C9;
+    -fx-border-width: 1;
+    -fx-border-radius: 0;
+}
+
+.sell-photo-card-cover {
+    -fx-border-color: #142B50;
+}
+
+.sell-photo-image-box {
+    -fx-background-color: #F5F2EB;
+}
+
+.sell-photo-remove-button {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 0;
+    -fx-font-family: "Inter";
+    -fx-font-size: 16px;
+    -fx-text-fill: #171717;
+    -fx-padding: 0;
+    -fx-cursor: hand;
+}
+
+.sell-photo-remove-button:hover {
+    -fx-background-color: #142B50;
+    -fx-text-fill: #FFFFFF;
+}
+
+.sell-cover-badge {
+    -fx-background-color: #142B50;
+    -fx-text-fill: #FFFFFF;
+    -fx-font-family: "Inter";
+    -fx-font-size: 10px;
+    -fx-padding: 5 8 5 8;
+}
+/* SELL FORM - PHOTOGRAPHY GUIDELINES */
+
+.sell-guidelines-dialog {
+    -fx-background-color: #FFFFFF;
+    -fx-padding: 24;
+}
+
+.sell-guidelines-brand {
+    -fx-font-family: "Inter";
+    -fx-font-size: 12px;
+    -fx-text-fill: #142B50;
+}
+
+.sell-guidelines-title {
+    -fx-font-family: "Bodoni Moda 28pt";
+    -fx-font-size: 30px;
+    -fx-text-fill: #171717;
+}
+
+.sell-guidelines-heading {
+    -fx-font-family: "Inter";
+    -fx-font-size: 14px;
+    -fx-font-weight: 600;
+    -fx-text-fill: #171717;
+}
+
+.sell-guidelines-text {
+    -fx-font-family: "Inter";
+    -fx-font-size: 13px;
+    -fx-text-fill: #666666;
+}
+
+.sell-guidelines-number {
+    -fx-background-color: #F5F2EB;
+    -fx-font-family: "Cormorant Garamond";
+    -fx-font-size: 22px;
+    -fx-text-fill: #142B50;
+    -fx-min-width: 42;
+    -fx-min-height: 42;
+    -fx-alignment: center;
+}
+
+.sell-guidelines-button {
+    -fx-background-color: #142B50;
+    -fx-background-radius: 0;
+    -fx-font-family: "Inter";
+    -fx-font-size: 13px;
+    -fx-text-fill: #FFFFFF;
+    -fx-pref-width: 140;
+    -fx-pref-height: 42;
+    -fx-cursor: hand;
+}
+
+.sell-guidelines-button:hover {
+    -fx-background-color: #203D65;
+}
+/* SELL FORM - VALIDATION */
+
+.sell-field-error {
+    -fx-border-color: #B54444 !important;
+    -fx-border-width: 1 !important;
+}
+
+.sell-validation-message {
+    -fx-font-family: "Inter";
+    -fx-font-size: 13px;
+    -fx-text-fill: #B54444;
+    -fx-wrap-text: true;
+}
+/* SELL FORM - FLAT TEXT AREA */
+
+.sell-text-area {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+
+    -fx-border-color: #BDBDBD;
+    -fx-border-width: 1;
+    -fx-border-radius: 0;
+
+    -fx-font-family: "Inter";
+    -fx-font-size: 14px;
+    -fx-font-weight: normal;
+
+    -fx-text-fill: #171717;
+    -fx-prompt-text-fill: #888888;
+
+    -fx-focus-color: transparent;
+    -fx-faint-focus-color: transparent;
+
+    -fx-padding: 0;
+    -fx-effect: null;
+}
+
+.sell-text-area .scroll-pane,
+.sell-text-area .scroll-pane:focused,
+.sell-text-area .scroll-pane .viewport,
+.sell-text-area .scroll-pane .corner {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-padding: 0;
+    -fx-effect: null;
+}
+
+.sell-text-area .content,
+.sell-text-area:focused .content {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-border-width: 0;
+    -fx-padding: 12 14 12 14;
+    -fx-effect: null;
+}
+
+.sell-text-area:focused {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-border-color: #142B50;
+    -fx-effect: null;
+}
