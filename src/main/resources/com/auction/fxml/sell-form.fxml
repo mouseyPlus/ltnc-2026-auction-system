@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.control.Separator?>
+<?import javafx.scene.image.Image?>
+<?import javafx.scene.image.ImageView?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.shape.Circle?>
+<?import javafx.scene.text.Font?>
+
+<BorderPane maxHeight="1.7976931348623157E308" maxWidth="1.7976931348623157E308" minHeight="500.0" minWidth="700.0" prefHeight="900.0" prefWidth="1440.0" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.auction.controller.SellFormController">
+   <top>
+      <VBox prefHeight="200.0" prefWidth="100.0" BorderPane.alignment="CENTER">
+         <children>
+            <HBox maxWidth="1.7976931348623157E308" minHeight="-Infinity" prefHeight="80.0" spacing="20.0" style="-fx-background-color: #FFFFFF; -fx-border-color: transparent transparent #E5E5E5 transparent; -fx-border-image-width: 0 0 1 0;">
+               <children>
+                  <Label text="AUCTIONFLOW" textFill="#142b50">
+                     <font>
+                        <Font name="Bodoni Moda 28pt Regular" size="30.0" />
+                     </font>
+                  </Label>
+                  <Region prefHeight="200.0" prefWidth="200.0" HBox.hgrow="ALWAYS" />
+                  <Button fx:id="closeButton" mnemonicParsing="false" onAction="#handleClose" prefHeight="34.0" prefWidth="34.0" style="-fx-background-color: transparent; -fx-padding: 0; -fx-cursor: hand;">
+                     <graphic>
+                        <ImageView fitHeight="34.0" fitWidth="34.0" pickOnBounds="true" preserveRatio="true">
+                           <image>
+                              <Image url="@../image/x.png" />
+                           </image>
+                        </ImageView>
+                     </graphic>
+                  </Button>
+               </children>
+               <padding>
+                  <Insets left="20.0" right="15.0" top="15.0" />
+               </padding>
+            </HBox>
+            <Separator prefWidth="200.0" />
+            <HBox alignment="TOP_CENTER" fillHeight="false" maxHeight="110.0" minHeight="110.0" prefHeight="110.0" prefWidth="200.0" style="-fx-background-color: #FFFFFF;">
+               <padding>
+                  <Insets bottom="16.0" top="16.0" />
+               </padding>
+               <children>
+                  <VBox alignment="TOP_CENTER" maxWidth="110.0" minWidth="110.0" prefHeight="200.0" prefWidth="110.0" spacing="10.0">
+                     <children>
+                        <StackPane maxHeight="34.0" maxWidth="34.0" minHeight="34.0" minWidth="34.0" prefHeight="34.0" prefWidth="34.0">
+                           <children>
+                              <Circle fx:id="step1Circle" fill="#142b50" radius="17.0" stroke="#142b50" strokeType="INSIDE" />
+                              <Label fx:id="step1Number" text="1" textFill="WHITE">
+                                 <font>
+                                    <Font name="Inter 18pt Regular" size="14.0" />
+                                 </font>
+                              </Label>
+                           </children>
+                        </StackPane>
+                        <Label fx:id="step1Label" style="-fx-font-weight: 600;" text="Type" textFill="#142b50">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="13.0" />
+                           </font>
+                        </Label>
+                     </children>
+                  </VBox>
+                  <Region fx:id="step1Line" maxHeight="1.0" maxWidth="130.0" minHeight="1.0" minWidth="130.0" prefHeight="1.0" prefWidth="130.0" style="-fx-background-color: #D6D2C9;" HBox.hgrow="NEVER">
+                     <HBox.margin>
+                        <Insets left="-30.0" right="-30.0" top="16.5" />
+                     </HBox.margin>
+                  </Region>
+                  <VBox alignment="TOP_CENTER" maxWidth="110.0" minWidth="110.0" prefHeight="200.0" prefWidth="110.0" spacing="10.0">
+                     <children>
+                        <StackPane maxHeight="34.0" maxWidth="34.0" minHeight="34.0" minWidth="34.0" prefHeight="34.0" prefWidth="34.0">
+                           <children>
+                              <Circle fx:id="step2Circle" fill="WHITE" radius="17.0" stroke="#bdbdbd" strokeType="INSIDE" />
+                              <Label fx:id="step2Number" text="2" textFill="#888888">
+                                 <font>
+                                    <Font name="Inter 18pt Regular" size="14.0" />
+                                 </font>
+                              </Label>
+                           </children>
+                        </StackPane>
+                        <Label fx:id="step2Label" style="-fx-font-weight: 600;" text="Details" textFill="#888888">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="13.0" />
+                           </font>
+                        </Label>
+                     </children>
+                  </VBox>
+                  <Region fx:id="step2Line" maxHeight="1.0" maxWidth="130.0" minHeight="1.0" minWidth="130.0" prefHeight="1.0" prefWidth="130.0" style="-fx-background-color: #D6D2C9;" HBox.hgrow="NEVER">
+                     <HBox.margin>
+                        <Insets left="-30.0" right="-30.0" top="16.5" />
+                     </HBox.margin>
+                  </Region>
+                  <VBox alignment="TOP_CENTER" maxWidth="110.0" minWidth="110.0" prefHeight="200.0" prefWidth="110.0" spacing="10.0">
+                     <children>
+                        <StackPane maxHeight="34.0" maxWidth="34.0" minHeight="34.0" minWidth="34.0" prefHeight="34.0" prefWidth="34.0">
+                           <children>
+                              <Circle fx:id="step3Circle" fill="WHITE" radius="17.0" stroke="#bdbdbd" strokeType="INSIDE" />
+                              <Label fx:id="step3Number" text="3" textFill="#888888">
+                                 <font>
+                                    <Font name="Inter 18pt Regular" size="14.0" />
+                                 </font>
+                              </Label>
+                           </children>
+                        </StackPane>
+                        <Label fx:id="step3Label" style="-fx-font-weight: 600;" text="Auction Session" textFill="#888888">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="13.0" />
+                           </font>
+                        </Label>
+                     </children>
+                  </VBox>
+                  <Region fx:id="step3Line" maxHeight="1.0" maxWidth="130.0" minHeight="1.0" minWidth="130.0" prefHeight="1.0" prefWidth="130.0" style="-fx-background-color: #D6D2C9;">
+                     <HBox.margin>
+                        <Insets left="-30.0" right="-30.0" top="16.5" />
+                     </HBox.margin>
+                  </Region>
+                  <VBox alignment="TOP_CENTER" maxWidth="110.0" minWidth="110.0" prefHeight="200.0" prefWidth="110.0" spacing="10.0">
+                     <children>
+                        <StackPane maxHeight="34.0" maxWidth="34.0" minHeight="34.0" minWidth="34.0" prefHeight="34.0" prefWidth="34.0">
+                           <children>
+                              <Circle fx:id="step4Circle" fill="WHITE" radius="17.0" stroke="#bdbdbd" strokeType="INSIDE" />
+                              <Label fx:id="step4Number" text="4" textFill="#888888">
+                                 <font>
+                                    <Font name="Inter 18pt Regular" size="14.0" />
+                                 </font>
+                              </Label>
+                           </children>
+                        </StackPane>
+                        <Label fx:id="step4Label" style="-fx-font-weight: 600;" text="Review" textFill="#888888">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="13.0" />
+                           </font>
+                        </Label>
+                     </children>
+                  </VBox>
+               </children>
+            </HBox>
+            <Separator prefWidth="200.0" />
+         </children>
+      </VBox>
+   </top>
+   <center>
+      <ScrollPane fitToWidth="true" hbarPolicy="NEVER" maxHeight="1.7976931348623157E308" maxWidth="1.7976931348623157E308" minHeight="0.0" minWidth="0.0" style="-fx-background-color: transparent; -fx-padding: 0;" styleClass="main-scroll-pane" BorderPane.alignment="TOP_CENTER">
+         <content>
+            <StackPane alignment="TOP_CENTER" maxHeight="1.7976931348623157E308" maxWidth="1.7976931348623157E308" minHeight="0.0" minWidth="0.0" style="-fx-background-color: #ffffff;">
+               <children>
+                  <VBox fx:id="stepContentBox" alignment="TOP_CENTER" maxHeight="-Infinity" maxWidth="760.0" minWidth="0.0" prefWidth="760.0" StackPane.alignment="TOP_CENTER" />
+               </children>
+            </StackPane>
+         </content>
+      </ScrollPane>
+   </center>
+   <bottom>
+      <HBox alignment="CENTER_LEFT" fillHeight="false" maxHeight="90.0" maxWidth="1.7976931348623157E308" minHeight="90.0" minWidth="0.0" prefHeight="90.0" spacing="16.0" style="-fx-background-color: #ffffff; -fx-border-color: #D6D2C9; -fx-border-width: 1 0 0 0;" BorderPane.alignment="CENTER">
+         <padding>
+            <Insets bottom="20.0" left="60.0" right="60.0" top="20.0" />
+         </padding>
+         <children>
+            <Button fx:id="saveDraftButton" focusTraversable="false" maxWidth="-Infinity" minWidth="-Infinity" mnemonicParsing="false" prefHeight="48.0" prefWidth="120.0" style="-fx-background-color: transparent; -fx-underline: true; -fx-cursor: hand; -fx-padding: 0;" text="Save as draft" textFill="#142b50" HBox.hgrow="NEVER">
+               <font>
+                  <Font name="Inter 18pt Regular" size="14.0" />
+               </font>
+            </Button>
+            <Region maxWidth="1.7976931348623157E308" minWidth="0.0" prefHeight="200.0" prefWidth="0.0" HBox.hgrow="ALWAYS" />
+            <Button fx:id="backButton" alignment="CENTER" disable="true" focusTraversable="false" maxHeight="-Infinity" maxWidth="-Infinity" minHeight="-Infinity" minWidth="-Infinity" mnemonicParsing="false" prefHeight="48.0" prefWidth="130.0" style="-fx-background-color: #ffffff; -fx-background-radius: 0; -fx-border-color: #142B50; -fx-border-width: 1; -fx-border-radius: 0; -fx-cursor: hand;" text="← BACK" textFill="#142b50" HBox.hgrow="NEVER">
+               <font>
+                  <Font name="Inter 18pt Regular" size="13.0" />
+               </font>
+            </Button>
+            <Button fx:id="continueButton" alignment="CENTER" focusTraversable="false" maxHeight="-Infinity" maxWidth="-Infinity" minHeight="-Infinity" minWidth="-Infinity" mnemonicParsing="false" prefHeight="48.0" prefWidth="180.0" style="-fx-background-color: #142B50; -fx-background-radius: 0; -fx-cursor: hand;" text="CONTINUE →" textFill="WHITE" HBox.hgrow="NEVER">
+               <font>
+                  <Font name="Inter 18pt Regular" size="13.0" />
+               </font>
+            </Button>
+         </children></HBox>
+   </bottom>
+</BorderPane>

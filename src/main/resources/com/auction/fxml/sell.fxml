@@ -14,7 +14,6 @@
 <?import javafx.scene.layout.VBox?>
 <?import javafx.scene.text.Font?>
 
-
 <BorderPane prefHeight="900.0" prefWidth="1440.0" style="-fx-background-color: #FFFFFF;" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.auction.controller.SellController">
    <top>
       <HBox alignment="CENTER_LEFT" maxHeight="80.0" minHeight="80.0" prefHeight="80.0" spacing="24.0" style="-fx-background-color: #FFFFFF; -fx-border-color: transparent transparent #E5E5E5 transparent;" BorderPane.alignment="CENTER">
@@ -141,7 +140,7 @@
                                           <Font name="Inter 18pt Regular" size="11.0" />
                                        </font>
                                     </Label>
-                                    <Label style="-fx-font-weight: 600;" text="Describe your item" textFill="#171717" wrapText="true">
+                                    <Label text="Describe your item" textFill="#171717" wrapText="true">
                                        <font>
                                           <Font name="Cormorant Garamond Regular" size="30.0" />
                                        </font>
@@ -169,7 +168,7 @@
                                           <Font name="Inter 18pt Regular" size="11.0" />
                                        </font>
                                     </Label>
-                                    <Label style="-fx-font-weight: 600;" text="Choose your auction" textFill="#171717" wrapText="true">
+                                    <Label text="Choose your auction" textFill="#171717" wrapText="true">
                                        <font>
                                           <Font name="Cormorant Garamond Regular" size="30.0" />
                                        </font>
@@ -197,7 +196,7 @@
                                           <Font name="Inter 18pt Regular" size="11.0" />
                                        </font>
                                     </Label>
-                                    <Label style="-fx-font-weight: 600;" text="Submit your lot" textFill="#171717" wrapText="true">
+                                    <Label text="Submit your lot" textFill="#171717" wrapText="true">
                                        <font>
                                           <Font name="Cormorant Garamond Regular" size="30.0" />
                                        </font>
@@ -288,7 +287,7 @@
                               </HBox>
                            </children>
                         </VBox>
-                        <Button fx:id="startSubmissionButton" minHeight="50.0" mnemonicParsing="false" prefHeight="50.0" prefWidth="300.0" style="-fx-background-color: #142B50; -fx-background-radius: 0; -fx-font-weight: 500; -fx-cursor: hand;" text="START YOUR SUBMISSION    →" textFill="WHITE">
+                        <Button fx:id="startSubmissionButton" minHeight="50.0" mnemonicParsing="false" onAction="#handleStartSubmission" prefHeight="50.0" prefWidth="300.0" style="-fx-background-color: #142B50; -fx-background-radius: 0; -fx-cursor: hand;" text="START YOUR SUBMISSION    →" textFill="WHITE">
                            <VBox.margin>
                               <Insets top="12.0" />
                            </VBox.margin>

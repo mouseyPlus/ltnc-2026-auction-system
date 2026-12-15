@@ -219,3 +219,65 @@
     -fx-background-color: white;
 }
 
+/* Sell form - ComboBox */
+
+.sell-combo-box {
+    -fx-background-color: white;
+    -fx-background-radius: 0;
+    -fx-border-color: #BDBDBD;
+    -fx-border-radius: 0;
+    -fx-border-width: 1;
+    -fx-font-family: "Inter";
+    -fx-font-size: 14px;
+    -fx-padding: 0;
+    -fx-cursor: hand;
+}
+
+.sell-combo-box:hover,
+.sell-combo-box:focused,
+.sell-combo-box:showing {
+    -fx-border-color: #142B50;
+}
+
+.sell-combo-box > .list-cell {
+    -fx-padding: 0 14 0 14;
+    -fx-text-fill: #171717;
+    -fx-background-color: transparent;
+}
+
+.sell-combo-box .arrow-button {
+    -fx-background-color: transparent;
+    -fx-padding: 0 16 0 16;
+}
+
+.sell-combo-box .arrow {
+    -fx-background-color: #142B50;
+}
+
+.sell-combo-box .combo-box-popup .list-view {
+    -fx-background-color: white;
+    -fx-background-insets: 0;
+    -fx-border-color: #D6D2C9;
+    -fx-border-width: 1;
+    -fx-padding: 0;
+    -fx-effect: null;
+}
+
+.sell-combo-box .combo-box-popup .list-cell {
+    -fx-background-color: white;
+    -fx-text-fill: #171717;
+    -fx-font-family: "Inter";
+    -fx-font-size: 14px;
+    -fx-padding: 12 16 12 16;
+}
+
+.sell-combo-box .combo-box-popup .list-cell:hover {
+    -fx-background-color: #F5F2EB;
+    -fx-text-fill: #142B50;
+}
+
+.sell-combo-box .combo-box-popup .list-cell:selected {
+    -fx-background-color: #142B50;
+    -fx-text-fill: white;
+}
+

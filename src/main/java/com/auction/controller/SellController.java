@@ -20,4 +20,28 @@ public class SellController {
     Scene scene = ((Node) event.getSource()).getScene();
     scene.setRoot(root);
   }
+
+  @FXML
+  private void handleStartSubmission(ActionEvent event) {
+    System.out.println("START SUBMISSION CLICKED");
+
+    try {
+      FXMLLoader loader = new FXMLLoader(
+          getClass().getResource("/com/auction/fxml/sell-form.fxml"));
+
+      System.out.println("Loading sell-form.fxml...");
+
+      Parent root = loader.load();
+
+      System.out.println("FXML loaded successfully");
+
+      Scene scene = ((Node) event.getSource()).getScene();
+      scene.setRoot(root);
+
+      System.out.println("Navigation successful");
+
+    } catch (Exception e) {
+      e.printStackTrace();
+    }
+  }
 }
