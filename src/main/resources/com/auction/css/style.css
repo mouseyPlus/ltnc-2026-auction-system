@@ -489,3 +489,288 @@
     -fx-border-color: #142B50;
     -fx-effect: null;
 }
+
+/* SELL - Auction date picker */
+
+.sell-date-picker {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-border-color: #BDBDBD;
+    -fx-border-width: 1;
+    -fx-border-radius: 0;
+    -fx-padding: 0;
+}
+
+.sell-date-picker > .text-field {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-border-width: 0;
+    -fx-font-family: "Inter 18pt";
+    -fx-font-size: 14px;
+    -fx-text-fill: #171717;
+    -fx-prompt-text-fill: #888888;
+    -fx-padding: 0 14 0 14;
+}
+
+.sell-date-picker > .arrow-button {
+    -fx-background-color: #F5F2EB;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-padding: 0 14 0 14;
+    -fx-cursor: hand;
+}
+
+.sell-date-picker > .arrow-button > .arrow {
+    -fx-background-color: #142B50;
+}
+
+.sell-date-picker:focused {
+    -fx-border-color: #142B50;
+}
+
+.sell-date-picker > .arrow-button:hover {
+    -fx-background-color: #EAE6DF;
+}
+
+/* SELL - Auction session card */
+
+.auction-session-card {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 0;
+    -fx-border-color: #D6D2C9;
+    -fx-border-width: 1;
+    -fx-border-radius: 0;
+}
+
+.auction-session-card:hover {
+    -fx-border-color: #142B50;
+    -fx-background-color: #FAF9F6;
+}
+
+.auction-session-card-selected {
+    -fx-background-color: #F5F2EB;
+    -fx-border-color: #142B50;
+}
+
+.auction-session-card-full {
+    -fx-background-color: #F5F5F5;
+    -fx-border-color: #D6D2C9;
+    -fx-cursor: default;
+}
+
+.auction-session-card-full:hover {
+    -fx-background-color: #F5F5F5;
+    -fx-border-color: #D6D2C9;
+}
+
+/* SELL - Session capacity progress bar */
+
+.session-capacity-bar {
+    -fx-padding: 0;
+    -fx-background-insets: 0;
+}
+
+.session-capacity-bar > .track {
+    -fx-background-color: #E5E5E5;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+}
+
+.session-capacity-bar > .bar {
+    -fx-background-color: #142B50;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-padding: 0;
+}
+
+.auction-session-card-full .session-capacity-bar > .bar {
+    -fx-background-color: #999999;
+}
+
+
+/* SELL - Session selection radio button */
+
+.session-select-radio {
+    -fx-padding: 0;
+    -fx-background-color: transparent;
+    -fx-focus-color: transparent;
+    -fx-faint-focus-color: transparent;
+    -fx-cursor: hand;
+}
+
+.session-select-radio > .radio {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 50%;
+    -fx-border-color: #142B50;
+    -fx-border-radius: 50%;
+    -fx-border-width: 1;
+    -fx-padding: 4;
+}
+
+.session-select-radio > .radio > .dot {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 50%;
+    -fx-padding: 5;
+}
+
+.session-select-radio:selected > .radio > .dot {
+    -fx-background-color: #142B50;
+}
+
+.session-select-radio:disabled {
+    -fx-opacity: 0.5;
+    -fx-cursor: default;
+}
+
+/* SELL - Auction calendar */
+
+/* SELL - Auction calendar */
+
+.sell-date-picker .date-picker-popup {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 0;
+    -fx-border-color: #D6D2C9;
+    -fx-border-width: 1;
+    -fx-padding: 10;
+}
+
+.sell-date-picker .month-year-pane {
+    -fx-background-color: #F5F2EB;
+    -fx-padding: 14 8 14 8;
+    -fx-spacing: 10;
+}
+
+.sell-date-picker .month-year-pane .label {
+    -fx-font-family: "Inter 18pt";
+    -fx-font-size: 15px;
+    -fx-font-weight: 500;
+    -fx-text-fill: #142B50;
+}
+
+.sell-date-picker .calendar-grid {
+    -fx-hgap: 5;
+    -fx-vgap: 5;
+    -fx-padding: 10 0 5 0;
+}
+
+.sell-date-picker .day-name-cell {
+    -fx-font-family: "Inter 18pt";
+    -fx-font-size: 12px;
+    -fx-text-fill: #888888;
+    -fx-pref-width: 42px;
+    -fx-pref-height: 30px;
+}
+
+.sell-date-picker .day-cell {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 3;
+    -fx-border-color: transparent;
+
+    -fx-font-family: "Inter 18pt";
+    -fx-font-size: 14px;
+    -fx-text-fill: #171717;
+
+    -fx-min-width: 42px;
+    -fx-pref-width: 42px;
+    -fx-min-height: 40px;
+    -fx-pref-height: 40px;
+
+    -fx-padding: 5;
+    -fx-cursor: hand;
+}
+
+.sell-date-picker .day-cell:hover {
+    -fx-background-color: #F5F2EB;
+}
+
+.sell-date-picker .auction-available-day {
+    -fx-background-color: #E3E9F2;
+    -fx-text-fill: #142B50;
+    -fx-font-weight: bold;
+}
+
+.sell-date-picker .day-cell.today {
+    -fx-border-color: #142B50;
+    -fx-border-radius: 3;
+}
+
+.sell-date-picker .day-cell:selected {
+    -fx-background-color: #142B50;
+    -fx-text-fill: #FFFFFF;
+}
+
+.sell-date-picker .day-cell:disabled {
+    -fx-opacity: 0.35;
+    -fx-cursor: default;
+}
+
+.sell-date-picker .previous-month,
+.sell-date-picker .next-month {
+    -fx-text-fill: #BBBBBB;
+}
+
+.sell-date-picker .spinner .button {
+    -fx-background-color: transparent;
+    -fx-padding: 8;
+    -fx-cursor: hand;
+}
+
+.sell-date-picker .spinner .button:hover {
+    -fx-background-color: #E3E9F2;
+}
+
+/* SELL - Confirmation checkbox */
+
+.sell-confirmation-checkbox {
+    -fx-font-family: "Inter 18pt";
+    -fx-font-size: 14px;
+    -fx-text-fill: #171717;
+    -fx-cursor: hand;
+    -fx-label-padding: 0 0 0 10;
+}
+
+.sell-confirmation-checkbox > .box {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 2;
+    -fx-border-color: #142B50;
+    -fx-border-radius: 2;
+    -fx-border-width: 1;
+    -fx-padding: 4;
+}
+
+.sell-confirmation-checkbox > .box > .mark {
+    -fx-background-color: transparent;
+    -fx-padding: 5;
+}
+
+.sell-confirmation-checkbox:hover > .box {
+    -fx-background-color: #F5F2EB;
+}
+
+.sell-confirmation-checkbox:selected > .box {
+    -fx-background-color: #142B50;
+}
+
+.sell-confirmation-checkbox:selected > .box > .mark {
+    -fx-background-color: #FFFFFF;
+}
+
+/* SELL - Review photo gallery */
+
+.review-thumbnail {
+    -fx-background-color: #F5F2EB;
+    -fx-border-color: #D6D2C9;
+    -fx-border-width: 1;
+    -fx-padding: 1;
+}
+
+.review-thumbnail-cover {
+    -fx-border-color: #142B50;
+    -fx-border-width: 2;
+}

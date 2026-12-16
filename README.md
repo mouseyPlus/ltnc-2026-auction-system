@@ -1,110 +1,374 @@
-# Online Auction System - Hệ thống Đấu giá trực tuyến
+# Online Auction System
 
-> **Bài tập lớn môn Lập trình nâng cao (Học kỳ I, 2026 - 2027)**  
-> **Trường Đại học Công nghệ - ĐHQGHN (VNU-UET)**
+**Hệ thống đấu giá trực tuyến** — Bài tập lớn môn Lập trình nâng cao (LTNC).
 
-[![Java CI with Maven](https://github.com/mouseyPlus/ltnc-2026-auction-system/actions/workflows/maven-ci.yml/badge.svg)](https://github.com/mouseyPlus/ltnc-2026-auction-system/actions)
-![Java Version](https://img.shields.io/badge/Java-17%2B-blue.svg)
-![JavaFX](https://img.shields.io/badge/JavaFX-17.0.2-orange.svg)
-![License](https://img.shields.io/badge/License-MIT-green.svg)
+## 1. Giới thiệu
 
----
+Online Auction System là ứng dụng đấu giá trực tuyến được xây dựng theo kiến trúc **Client–Server**, cho phép nhiều người dùng kết nối tới máy chủ để theo dõi và tham gia các phiên đấu giá.
 
-## Giới thiệu tổng quan
+Thay vì mua bán theo giá cố định, người mua có thể cạnh tranh bằng cách đưa ra các mức giá khác nhau trong khoảng thời gian quy định. Máy chủ chịu trách nhiệm xử lý nghiệp vụ đấu giá, kiểm tra tính hợp lệ của lượt đặt giá, quản lý trạng thái phiên và lưu trữ dữ liệu tập trung.
 
-Hệ thống Đấu giá trực tuyến (Online Auction System) là ứng dụng theo kiến trúc **Client-Server** cho phép nhiều người dùng tham gia đấu giá các sản phẩm theo thời gian thực (Realtime). 
+Hệ thống được phát triển bằng Java, sử dụng JavaFX cho giao diện đồ họa, TCP Socket cho giao tiếp mạng và SQLite để lưu trữ dữ liệu.
 
-Hệ thống được phát triển bằng ngôn ngữ **Java**, xây dựng giao diện đồ họa người dùng bằng **JavaFX**, áp dụng mô hình kiến trúc **MVC**, giao tiếp qua **Java Socket** và quản lý phụ thuộc bằng **Maven**.
+### Phạm vi hệ thống
 
----
+Hệ thống hướng tới ba nhóm vai trò:
 
-## Chức năng hệ thống
+- **Bidder:** Người tham gia đấu giá và đặt giá cho sản phẩm.
+- **Seller:** Người sở hữu và đưa sản phẩm lên đấu giá.
+- **Admin:** Quản trị viên hệ thống.
 
-### Chức năng bắt buộc (Mandatory)
-* **Quản lý người dùng (User Management):** Phân quyền vai trò người dùng bao gồm `Bidder` (Người mua), `Seller` (Người bán) và `Admin` (Quản trị viên).
-* **Quản lý sản phẩm (Product Management):** Đăng mới, chỉnh sửa, xóa và quản lý trạng thái các mặt hàng đấu giá (Điện tử, Nghệ thuật, Phương tiện...).
-* **Tham gia đấu giá (Bidding Engine):** Đặt giá realtime, kiểm tra tính hợp lệ của bước giá, cập nhật người dẫn đầu tự động.
-* **Kết thúc phiên đấu giá:** Tự động đóng phiên khi hết thời gian, chuyển trạng thái phiên (`OPEN` $\rightarrow$ `RUNNING` $\rightarrow$ `FINISHED`, hoặc `CANCELED`) và xác định người thắng cuộc. Trạng thái thanh toán của đơn hàng được quản lý riêng.
-* **Xử lý đồng thời (Concurrency Handling):** Đảm bảo an toàn luồng (Thread-safe) tránh race condition, lost update khi nhiều người dùng cùng bấm đặt giá tại một mốc thời gian.
-* **Realtime Updates:** Cập nhật thông tin phiên đấu giá tới tất cả các Client đang theo dõi ngay lập tức thông qua giao tiếp Socket + Observer Pattern.
-* **Xử lý ngoại lệ & Kiểm thử:** Xây dựng bộ Custom Exceptions chuyên biệt và viết Unit Test (JUnit 5) đảm bảo logic nghiệp vụ hoạt động chính xác.
+Các sản phẩm được chia thành ba danh mục chính: Art, Jewelry và Vehicles.
 
-### Chức năng nâng cao (Advanced Features)
-* **Auto-Bidding:** Tự động trả giá hộ người dùng dựa trên `maxBid` và `increment` thiết lập trước.
-* **Anti-Sniping Algorithm:** Tự động gia hạn thời gian phiên đấu giá thêm $Y$ giây nếu có lượt đặt giá mới trong $X$ giây cuối.
-* **Bid History Visualization:** Hiển thị biểu đồ đường (LineChart) diễn biến giá theo thời gian thực.
+Một Auction Session có thể chứa nhiều sản phẩm đấu giá độc lập (Auction Lots), với lịch đấu giá và giới hạn số lượng sản phẩm được đăng ký chung.
 
----
+## 2. Công nghệ sử dụng
 
-## Kiến trúc hệ thống & Design Patterns
+| Thành phần | Công nghệ |
+|---|---|
+| Ngôn ngữ lập trình | Java 25 |
+| Giao diện đồ họa | JavaFX 25.0.4, FXML, CSS |
+| Lập trình mạng | Java TCP Socket |
+| Giao thức dữ liệu | JSON (Gson), newline-delimited messages |
+| Cơ sở dữ liệu | SQLite |
+| Database Driver | SQLite JDBC 3.49.1.0 |
+| Build Tool | Apache Maven |
+| Unit Testing | JUnit 5 |
+| Code Convention | Checkstyle – Google Java Style |
+| CI/CD | GitHub Actions |
 
-### 1. Mô hình Client - Server & MVC
-* **Server:** Tiếp nhận các kết nối Socket, quản lý luồng đồng thời, xử lý logic nghiệp vụ đấu giá, lưu trữ dữ liệu (Serialization) và điều phối các bản tin Realtime.
-* **Client:** Giao diện JavaFX thiết kế theo mô hình **MVC** (FXML View - Controller - Model), gửi yêu cầu và nhận phản hồi từ Server qua Socket.
+### Yêu cầu môi trường
 
-### 2. Design Patterns áp dụng
-* **Singleton Pattern:** Quản lý trung tâm dữ liệu `AuctionManager` và kết nối Server.
-* **Factory Method Pattern:** Khởi tạo linh hoạt các đối tượng mặt hàng (`Electronics`, `Art`, `Vehicle`).
-* **Observer Pattern:** Phát thông báo (notify) đến tất cả các Client khi có cập nhật giá mới hoặc thay đổi trạng thái phiên.
+Trước khi chạy dự án, cần cài đặt:
 
----
+- **JDK 25** hoặc phiên bản tương thích với Java 25.
+- **Apache Maven**.
+- Git để tải source code.
 
-## Công nghệ & Thư viện sử dụng
+Kiểm tra môi trường:
 
-* **Ngôn ngữ:** Java 17+
-* **Giao diện:** JavaFX 17, SceneBuilder (FXML)
-* **Lập trình mạng:** Java Sockets, Multi-threading (`ReentrantLock`, `synchronized`)
-* **Lưu trữ dữ liệu:** Java Object Serialization / File I/O
-* **Build Tool:** Apache Maven
-* **Kiểm thử & CI/CD:** JUnit 5, Checkstyle (Google Java Style), GitHub Actions
+```bash
+java -version
+mvn -version
+```
 
----
+## 3. Cấu trúc dự án
 
-## Cấu trúc thư mục dự án
+Dự án sử dụng cấu trúc Maven tiêu chuẩn, phân chia các thành phần theo chức năng.
 
 ```text
-online-auction-system/
+ltnc-2026-auction-system/
+│
 ├── .github/
 │   └── workflows/
-│       └── maven-ci.yml        # Cấu hình GitHub Actions (CI/CD)
+│       ├── ci.yml
+│       └── maven.yml
+│
+├── docs/
+│   ├── contracts/              # Network integration contracts
+│   └── database/               # Database design and persistence contracts
+│
 ├── src/
 │   ├── main/
 │   │   ├── java/com/auction/
-│   │   │   ├── model/          # Domain Entities (User, Item, Auction, Bid...)
-│   │   │   ├── view/           # Giao diện FXML
-│   │   │   ├── controller/     # JavaFX Controller
-│   │   │   ├── network/        # Socket Client & Server Handler
-│   │   │   ├── exception/      # Custom Exceptions (InvalidBidException...)
-│   │   │   └── util/           # Data Persistence (Serialization, File I/O)
-│   │   └── resources/          # File FXML, CSS, Image, Checkstyle config
-│   └── test/                   # Unit Tests với JUnit 5
-├── pom.xml                     # Quản lý dependencies Maven
+│   │   │   ├── controller/     # JavaFX Controllers
+│   │   │   ├── database/       # Database Connection and DAO
+│   │   │   ├── enums/          # System enumerations
+│   │   │   ├── exceptions/     # Custom Exceptions
+│   │   │   ├── factory/        # Item Factory
+│   │   │   ├── manager/        # Auction Manager
+│   │   │   ├── model/          # Domain Models
+│   │   │   ├── network/        # TCP Client, Server and Protocol
+│   │   │   ├── pattern/        # Observer-related components
+│   │   │   ├── service/        # Business Logic and Authentication
+│   │   │   ├── ui/             # UI Models and Client Services
+│   │   │   ├── Main.java       # Client Entry Point
+│   │   │   └── ServerMain.java # Server Entry Point
+│   │   │
+│   │   └── resources/
+│   │       ├── db/
+│   │       │   └── schema.sql
+│   │       └── com/auction/
+│   │           ├── fxml/       # JavaFX Views
+│   │           ├── css/        # Stylesheets
+│   │           ├── fonts/      # Application Fonts
+│   │           └── image/      # Application Images
+│   │
+│   └── test/
+│       └── java/
+│           ├── com/auction/    # Unit and Integration Tests
+│           └── service/        # Service Tests
+│
+├── pom.xml
 └── README.md
 ```
 
-# Hướng Dẫn Đóng Góp Mã Nguồn (Contributing Guidelines)
+### Các module chính
 
-Cảm ơn tất cả các thành viên đã tham gia phát triển dự án Online Auction System. Để đảm bảo dự án vận hành mượt mà, mã nguồn sạch đẹp, tránh xung đột (conflict) và đáp ứng đầy đủ tiêu chí chấm điểm của môn học, tất cả thành viên bắt buộc phải tuân thủ quy trình dưới đây.
+- **Controller:** Tiếp nhận và xử lý tương tác từ người dùng trên giao diện JavaFX.
+- **Model:** Chứa các đối tượng nghiệp vụ như User, Item, Auction, Bid và các loại sản phẩm cụ thể.
+- **Network:** Triển khai giao tiếp TCP giữa Client và Server, xử lý kết nối, mã hóa/giải mã thông điệp JSON và quản lý các sự kiện gửi tới Client.
+- **Service:** Chứa logic nghiệp vụ như xác thực tài khoản, kiểm tra lượt đặt giá, quản lý trạng thái và xử lý các thao tác đấu giá.
+- **Database:** Quản lý kết nối SQLite và các thao tác truy xuất dữ liệu thông qua mô hình DAO.
+
+## 4. Kiến trúc hệ thống
+
+Hệ thống được chia thành hai tiến trình chính.
+
+### Client
+
+Client được xây dựng bằng JavaFX theo mô hình MVC.
+
+Các thành phần chính:
+
+- **FXML:** Định nghĩa giao diện.
+- **Controller:** Xử lý sự kiện và tương tác.
+- **UI Service:** Gửi yêu cầu tới Server và chuyển đổi dữ liệu nhận được thành dữ liệu phục vụ giao diện.
+
+Client không truy cập trực tiếp vào cơ sở dữ liệu mà thực hiện giao tiếp thông qua TCP Socket.
+
+### Server
+
+Server chịu trách nhiệm quản lý toàn bộ nghiệp vụ và dữ liệu của hệ thống.
+
+Các thành phần chính:
+
+- **AuctionServer:** Tiếp nhận kết nối từ nhiều Client.
+- **ClientHandler:** Xử lý yêu cầu của từng kết nối.
+- **AuctionServiceGateway:** Trung gian giữa Network và Business Logic.
+- **AuctionService:** Xử lý nghiệp vụ đấu giá.
+- **AuctionScheduler:** Theo dõi thời gian và tự động cập nhật trạng thái phiên.
+- **DAO:** Thực hiện truy vấn và lưu trữ dữ liệu trong SQLite.
+
+### Giao tiếp Client–Server
+
+Hai phía giao tiếp qua TCP Socket với các thông điệp JSON được gửi theo từng dòng.
+
+Mỗi thông điệp bao gồm các thành phần chính:
+
+- `version`: Phiên bản giao thức.
+- `type`: Loại yêu cầu hoặc phản hồi.
+- `requestId`: Định danh yêu cầu.
+- `payload`: Dữ liệu đi kèm.
+
+Server xử lý nhiều kết nối đồng thời và gửi phản hồi tương ứng với từng yêu cầu. Đối với các sự kiện đấu giá realtime, Server có thể chủ động gửi thông báo tới những Client đang theo dõi phiên đấu giá.
+
+## 5. Cơ sở dữ liệu
+
+Hệ thống sử dụng **SQLite** để lưu trữ dữ liệu tập trung tại phía Server.
+
+Cơ sở dữ liệu hiện có các bảng chính:
+
+| Bảng | Chức năng |
+|---|---|
+| `USERS` | Lưu thông tin tài khoản |
+| `USER_ROLES` | Quản lý vai trò người dùng |
+| `ITEMS` | Lưu thông tin sản phẩm |
+| `AUCTION_SESSIONS` | Quản lý các phiên đấu giá và lịch đăng ký sản phẩm |
+| `AUCTIONS` | Lưu các phiên đấu giá của từng sản phẩm |
+| `BIDS` | Lưu lịch sử đặt giá |
+
+### Auction Session và Auction Lot
+
+Một Auction Session đại diện cho một đợt đấu giá có lịch trình và danh mục sản phẩm xác định.
+
+Mỗi sản phẩm được đăng ký vào Session sẽ trở thành một Auction Lot độc lập, có giá khởi điểm, trạng thái và lịch sử đặt giá riêng.
+
+Database áp dụng các ràng buộc nhằm đảm bảo:
+
+- Sản phẩm chỉ được đăng ký vào Session đang mở và còn thời hạn.
+- Danh mục sản phẩm phải phù hợp với Session.
+- Lịch đấu giá của Lot phải đồng nhất với lịch của Session.
+- Số lượng Lot không vượt quá giới hạn của Session (mặc định tối đa 15).
+- Không thể tùy ý thay đổi quan hệ đăng ký sau khi đã được thiết lập.
+
+Database được tự động khởi tạo khi Server khởi động lần đầu. File SQLite mặc định được lưu tại:
+
+```text
+data/auction.db
+```
+
+## 6. Cài đặt và chạy chương trình
+
+Clone repository:
+
+```bash
+git clone https://github.com/mouseyPlus/ltnc-2026-auction-system.git
+cd ltnc-2026-auction-system
+```
+
+### 6.1. Build và kiểm thử
+
+Build và chạy Unit Test:
+
+```bash
+mvn clean test
+```
+
+Chạy Checkstyle riêng:
+
+```bash
+mvn checkstyle:check
+```
+
+### 6.2. Khởi động Server
+
+Mở một Terminal tại thư mục gốc của dự án và chạy:
+
+```bash
+mvn compile org.codehaus.mojo:exec-maven-plugin:3.5.0:java -Dexec.mainClass=com.auction.ServerMain
+```
+
+Server sẽ thực hiện lần lượt:
+
+1. Khởi tạo và kiểm tra cấu trúc database SQLite.
+2. Khởi tạo các DAO và Service cần thiết.
+3. Khởi chạy Auction Scheduler.
+4. Mở TCP Server tại cổng mặc định `8080`.
+5. Chờ các Client kết nối.
+
+Khi Server khởi động thành công, Terminal sẽ hiển thị thông tin cổng đang lắng nghe.
+
+Giữ Terminal này hoạt động trong suốt quá trình sử dụng hệ thống.
+
+### 6.3. Khởi động Client
+
+Sau khi Server đã hoạt động, mở một Terminal khác tại thư mục dự án và chạy:
+
+```bash
+mvn javafx:run
+```
+
+Client sẽ khởi động giao diện JavaFX và kết nối tới Server tại địa chỉ mặc định:
+
+```text
+Host: 127.0.0.1
+Port: 8080
+```
+
+Màn hình Home sẽ tải danh sách phiên đấu giá từ Server.
+
+### 6.4. Chạy nhiều Client
+
+Để mô phỏng nhiều người dùng tham gia hệ thống:
+
+1. Khởi động một Server duy nhất.
+2. Mở Terminal hoặc Run Configuration riêng cho từng Client.
+3. Chạy lệnh `mvn javafx:run` cho mỗi Client.
+4. Các Client sẽ cùng kết nối tới Server thông qua địa chỉ và cổng đã cấu hình.
+
+Server quản lý các kết nối riêng biệt, cho phép nhiều người dùng gửi yêu cầu đồng thời.
+
+Để tắt Server, sử dụng `Ctrl + C` tại Terminal chạy Server.
+
+## 7. Các chức năng hiện có
+
+### 7.1. Giao diện người dùng
+
+| Chức năng | Mô tả |
+|---|---|
+| Home | Hiển thị danh sách đấu giá lấy từ Server |
+| Auction Calendar | Lọc và lựa chọn thời gian theo tháng |
+| Filtering | Lọc theo trạng thái, địa điểm và danh mục |
+| Sign In | Đăng nhập thông qua Server |
+| Sign Up | Đăng ký tài khoản mới |
+| Sell Form | Giao diện nhiều bước hỗ trợ nhập thông tin sản phẩm |
+
+Giao diện Seller hiện hỗ trợ lựa chọn danh mục, nhập thông tin sản phẩm, chọn hình ảnh và lựa chọn phiên đấu giá mẫu. Luồng lưu sản phẩm và xác nhận đăng bán vẫn đang được hoàn thiện.
+
+### 7.2. Backend và Network
+
+| Chức năng | Mô tả |
+|---|---|
+| User Registration | Đăng ký tài khoản và lưu thông tin vào database |
+| Authentication | Xác thực tài khoản thông qua Server |
+| Auction Listing | Truy vấn danh sách phiên đấu giá |
+| Create Auction | Tạo phiên đấu giá cho sản phẩm hợp lệ |
+| Get Auction | Truy vấn thông tin một phiên đấu giá |
+| Join / Leave Auction | Tham gia hoặc rời phiên đấu giá |
+| Place Bid | Xử lý và kiểm tra lượt đặt giá |
+| Auction Scheduler | Tự động cập nhật trạng thái theo thời gian |
+| Realtime Events | Phát thông báo khi giá đấu hoặc trạng thái phiên thay đổi |
+
+Tài khoản đăng ký mới mặc định được gán vai trò `BIDDER`. Server cũng có cơ chế kiểm tra quyền đối với các thao tác yêu cầu vai trò `SELLER` hoặc `ADMIN`.
+
+### 7.3. Các cơ chế nghiệp vụ và xử lý đồng thời
+
+**Bid Validation**
+
+Một lượt đặt giá được kiểm tra dựa trên trạng thái, thời gian của phiên, quyền của người đặt và mức giá hiện tại.
+
+Mức giá mới phải đáp ứng bước giá tối thiểu của hệ thống. Người bán không được đặt giá cho phiên đấu giá của chính mình.
+
+**Concurrent Bidding**
+
+Nghiệp vụ đặt giá sử dụng cơ chế khóa riêng theo từng Auction ID (`ReentrantLock`) để tránh xung đột khi nhiều yêu cầu đặt giá cùng tác động tới một phiên.
+
+Các lượt đặt giá hợp lệ được lưu trữ trước khi phát sự kiện cập nhật.
+
+**Realtime Notification**
+
+Server sử dụng cơ chế đăng ký theo dõi và phát sự kiện qua Socket. Các sự kiện chính bao gồm:
+
+- `AUCTION_STARTED`
+- `BID_UPDATE`
+- `AUCTION_CLOSED`
+
+**Automatic Auction Lifecycle**
+
+Auction Scheduler định kỳ kiểm tra thời gian và tự động chuyển trạng thái:
+
+```text
+OPEN → RUNNING → FINISHED
+```
+
+Các phiên cũng có thể được chuyển sang trạng thái `CANCELED` theo nghiệp vụ.
+
+### 7.4. Kiểm thử và chất lượng mã nguồn
+
+Dự án sử dụng JUnit 5 để kiểm thử các thành phần quan trọng:
+
+- Auction và Bid Models.
+- Database Connection, Schema và Database Initialization.
+- Các DAO quản lý User, Item, Auction và Bid.
+- Authentication và Password Hashing.
+- Network Protocol và xử lý kết nối nhiều Client.
+
+GitHub Actions được thiết lập để tự động build và kiểm thử mã nguồn. Checkstyle được sử dụng để kiểm tra quy chuẩn code theo Google Java Style.
+
+## 8. Design Patterns và nguyên tắc OOP
+
+Các thành phần trong dự án có áp dụng những kỹ thuật và mẫu thiết kế hướng đối tượng:
+
+- **Encapsulation:** Đóng gói dữ liệu và kiểm soát truy cập thông qua các phương thức phù hợp.
+- **Inheritance:** Tổ chức các lớp sản phẩm theo danh mục cụ thể.
+- **Polymorphism:** Sử dụng các kiểu dữ liệu và hành vi chung thông qua lớp cơ sở.
+- **Abstraction:** Tách biệt các interface và tầng xử lý nghiệp vụ.
+
+Các Design Patterns được thể hiện trong mã nguồn:
+
+- **Singleton:** `AuctionManager` quản lý một instance dùng chung.
+- **Factory:** `ItemFactory` hỗ trợ khởi tạo các loại sản phẩm theo danh mục.
+- **Observer / Event Listener:** Cơ chế thông báo thay đổi giá và trạng thái đấu giá tới các Client đang theo dõi.
+
+## 9. Video Demo
+
+**Video demo hệ thống:**
+
+> TODO: Bổ sung đường dẫn video demo sau khi hoàn thành quay và kiểm tra.
+
+Video cần thể hiện quá trình chạy thực tế của Server và nhiều Client, các chức năng chính cũng như những tình huống kỹ thuật quan trọng đã triển khai.
+
+## 10. Hướng phát triển
+
+Một số thành phần có thể tiếp tục được mở rộng:
+
+- Hoàn thiện luồng đăng bán sản phẩm từ giao diện Seller tới Database.
+- Kết nối giao diện lựa chọn Auction Session với dữ liệu thực từ Server.
+- Hoàn thiện màn hình chi tiết sản phẩm và đấu giá trực tiếp.
+- Tích hợp đầy đủ các sự kiện realtime vào giao diện Client.
+- Bổ sung các tính năng nâng cao như Auto-Bidding, Anti-Sniping và biểu đồ lịch sử giá đấu.
 
 ---
 
-## 3 Nguyên Tắc Sinh Tồn (Bắt Buộc)
-
-1. Hiểu 100% mã nguồn do mình đưa lên: Theo quy định của giảng viên, nếu bất kỳ thành viên nào không giải thích được một dòng code bất kỳ trong bài, TOÀN BỘ NHÓM SẼ BỊ 0 ĐIỂM. Hãy đảm bảo bạn hiểu rõ logic (đặc biệt là code tham khảo hoặc sinh bởi AI) trước khi tạo Pull Request.
-2. Commit thường xuyên: Mỗi tuần mỗi cá nhân phải có ít nhất 2–3 commits. Tuyệt đối KHÔNG làm việc offline rồi dồn 1 commit duy nhất vào cuối kỳ.
-3. Không push trực tiếp lên main hoặc dev: Mọi thay đổi đều phải thực hiện trên nhánh tính năng riêng (feature/*) và thông qua Pull Request (PR) có review.
-
----
-
-## Quy Trình Nhánh (Git Branching Strategy)
-
-Dự án áp dụng mô hình Gitflow đơn giản gồm 2 nhánh chính và các nhánh tính năng:
-
-* main: Nhánh sản phẩm ổn định, chỉ merge từ dev vào cuối các cột mốc lớn (Milestones) hoặc khi nộp bài.
-* dev: Nhánh tích hợp chính. Tất cả tính năng mới sau khi review xong sẽ gộp vào đây.
-* Nhánh tính năng / sửa lỗi cá nhân: Xuất phát từ dev và đặt tên theo quy chuẩn:
-  - feature/ten-chuc-nang (VD: feature/login-ui, feature/auto-bidding)
-  - bugfix/ten-loi (VD: bugfix/socket-reconnect-issue)
-  - test/ten-test-case (VD: test/auction-concurrency-junit)
-
----
+*Project developed as part of the Advanced Programming course (LTNC).*

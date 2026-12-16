@@ -1,0 +1,323 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.Cursor?>
+<?import javafx.scene.control.CheckBox?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.Hyperlink?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.Separator?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.image.Image?>
+<?import javafx.scene.image.ImageView?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.TilePane?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.text.Font?>
+
+
+<VBox maxHeight="-Infinity" maxWidth="760.0" minWidth="0.0" prefWidth="760.0" spacing="20.0" style="-fx-background-color: #ffffff;" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.auction.controller.SellReviewController">
+   <padding>
+      <Insets bottom="24.0" left="32.0" right="32.0" top="48.0" />
+   </padding>
+   <children>
+      <Label text="STEP 4 OF 4" textFill="#888888">
+         <font>
+            <Font name="Inter 18pt Regular" size="11.0" />
+         </font>
+      </Label>
+      <Label text="Review your submission" textFill="#171717" wrapText="true">
+         <font>
+            <Font name="Bodoni Moda 28pt Regular" size="40.0" />
+         </font>
+      </Label>
+      <Label text="Please review your item details before submitting your lot." textFill="#666666" wrapText="true">
+         <font>
+            <Font name="Inter 18pt Regular" size="15.0" />
+         </font>
+      </Label>
+      <Separator maxWidth="1.7976931348623157E308" />
+      <HBox alignment="CENTER_LEFT" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="696.0" spacing="12.0">
+         <children>
+            <Label text="Item overview" textFill="#171717">
+               <font>
+                  <Font name="Cormorant Garamond Regular" size="30.0" />
+               </font>
+            </Label>
+            <Region HBox.hgrow="ALWAYS" />
+            <Hyperlink fx:id="editDetailsLink" style="-fx-border-color: transparent; -fx-padding: 0;" text="Edit details" textFill="#142b50" underline="true">
+               <font>
+                  <Font name="Inter 18pt Regular" size="12.0" />
+               </font>
+            </Hyperlink>
+         </children>
+      </HBox>
+      <HBox fillHeight="false" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="696.0" spacing="24.0">
+         <children>
+            <VBox maxHeight="-Infinity" maxWidth="-Infinity" minWidth="-Infinity" prefWidth="280.0" spacing="10.0" HBox.hgrow="NEVER">
+               <children>
+                  <StackPane maxHeight="-Infinity" maxWidth="-Infinity" minHeight="-Infinity" minWidth="-Infinity" prefHeight="210.0" prefWidth="280.0" style="-fx-background-color: #F5F2EB;">
+                     <children>
+                        <ImageView fx:id="reviewCoverImageView" fitHeight="210.0" fitWidth="280.0" pickOnBounds="true" preserveRatio="true">
+                           <image>
+                              <Image url="@../image/auctions/art1.jpg" />
+                           </image>
+                        </ImageView>
+                        <Label style="-fx-padding: 5 10 5 10;" text="COVER" textFill="#142b50" StackPane.alignment="TOP_LEFT">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="10.0" />
+                           </font>
+                           <StackPane.margin>
+                              <Insets left="10.0" top="10.0" />
+                           </StackPane.margin>
+                        </Label>
+                     </children>
+                  </StackPane>
+                  <TilePane fx:id="reviewPhotoPane" hgap="8.0" maxHeight="-Infinity" maxWidth="280.0" minWidth="0.0" prefColumns="4" prefTileHeight="64.0" prefTileWidth="64.0" prefWidth="280.0" vgap="8.0" />
+                  <Label fx:id="reviewPhotoCountLabel" text="4 photographs · Cover selected" textFill="#888888" />
+               </children>
+            </VBox>
+            <VBox layoutX="10.0" layoutY="10.0" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="392.0" spacing="12.0" HBox.hgrow="ALWAYS">
+               <children>
+                  <HBox alignment="CENTER_LEFT" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" spacing="8.0">
+                     <children>
+                        <Label fx:id="reviewCategoryLabel" text="ART" textFill="#888888" />
+                        <Region maxHeight="0.0" maxWidth="1.7976931348623157E308" minHeight="0.0" minWidth="0.0" prefHeight="0.0" prefWidth="0.0" HBox.hgrow="ALWAYS" />
+                        <Hyperlink fx:id="editCategoryLink" style="-fx-border-color: transparent; -fx-padding: 0;" text="Edit category" textFill="#142b50" underline="true">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="12.0" />
+                           </font>
+                        </Hyperlink>
+                     </children>
+                  </HBox>
+                  <Label fx:id="reviewItemNameLabel" text="Portrait painting" textFill="#171717" wrapText="true">
+                     <font>
+                        <Font name="Cormorant Garamond Regular" size="32.0" />
+                     </font>
+                  </Label>
+                  <VBox fx:id="reviewCategoryDetailBox" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" spacing="5.0" VBox.vgrow="NEVER">
+                     <children>
+                        <Label fx:id="reviewCategoryDetailLabel" text="Artist" textFill="#888888" wrapText="true">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="12.0" />
+                           </font>
+                        </Label>
+                        <Label fx:id="reviewCategoryDetailValueLabel" layoutX="10.0" layoutY="10.0" text="Unknown artist" textFill="#171717" wrapText="true">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="15.0" />
+                           </font>
+                        </Label>
+                     </children>
+                  </VBox>
+                  <VBox maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" VBox.vgrow="NEVER">
+                     <children>
+                        <Label text="Item location" textFill="#888888" wrapText="true" />
+                        <Label fx:id="reviewLocationLabel" text="Hanoi, Vietnam" textFill="#171717" wrapText="true">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="15.0" />
+                           </font>
+                        </Label>
+                     </children>
+                  </VBox>
+                  <Separator prefWidth="200.0" />
+                  <VBox maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" spacing="5.0" VBox.vgrow="NEVER">
+                     <children>
+                        <Label text="Starting price" textFill="#888888" />
+                        <Label fx:id="reviewStartingPriceLabel" layoutX="10.0" layoutY="10.0" text="10,000,000 VND" textFill="#142b50" wrapText="true">
+                           <font>
+                              <Font name="Cormorant Garamond Regular" size="30.0" />
+                           </font>
+                        </Label>
+                     </children>
+                  </VBox>
+               </children>
+            </VBox>
+         </children>
+      </HBox>
+      <Separator prefWidth="200.0" />
+      <Label text="Additional details" textFill="#171717">
+         <font>
+            <Font name="Cormorant Garamond Regular" size="30.0" />
+         </font>
+      </Label>
+      <VBox maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="696.0" spacing="16.0" VBox.vgrow="NEVER">
+         <children>
+            <HBox fx:id="reviewSignatureRow" fillHeight="false" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="696.0" spacing="20.0">
+               <children>
+                  <Label maxHeight="-Infinity" maxWidth="-Infinity" minWidth="-Infinity" prefWidth="180.0" text="Signature" textFill="#888888">
+                     <font>
+                        <Font name="Inter 18pt Regular" size="14.0" />
+                     </font>
+                  </Label>
+                  <Label fx:id="reviewSignatureLabel" layoutX="10.0" layoutY="10.0" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="496.0" text="Unsigned" textFill="#171717" wrapText="true" HBox.hgrow="ALWAYS">
+                     <font>
+                        <Font name="Inter 18pt Regular" size="14.0" />
+                     </font>
+                  </Label>
+               </children>
+            </HBox>
+            <HBox fillHeight="false" layoutX="10.0" layoutY="10.0" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="696.0" spacing="20.0">
+               <children>
+                  <Label maxHeight="-Infinity" maxWidth="-Infinity" minWidth="-Infinity" prefWidth="180.0" text="Provenance" textFill="#888888">
+                     <font>
+                        <Font name="Inter 18pt Regular" size="14.0" />
+                     </font>
+                  </Label>
+                  <Label fx:id="reviewProvenanceLabel" layoutX="10.0" layoutY="10.0" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="496.0" text="Private collection" textFill="#171717" wrapText="true" HBox.hgrow="ALWAYS">
+                     <font>
+                        <Font name="Inter 18pt Regular" size="14.0" />
+                     </font>
+                  </Label>
+               </children>
+            </HBox>
+            <HBox fillHeight="false" layoutX="10.0" layoutY="44.0" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="696.0" spacing="20.0">
+               <children>
+                  <Label maxHeight="-Infinity" maxWidth="-Infinity" minWidth="-Infinity" prefWidth="180.0" text="Description" textFill="#888888">
+                     <font>
+                        <Font name="Inter 18pt Regular" size="14.0" />
+                     </font>
+                  </Label>
+                  <Label fx:id="reviewConditionLabel" layoutX="10.0" layoutY="10.0" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="496.0" text="Good condition" textFill="#171717" wrapText="true" HBox.hgrow="ALWAYS">
+                     <font>
+                        <Font name="Inter 18pt Regular" size="14.0" />
+                     </font>
+                  </Label>
+               </children>
+            </HBox>
+            <HBox fillHeight="false" layoutX="10.0" layoutY="10.0" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="696.0" spacing="20.0">
+               <children>
+                  <Label maxHeight="-Infinity" maxWidth="-Infinity" minWidth="-Infinity" prefWidth="180.0" text="Signature" textFill="#888888">
+                     <font>
+                        <Font name="Inter 18pt Regular" size="14.0" />
+                     </font>
+                  </Label>
+                  <Label fx:id="reviewDescriptionLabel" layoutX="10.0" layoutY="10.0" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="496.0" text="Oil on canvas, framed." textFill="#171717" wrapText="true" HBox.hgrow="ALWAYS">
+                     <font>
+                        <Font name="Inter 18pt Regular" size="14.0" />
+                     </font>
+                  </Label>
+               </children>
+            </HBox>
+         </children>
+      </VBox>
+      <Separator prefWidth="200.0" />
+      <HBox alignment="CENTER_LEFT" maxHeight="-Infinity" prefWidth="200.0" spacing="12.0">
+         <children>
+            <Label text="Selected auction" textFill="#171717">
+               <font>
+                  <Font name="Cormorant Garamond Regular" size="30.0" />
+               </font>
+            </Label>
+            <Region maxHeight="0.0" maxWidth="1.7976931348623157E308" minHeight="0.0" minWidth="0.0" prefHeight="0.0" prefWidth="0.0" HBox.hgrow="ALWAYS" />
+            <Hyperlink fx:id="changeAuctionLink" text="Change" textFill="#142b50" underline="true">
+               <font>
+                  <Font name="Inter 18pt Regular" size="12.0" />
+               </font>
+            </Hyperlink>
+         </children>
+      </HBox>
+      <VBox maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="696.0" spacing="8.0" style="-fx-background-color: #F5F2EB;" VBox.vgrow="NEVER">
+         <padding>
+            <Insets bottom="24.0" left="24.0" right="24.0" top="24.0" />
+         </padding>
+         <children>
+            <Label fx:id="reviewSessionCodeLabel" text="AF-002 · ART" textFill="#888888" wrapText="true">
+               <font>
+                  <Font name="Inter 18pt Regular" size="11.0" />
+               </font>
+            </Label>
+            <Label fx:id="reviewSessionNameLabel" layoutX="34.0" layoutY="34.0" text="Fine Art &amp; Collectibles" textFill="#142b50" wrapText="true">
+               <font>
+                  <Font name="Cormorant Garamond Regular" size="28.0" />
+               </font>
+            </Label>
+            <Label fx:id="reviewSessionDateLabel" layoutX="34.0" layoutY="60.0" text="20 December 2026 · 2:00 PM" textFill="#171717" wrapText="true">
+               <font>
+                  <Font name="Inter 18pt Regular" size="14.0" />
+               </font>
+            </Label>
+            <Label fx:id="reviewSessionDeadlineLabel" layoutX="34.0" layoutY="85.0" text="Submission deadline: 19 December 2026" textFill="#888888" wrapText="true">
+               <font>
+                  <Font name="Inter 18pt Regular" size="12.0" />
+               </font>
+            </Label>
+            <Label fx:id="reviewSessionCapacityLabel" layoutX="34.0" layoutY="111.0" text="4 spaces available" textFill="#142b50" wrapText="true">
+               <font>
+                  <Font name="Inter 18pt Regular" size="13.0" />
+               </font>
+            </Label>
+         </children>
+      </VBox>
+      <Separator layoutX="42.0" layoutY="794.0" prefWidth="200.0" />
+      <Label text="Your contact information" textFill="#171717">
+         <font>
+            <Font name="Cormorant Garamond Regular" size="30.0" />
+         </font>
+      </Label>
+      <Label text="Please provide your contact details for this submission." textFill="#666666" wrapText="true">
+         <font>
+            <Font name="Inter 18pt Regular" size="14.0" />
+         </font>
+      </Label>
+      <VBox prefHeight="200.0" prefWidth="100.0" spacing="20.0">
+         <children>
+            <VBox maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="696.0" spacing="8.0" VBox.vgrow="NEVER">
+               <children>
+                  <Label text="Full name *" textFill="#171717">
+                     <font>
+                        <Font name="Inter 18pt Regular" size="14.0" />
+                     </font>
+                  </Label>
+                  <TextField fx:id="reviewFullNameField" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="0.0" prefHeight="48.0" prefWidth="696.0" promptText="Enter your full name" style="-fx-background-color: #ffffff; -fx-background-radius: 0; -fx-border-color: #bdbdbd; -fx-border-radius: 0; -fx-padding: 0 14 0 14;">
+                     <font>
+                        <Font name="Inter 18pt Regular" size="14.0" />
+                     </font>
+                  </TextField>
+               </children>
+            </VBox>
+            <VBox layoutX="10.0" layoutY="10.0" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="696.0" spacing="8.0">
+               <children>
+                  <Label text="Email address *" textFill="#171717">
+                     <font>
+                        <Font name="Inter 18pt Regular" size="14.0" />
+                     </font>
+                  </Label>
+                  <TextField fx:id="reviewEmailField" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="0.0" prefHeight="48.0" prefWidth="696.0" promptText="Enter your email address" style="-fx-background-color: #ffffff; -fx-background-radius: 0; -fx-border-color: #bdbdbd; -fx-border-radius: 0; -fx-padding: 0 14 0 14;">
+                     <font>
+                        <Font name="Inter 18pt Regular" size="14.0" />
+                     </font>
+                  </TextField>
+               </children>
+            </VBox>
+            <VBox layoutX="10.0" layoutY="104.0" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="696.0" spacing="8.0">
+               <children>
+                  <Label text="Phone number *" textFill="#171717">
+                     <font>
+                        <Font name="Inter 18pt Regular" size="14.0" />
+                     </font>
+                  </Label>
+                  <HBox alignment="CENTER_LEFT" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="0.0" prefHeight="48.0" prefWidth="696.0" spacing="12.0">
+                     <children>
+                        <ComboBox fx:id="reviewCountryCodeComboBox" maxHeight="-Infinity" maxWidth="-Infinity" minHeight="-Infinity" minWidth="-Infinity" prefHeight="48.0" prefWidth="110.0" promptText="+84" styleClass="sell-combo-box" HBox.hgrow="NEVER" />
+                        <TextField fx:id="reviewPhoneField" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="0.0" prefHeight="48.0" prefWidth="574.0" promptText="Enter your email address" style="-fx-background-color: #ffffff; -fx-background-radius: 0; -fx-border-color: #bdbdbd; -fx-border-radius: 0; -fx-padding: 0 14 0 14;" HBox.hgrow="ALWAYS">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="14.0" />
+                           </font>
+                        </TextField>
+                     </children>
+                  </HBox>
+               </children>
+            </VBox>
+         </children>
+      </VBox>
+      <Separator layoutX="42.0" layoutY="1073.0" prefWidth="200.0" />
+      <CheckBox fx:id="reviewConfirmationCheckBox" alignment="TOP_LEFT" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" mnemonicParsing="false" prefWidth="696.0" style="-fx-label-padding: 0 0 0 8;" styleClass="sell-confirmation-checkbox" text="I confirm that the information provided is accurate and that I have the right to sell this item." textFill="#171717">
+         <cursor>
+            <Cursor fx:constant="HAND" />
+         </cursor>
+      </CheckBox>
+      <Label text="Your submission is subject to review and auction availability." textFill="#888888" wrapText="true" />
+   </children>
+</VBox>

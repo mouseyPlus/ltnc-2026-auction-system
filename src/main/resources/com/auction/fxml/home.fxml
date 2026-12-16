@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
 <?import javafx.geometry.Insets?>
+<?import javafx.scene.Cursor?>
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.MenuButton?>
 <?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.control.TextField?>
+<?import javafx.scene.effect.DropShadow?>
 <?import javafx.scene.image.Image?>
 <?import javafx.scene.image.ImageView?>
 <?import javafx.scene.layout.BorderPane?>
@@ -13,7 +15,9 @@
 <?import javafx.scene.layout.GridPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
+<?import javafx.scene.shape.Circle?>
 <?import javafx.scene.text.Font?>
 
 <BorderPane prefHeight="900.0" prefWidth="1440.0" style="-fx-background-color: #FFFFFF;" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.auction.controller.HomeController">
@@ -96,25 +100,111 @@
          <content>
             <VBox fx:id="pageContent" maxWidth="1.7976931348623157E308" minHeight="-Infinity">
                <children>
-                  <VBox fx:id="heroSection" alignment="CENTER" minHeight="200.0" prefHeight="200.0" prefWidth="100.0" spacing="16.0" style="-fx-background-color: #F8F6F2;">
+                  <VBox fx:id="heroSection" alignment="CENTER" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minHeight="340.0" minWidth="0.0" prefHeight="340.0" prefWidth="1440.0" style="-fx-background-color: #0B2338;">
                      <opaqueInsets>
                         <Insets />
                      </opaqueInsets>
                      <children>
-                        <Label text="What's on" textFill="#171717">
-                           <font>
-                              <Font name="Cormorant Garamond Regular" size="52.0" />
-                           </font>
-                        </Label>
-                        <Label text="Explore upcoming auctions and discover exceptional collections." textFill="#333333">
-                           <font>
-                              <Font name="Inter 18pt Regular" size="15.0" />
-                           </font>
-                        </Label>
+                        <StackPane fx:id="bannerStackPane" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minHeight="340.0" minWidth="0.0" prefHeight="340.0" prefWidth="1440.0" style="-fx-background-color: #0B2338;">
+                           <children>
+                              <ImageView fx:id="bannerImageView" fitHeight="340.0" fitWidth="1440.0" pickOnBounds="true" preserveRatio="false" smooth="true" StackPane.alignment="CENTER">
+                                 <image>
+                                    <Image url="@../image/banners/banner1.jpg" />
+                                 </image>
+                              </ImageView>
+                              <Region fx:id="bannerGradient" maxHeight="Infinity" maxWidth="Infinity" minHeight="0.0" minWidth="0.0" mouseTransparent="true" prefHeight="340.0" prefWidth="1440.0" style="-fx-background-color: linear-gradient(to right, #0B2338 0%, #0B2338 35%, rgba(11,35,56,0.95) 42%, rgba(11,35,56,0.65) 55%, rgba(11,35,56,0.15) 75%, transparent 100%);" StackPane.alignment="CENTER" />
+                              <ImageView fx:id="bannerSecondImageView" fitHeight="340.0" fitWidth="1440.0" mouseTransparent="true" opacity="0.0" pickOnBounds="true" preserveRatio="false" smooth="true" StackPane.alignment="CENTER">
+                                 <image>
+                                    <Image url="@../image/banners/banner1.jpg" />
+                                 </image>
+                              </ImageView>
+                              <Region fx:id="bannerSecondGradient" layoutX="10.0" layoutY="10.0" maxHeight="1.7976931348623157E308" maxWidth="1.7976931348623157E308" minHeight="0.0" minWidth="0.0" mouseTransparent="true" opacity="0.0" prefHeight="340.0" prefWidth="1440.0" style="-fx-background-color: linear-gradient(to right, #0B2338 0%, #0B2338 35%, rgba(11,35,56,0.95) 42%, rgba(11,35,56,0.65) 55%, rgba(11,35,56,0.15) 75%, transparent 100%);" />                              <VBox fx:id="bannerTextBox" alignment="CENTER_LEFT" maxHeight="-Infinity" maxWidth="-Infinity" minWidth="0.0" mouseTransparent="true" prefWidth="650.0" spacing="12.0" StackPane.alignment="CENTER_LEFT">
+                                 <StackPane.margin>
+                                    <Insets left="100.0" />
+                                 </StackPane.margin>
+                                 <children>
+                                    <Label fx:id="bannerEyebrowLabel" text="ONLINE AUCTIONS" textFill="#d6dce6">
+                                       <font>
+                                          <Font name="Inter 18pt Regular" size="12.0" />
+                                       </font>
+                                    </Label>
+                                    <Region maxHeight="-Infinity" maxWidth="-Infinity" minHeight="1.0" minWidth="48.0" prefHeight="1.0" prefWidth="48.0" style="-fx-background-color: #D6DCE6;" />
+                                    <Label fx:id="bannerTitleLabel" maxHeight="-Infinity" maxWidth="-Infinity" minWidth="0.0" prefWidth="650.0" text="Exceptional Art, Jewelry and Collectibles" textFill="WHITE" wrapText="true">
+                                       <font>
+                                          <Font name="Bodoni Moda 28pt Regular" size="48.0" />
+                                       </font>
+                                    </Label>
+                                    <Label fx:id="bannerDescriptionLabel" maxHeight="-Infinity" maxWidth="-Infinity" minWidth="0.0" prefWidth="580.0" text="Discover and bid on rare works from around the world, curated for passionate collectors." textFill="#e3e7eb" wrapText="true">
+                                       <font>
+                                          <Font name="Cormorant Garamond Regular" size="23.0" />
+                                       </font>
+                                    </Label>
+                                 </children>
+                              </VBox>
+                              <Button fx:id="bannerPreviousButton" alignment="CENTER" contentDisplay="GRAPHIC_ONLY" focusTraversable="false" graphicTextGap="0.0" maxHeight="-Infinity" maxWidth="-Infinity" minHeight="-Infinity" minWidth="-Infinity" mnemonicParsing="false" prefHeight="64.0" prefWidth="44.0" style="-fx-background-color: transparent; -fx-padding: 0;" textFill="WHITE" StackPane.alignment="CENTER_LEFT">
+                                 <cursor>
+                                    <Cursor fx:constant="HAND" />
+                                 </cursor>
+                                 <font>
+                                    <Font name="Inter 18pt Regular" size="42.0" />
+                                 </font>
+                                 <StackPane.margin>
+                                    <Insets left="20.0" />
+                                 </StackPane.margin>
+                                 <graphic>
+                                    <ImageView fitHeight="32.0" fitWidth="28.0" pickOnBounds="true" preserveRatio="true">
+                                       <image>
+                                          <Image url="@../image/chevron-left.png" />
+                                       </image>
+                                    </ImageView>
+                                 </graphic>
+                              </Button>
+                              <Button fx:id="bannerNextButton" alignment="CENTER" contentDisplay="GRAPHIC_ONLY" focusTraversable="false" graphicTextGap="0.0" layoutX="30.0" layoutY="148.0" maxHeight="-Infinity" maxWidth="-Infinity" minHeight="-Infinity" minWidth="-Infinity" mnemonicParsing="false" prefHeight="64.0" prefWidth="44.0" style="-fx-background-color: transparent; -fx-padding: 0;" textFill="WHITE" StackPane.alignment="CENTER_RIGHT">
+                                 <cursor>
+                                    <Cursor fx:constant="HAND" />
+                                 </cursor>
+                                 <font>
+                                    <Font name="Inter 18pt Regular" size="42.0" />
+                                 </font>
+                                 <graphic>
+                                    <ImageView fitHeight="32.0" fitWidth="28.0" pickOnBounds="true" preserveRatio="true">
+                                       <image>
+                                          <Image url="@../image/chevron-right.png" />
+                                       </image>
+                                    </ImageView>
+                                 </graphic>
+                                 <StackPane.margin>
+                                    <Insets right="20.0" />
+                                 </StackPane.margin>
+                                 <effect>
+                                    <DropShadow />
+                                 </effect>
+                              </Button>
+                              <HBox fx:id="bannerDotsBox" alignment="CENTER" fillHeight="false" maxHeight="-Infinity" maxWidth="-Infinity" prefHeight="20.0" spacing="12.0" StackPane.alignment="BOTTOM_CENTER">
+                                 <StackPane.margin>
+                                    <Insets bottom="16.0" />
+                                 </StackPane.margin>
+                                 <children>
+                                    <Circle fx:id="bannerDot1" fill="WHITE" radius="4.5" stroke="WHITE" strokeType="INSIDE" strokeWidth="1.2">
+                                       <cursor>
+                                          <Cursor fx:constant="HAND" />
+                                       </cursor>
+                                    </Circle>
+                                    <Circle fx:id="bannerDot2" layoutX="110.0" layoutY="110.0" radius="4.5" stroke="WHITE" strokeType="INSIDE" style="-fx-fill: transparent;">
+                                       <cursor>
+                                          <Cursor fx:constant="HAND" />
+                                       </cursor>
+                                    </Circle>
+                                    <Circle fx:id="bannerDot3" layoutX="36.0" layoutY="20.0" radius="4.5" stroke="WHITE" strokeType="INSIDE" style="-fx-fill: transparent;">
+                                       <cursor>
+                                          <Cursor fx:constant="HAND" />
+                                       </cursor>
+                                    </Circle>
+                                 </children>
+                              </HBox>
+                           </children>
+                        </StackPane>
                      </children>
-                     <padding>
-                        <Insets bottom="35.0" left="40.0" right="40.0" top="35.0" />
-                     </padding>
                   </VBox>
                   <HBox fx:id="filterBar" alignment="CENTER_LEFT" minWidth="80.0" prefHeight="80.0" prefWidth="200.0" spacing="40.0" style="-fx-background-color: #FFFFFF; -fx-border-color: transparent transparent #E5E5E5 transparent; -fx-border-width: 0 0 1 0;">
                      <padding>

@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.Cursor?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ProgressBar?>
+<?import javafx.scene.control.RadioButton?>
+<?import javafx.scene.image.Image?>
+<?import javafx.scene.image.ImageView?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.text.Font?>
+
+<HBox fx:id="sessionCard" alignment="CENTER_LEFT" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="696.0" spacing="16.0" styleClass="auction-session-card" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.auction.controller.AuctionSessionCardController">
+   <cursor>
+      <Cursor fx:constant="HAND" />
+   </cursor>
+   <padding>
+      <Insets bottom="12.0" left="12.0" right="16.0" top="12.0" />
+   </padding>
+   <children>
+      <StackPane maxHeight="-Infinity" maxWidth="-Infinity" minHeight="-Infinity" minWidth="-Infinity" prefHeight="126.0" prefWidth="150.0" style="-fx-background-color: #EAE6DF;" HBox.hgrow="NEVER">
+         <children>
+            <ImageView fx:id="sessionImageView" fitHeight="126.0" fitWidth="150.0" pickOnBounds="true" preserveRatio="true">
+               <image>
+                  <Image url="@../image/auctions/art1.jpg" />
+               </image>
+            </ImageView>
+         </children>
+      </StackPane>
+      <VBox alignment="CENTER_LEFT" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" spacing="5.0" HBox.hgrow="ALWAYS">
+         <children>
+            <Label fx:id="sessionDateLabel" text="AF-001 · 20 DECEMBER 2026" textFill="#888888">
+               <font>
+                  <Font name="Inter 18pt Regular" size="11.0" />
+               </font>
+            </Label>
+            <Label fx:id="sessionNameLabel" layoutX="10.0" layoutY="10.0" text="Fine Art &amp; Collectibles" textFill="#171717">
+               <font>
+                  <Font name="Cormorant Garamond Regular" size="26.0" />
+               </font>
+            </Label>
+            <Label fx:id="sessionTimeLabel" layoutX="10.0" layoutY="32.0" text="2:00 PM – 4:00 PM" textFill="#666666">
+               <font>
+                  <Font name="Inter 18pt Regular" size="12.0" />
+               </font>
+            </Label>
+            <Label fx:id="submissionDeadlineLabel" text="Submission deadline: 19 December" textFill="#888888">
+               <font>
+                  <Font name="Inter 18pt Regular" size="11.0" />
+               </font>
+            </Label>
+            <VBox maxHeight="-Infinity" maxWidth="330.0" minWidth="0.0" prefWidth="330.0" spacing="6.0" VBox.vgrow="NEVER">
+               <padding>
+                  <Insets top="5.0" />
+               </padding>
+               <children>
+                  <ProgressBar fx:id="capacityProgressBar" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minHeight="-Infinity" prefHeight="6.0" prefWidth="330.0" progress="0.7333" styleClass="session-capacity-bar" />
+                  <HBox alignment="CENTER_LEFT" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="330.0">
+                     <children>
+                        <Label fx:id="availableLotsLabel" text="4 spaces available" textFill="#142b50">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="12.0" />
+                           </font>
+                        </Label>
+                        <Region HBox.hgrow="ALWAYS" />
+                        <Label fx:id="lotCountLabel" text="11 / 15 lots" textFill="#888888">
+                           <font>
+                              <Font name="Inter 18pt Regular" size="11.0" />
+                           </font>
+                        </Label>
+                     </children>
+                  </HBox>
+               </children>
+            </VBox>
+         </children>
+      </VBox>
+      <RadioButton fx:id="sessionRadioButton" maxHeight="-Infinity" maxWidth="-Infinity" minHeight="-Infinity" minWidth="-Infinity" mnemonicParsing="false" prefHeight="32.0" prefWidth="32.0" styleClass="session-select-radio" HBox.hgrow="NEVER">
+         <cursor>
+            <Cursor fx:constant="HAND" />
+         </cursor>
+      </RadioButton>
+   </children>
+</HBox>

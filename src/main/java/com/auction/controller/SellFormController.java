@@ -55,9 +55,14 @@ public class SellFormController {
 
   private Parent typeContent;
   private Parent detailsContent;
+  private Parent auctionContent;
 
   private SellTypeController sellTypeController;
   private SellDetailsController sellDetailsController;
+  private SellAuctionController sellAuctionController;
+
+  private Parent reviewContent;
+  private SellReviewController reviewController;
 
   @FXML
   private void initialize() throws IOException {
@@ -68,6 +73,15 @@ public class SellFormController {
 
     backButton.setOnAction(event -> handleBack());
     continueButton.setOnAction(event -> handleContinue());
+
+    FXMLLoader auctionLoader = new FXMLLoader(
+        getClass().getResource(
+            "/com/auction/fxml/sell-auction.fxml"));
+
+    auctionContent = auctionLoader.load();
+    sellAuctionController = auctionLoader.getController();
+
+    loadReviewStep();
   }
 
   private void loadTypeStep() throws IOException {
@@ -89,7 +103,6 @@ public class SellFormController {
   }
 
   private void showStep(int step) {
-    currentStep = step;
 
     switch (step) {
       case 1 -> stepContentBox.getChildren()
@@ -103,9 +116,29 @@ public class SellFormController {
             .setAll(detailsContent);
       }
 
+      case 3 -> {
+        sellAuctionController.setCategory(
+            sellTypeController.getCategory());
+
+        stepContentBox.getChildren().setAll(auctionContent);
+      }
+
+      case 4 -> {
+        reviewController.setReviewData(
+            sellTypeController,
+            sellDetailsController,
+            sellAuctionController.getSelectedSession());
+
+        stepContentBox.getChildren().setAll(reviewContent);
+      }
+
       default -> throw new IllegalArgumentException(
           "Unsupported step: " + step);
     }
+    currentStep = step;
+
+    continueButton.setText(
+        step == 4 ? "SUBMIT LOT" : "CONTINUE →");
 
     backButton.setDisable(currentStep == 1);
 
@@ -134,9 +167,29 @@ public class SellFormController {
           return;
         }
 
+        showStep(3);
+      }
+
+      case 3 -> {
+        if (!sellAuctionController.isValid()) {
+          showWarning("Please select an auction session.");
+          return;
+        }
+
+        showStep(4);
+      }
+
+      case 4 -> {
+        String error = reviewController.getValidationError();
+
+        if (error != null) {
+          showWarning(error);
+          return;
+        }
+
         showInformation(
-            "Item details are valid. "
-                + "Auction Session is not available yet.");
+            "Validation successful. "
+                + "Actual submission is not available yet.");
       }
 
       default -> {
@@ -237,5 +290,19 @@ public class SellFormController {
 
     Scene scene = ((Node) event.getSource()).getScene();
     scene.setRoot(root);
+  }
+
+  private void loadReviewStep() throws IOException {
+    FXMLLoader loader = new FXMLLoader(
+        getClass().getResource(
+            "/com/auction/fxml/sell-review.fxml"));
+
+    reviewContent = loader.load();
+    reviewController = loader.getController();
+
+    reviewController.setNavigationActions(
+        () -> showStep(1),
+        () -> showStep(2),
+        () -> showStep(3));
   }
 }
