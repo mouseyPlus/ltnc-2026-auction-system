@@ -194,4 +194,94 @@ class UserDAOTest {
       assertEquals(0, roleCount.getInt(1));
     }
   }
+
+  @Test
+  void findByIdentifierFindsUserByUsernameEmailAndPhone(
+          @TempDir Path temporaryDirectory) throws Exception {
+    DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
+    UserDAO dao = new UserDAO(support::openConnection);
+
+    User source =
+            new User(
+                    "alice",
+                    "alice@example.com",
+                    "0900000001",
+                    "hash-for-alice",
+                    "Alice",
+                    Instant.parse("2026-05-05T00:00:00Z"),
+                    true,
+                    Set.of(Role.BIDDER));
+
+    Long id = dao.createUser(source);
+
+    Optional<User> byUsername = dao.findByIdentifier("alice");
+    Optional<User> byEmail = dao.findByIdentifier("alice@example.com");
+    Optional<User> byPhone = dao.findByIdentifier("0900000001");
+
+    assertTrue(byUsername.isPresent());
+    assertTrue(byEmail.isPresent());
+    assertTrue(byPhone.isPresent());
+
+    assertEquals(id, byUsername.orElseThrow().getId());
+    assertEquals(id, byEmail.orElseThrow().getId());
+    assertEquals(id, byPhone.orElseThrow().getId());
+
+    assertEquals("alice", byEmail.orElseThrow().getUsername());
+    assertEquals("alice@example.com", byPhone.orElseThrow().getEmail());
+    assertEquals("0900000001", byUsername.orElseThrow().getPhone());
+
+    assertEquals(
+            Set.of(Role.BIDDER),
+            byUsername.orElseThrow().getRoles());
+  }
+
+  @Test
+  void findByIdentifierReturnsEmptyForNullBlankAndUnknownIdentifier(
+          @TempDir Path temporaryDirectory) throws Exception {
+    DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
+    UserDAO dao = new UserDAO(support::openConnection);
+
+    assertEquals(Optional.empty(), dao.findByIdentifier(null));
+    assertEquals(Optional.empty(), dao.findByIdentifier(""));
+    assertEquals(Optional.empty(), dao.findByIdentifier("   "));
+    assertEquals(Optional.empty(), dao.findByIdentifier("unknown-user"));
+  }
+
+  @Test
+  void findByIdentifierReturnsEmptyWhenIdentifierMatchesMultipleUsers(
+          @TempDir Path temporaryDirectory) throws Exception {
+    DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
+    UserDAO dao = new UserDAO(support::openConnection);
+
+    User firstUser =
+            new User(
+                    "alice",
+                    "alice@example.com",
+                    "0900000001",
+                    "hash-1",
+                    "Alice",
+                    Instant.parse("2026-06-01T00:00:00Z"),
+                    true,
+                    Set.of(Role.BIDDER));
+
+    User secondUser =
+            new User(
+                    "alice@example.com",
+                    "bob@example.com",
+                    "0900000002",
+                    "hash-2",
+                    "Bob",
+                    Instant.parse("2026-06-02T00:00:00Z"),
+                    true,
+                    Set.of(Role.BIDDER));
+
+    dao.createUser(firstUser);
+    dao.createUser(secondUser);
+
+    // "alice@example.com" là email của người thứ nhất,
+    // đồng thời là username của người thứ hai.
+    assertEquals(
+            Optional.empty(),
+            dao.findByIdentifier("alice@example.com"));
+  }
 }

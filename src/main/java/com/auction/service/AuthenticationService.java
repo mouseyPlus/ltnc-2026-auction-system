@@ -9,11 +9,11 @@ public interface AuthenticationService {
   /**
    * Authenticates a user with the provided credentials.
    *
-   * @param username the account username
+   * @param identifier the account username, email, or phone number
    * @param password the raw account password
    * @return the authenticated {@link User}
    */
-  User authenticate(String username, String password);
+  User authenticate(String identifier, String password);
 
   /**
    * Registers a new user account.

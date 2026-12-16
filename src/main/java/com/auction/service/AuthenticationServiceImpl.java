@@ -23,11 +23,11 @@ public class AuthenticationServiceImpl implements AuthenticationService {
   }
 
   @Override
-  public User authenticate(String username, String password) {
+  public User authenticate(String identifier, String password) {
     try {
-      User user = userDao.findByUsername(username)
+      User user = userDao.findByIdentifier(identifier)
           .orElseThrow(() ->
-              new AuthenticationException("Invalid username or password"));
+              new AuthenticationException("Invalid username, email, phone or password"));
 
       if (!user.isActive()) {
         throw new AuthenticationException("User account is inactive");
