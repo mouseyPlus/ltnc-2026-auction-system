@@ -47,4 +47,44 @@ public final class SocketAuthService {
 
     return response;
   }
+  /**
+   * Registers a new user through the auction server.
+   *
+   * @param username the username
+   * @param phone the phone number
+   * @param email the email address
+   * @param password the password
+   * @return the registration response
+   * @throws IOException if communication fails
+   * @throws InterruptedException if the request is interrupted
+   * @throws ExecutionException if the connection is closed
+   * @throws TimeoutException if the server does not respond
+   */
+
+  public static AuctionMessage register(
+      String username, String phone, String email, String password)
+      throws IOException, InterruptedException,
+      ExecutionException, TimeoutException {
+
+    AuctionClient client = SocketClientManager.getClient();
+
+    AuctionMessage request = AuctionMessage.register(
+        client.nextRequestId(),
+        username,
+        phone,
+        email,
+        password);
+
+    AuctionMessage response = client.sendAndAwait(
+        request,
+        5,
+        TimeUnit.SECONDS);
+
+    if (response.getType() != MessageType.REGISTER_RESULT
+        && response.getType() != MessageType.ERROR) {
+      throw new IOException("Unexpected registration response.");
+    }
+
+    return response;
+  }
 }

@@ -1,12 +1,18 @@
 package com.auction.controller;
 
-import com.auction.ui.service.MockAuthService;
+import com.auction.network.AuctionMessage;
+import com.auction.network.MessageType;
+import com.auction.ui.service.SocketAuthService;
+import com.auction.ui.service.SocketClientManager;
+import com.google.gson.JsonObject;
 import java.io.IOException;
+import javafx.concurrent.Task;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
@@ -279,7 +285,7 @@ public class SignUpController {
   }
 
   @FXML
-  private void handleRegister(ActionEvent event) throws IOException {
+  private void handleRegister(ActionEvent event) {
     boolean validUsername = validateUsername();
     boolean validPhone = validatePhone();
     boolean validEmail = validateEmail();
@@ -291,31 +297,83 @@ public class SignUpController {
       return;
     }
 
-    String result = MockAuthService.register(
-        usernameField.getText().trim(),
-        phoneField.getText().trim(),
-        emailField.getText().trim(),
-        passwordField.getText()
-    );
+    String username = usernameField.getText().trim();
+    String phone = phoneField.getText().trim();
+    String email = emailField.getText().trim();
+    String password = passwordField.getText();
 
-    if (result != null) {
-      String error = result.toLowerCase();
+    Node source = (Node) event.getSource();
+    Scene scene = source.getScene();
+    Node signUpRoot = scene.getRoot();
 
-      if (error.contains("username")) {
-        showError(usernameErrorLabel, result);
-      } else if (error.contains("phone")) {
-        showError(phoneErrorLabel, result);
-      } else if (error.contains("email")) {
-        showError(emailErrorLabel, result);
-      } else if (error.contains("password")) {
-        showError(passwordErrorLabel, result);
-      } else {
-        showError(usernameErrorLabel, result);
+    signUpRoot.setDisable(true);
+
+    Task<AuctionMessage> task = new Task<>() {
+      @Override
+      protected AuctionMessage call() throws Exception {
+        String host = System.getProperty(
+            "auction.server.host", "127.0.0.1");
+
+        int port = Integer.getInteger(
+            "auction.server.port", 8080);
+
+        SocketClientManager.connect(host, port);
+
+        return SocketAuthService.register(
+            username, phone, email, password);
       }
-      return;
-    }
+    };
 
-    openLogin(event);
+    task.setOnSucceeded(e -> {
+      signUpRoot.setDisable(false);
+
+      if (scene.getRoot() != signUpRoot) {
+        return;
+      }
+
+      AuctionMessage response = task.getValue();
+      JsonObject payload = response.getPayload();
+
+      if (response.getType() == MessageType.REGISTER_RESULT
+          && payload.has("registered")
+          && payload.get("registered").getAsBoolean()) {
+
+        showRegistrationAlert(
+            Alert.AlertType.INFORMATION,
+            "Your account has been created successfully.");
+
+        try {
+          openLogin(event);
+        } catch (IOException exception) {
+          showRegistrationAlert(
+              Alert.AlertType.ERROR,
+              "Account created, but unable to open Sign In.");
+        }
+
+      } else {
+        String message = payload.has("message")
+            && !payload.get("message").isJsonNull()
+            ? payload.get("message").getAsString()
+            : "Registration failed. Please try again.";
+
+        showRegistrationAlert(
+            Alert.AlertType.ERROR, message);
+      }
+    });
+
+    task.setOnFailed(e -> {
+      signUpRoot.setDisable(false);
+
+      if (scene.getRoot() == signUpRoot) {
+        showRegistrationAlert(
+            Alert.AlertType.ERROR,
+            "Unable to confirm registration. Please check your connection.");
+      }
+    });
+
+    Thread thread = new Thread(task, "auction-register");
+    thread.setDaemon(true);
+    thread.start();
   }
 
   @FXML
@@ -336,6 +394,17 @@ public class SignUpController {
     scene.setRoot(loader.load());
 
     stage.setTitle("Online Auction - Sign In");
+  }
+
+  private void showRegistrationAlert(
+      Alert.AlertType type, String message) {
+
+    Alert alert = new Alert(type);
+    alert.initOwner(usernameField.getScene().getWindow());
+    alert.setTitle("AuctionFlow");
+    alert.setHeaderText(null);
+    alert.setContentText(message);
+    alert.showAndWait();
   }
 
   @FXML
