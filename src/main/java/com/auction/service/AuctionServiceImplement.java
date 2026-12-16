@@ -316,7 +316,7 @@ public class AuctionServiceImplement implements AuctionService {
   @Override
   public Item createItem(Item item) {
     Objects.requireNonNull(item, "item");
-    if (item.getId() == null) {
+    if (item.getId() != null) {
       throw new IllegalArgumentException("New item must NOT have a pre-assigned ID.");
     }
     if (itemDao == null) {

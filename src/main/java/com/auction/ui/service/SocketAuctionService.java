@@ -345,7 +345,7 @@ public class SocketAuctionService {
           payload.get("bidCount").getAsInt(),
           readOptionalLong(payload, "highestBidderId"));
     } catch (RuntimeException e) {
-      throw new IOException("Invalid ITEM_CREATED payload: " + payload, e);
+      throw new IOException("Invalid AUCTION_CREATED payload: " + payload, e);
     }
   }
 
