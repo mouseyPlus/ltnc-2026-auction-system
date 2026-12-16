@@ -162,7 +162,7 @@
                         <Font name="Inter 18pt Regular" size="14.0" />
                      </font>
                   </Label>
-                  <TextField fx:id="locationField" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="0.0" prefHeight="48.0" prefWidth="696.0" promptText="Enter the name of your item" style="-fx-background-color: #ffffff; -fx-background-radius: 0; -fx-border-color: #bdbdbd; -fx-border-radius: 0; -fx-border-width: 1; -fx-padding: 0 14 0 14;" text="Where is your item located?">
+                  <TextField fx:id="locationField" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="0.0" prefHeight="48.0" prefWidth="696.0" promptText="Where is your item located?" style="-fx-background-color: #ffffff; -fx-background-radius: 0; -fx-border-color: #bdbdbd; -fx-border-radius: 0; -fx-border-width: 1; -fx-padding: 0 14 0 14;">
                      <font>
                         <Font name="Inter 18pt Regular" size="14.0" />
                      </font>

@@ -723,3 +723,54 @@
 .sell-date-picker .spinner .button:hover {
     -fx-background-color: #E3E9F2;
 }
+
+/* SELL - Confirmation checkbox */
+
+.sell-confirmation-checkbox {
+    -fx-font-family: "Inter 18pt";
+    -fx-font-size: 14px;
+    -fx-text-fill: #171717;
+    -fx-cursor: hand;
+    -fx-label-padding: 0 0 0 10;
+}
+
+.sell-confirmation-checkbox > .box {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 2;
+    -fx-border-color: #142B50;
+    -fx-border-radius: 2;
+    -fx-border-width: 1;
+    -fx-padding: 4;
+}
+
+.sell-confirmation-checkbox > .box > .mark {
+    -fx-background-color: transparent;
+    -fx-padding: 5;
+}
+
+.sell-confirmation-checkbox:hover > .box {
+    -fx-background-color: #F5F2EB;
+}
+
+.sell-confirmation-checkbox:selected > .box {
+    -fx-background-color: #142B50;
+}
+
+.sell-confirmation-checkbox:selected > .box > .mark {
+    -fx-background-color: #FFFFFF;
+}
+
+/* SELL - Review photo gallery */
+
+.review-thumbnail {
+    -fx-background-color: #F5F2EB;
+    -fx-border-color: #D6D2C9;
+    -fx-border-width: 1;
+    -fx-padding: 1;
+}
+
+.review-thumbnail-cover {
+    -fx-border-color: #142B50;
+    -fx-border-width: 2;
+}
