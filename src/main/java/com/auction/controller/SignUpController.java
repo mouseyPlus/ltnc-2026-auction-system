@@ -54,6 +54,8 @@ public class SignUpController {
   private Label passwordErrorLabel;
   @FXML
   private Label confirmPasswordErrorLabel;
+  @FXML
+  private Label messageLabel;
 
   @FXML
   private void initialize() {
@@ -335,6 +337,7 @@ public class SignUpController {
       JsonObject payload = response.getPayload();
 
       if (response.getType() == MessageType.REGISTER_RESULT
+          && payload != null
           && payload.has("registered")
           && payload.get("registered").getAsBoolean()) {
 
@@ -351,8 +354,9 @@ public class SignUpController {
         }
 
       } else {
-        String message = payload.has("message")
-            && !payload.get("message").isJsonNull()
+        String message = (payload != null
+            && payload.has("message")
+            && !payload.get("message").isJsonNull())
             ? payload.get("message").getAsString()
             : "Registration failed. Please try again.";
 

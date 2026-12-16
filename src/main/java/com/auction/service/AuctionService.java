@@ -66,6 +66,16 @@ public interface AuctionService {
   }
 
   /**
+   * Creates and persists a new item.
+   *
+   * @param item the new item to persist (must have a {@code null} ID)
+   * @return the persisted {@link Item} with its generated ID assigned
+   */
+  default Item createItem(Item item) {
+    throw new UnsupportedOperationException("createItem is not supported!!!");
+  }
+
+  /**
    * Ghi nhận lượt đặt giá đã lưu vào lịch sử bộ nhớ của phiên.
    *
    * @param auction phiên đấu giá mục tiêu

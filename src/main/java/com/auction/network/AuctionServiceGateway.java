@@ -32,6 +32,27 @@ public interface AuctionServiceGateway {
   AuthResult authenticate(String username, String password) throws ServiceException;
 
   /**
+   * Creates and persists a new item owned by the authenticated user.
+   *
+   * @param ownerId authenticated owner's user ID
+   * @param name item display name
+   * @param description optional item description
+   * @param category item category name
+   * @param location optional item location
+   * @param imagePath optional cover image path
+   * @return snapshot of the persisted item
+   * @throws ServiceException if validation fails or persistence encounters an error
+   */
+  ItemSnapshot createItem(
+      long ownerId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath)
+      throws ServiceException;
+
+  /**
    * Tạo một phiên đấu giá mới cho sản phẩm của người bán.
    *
    * @param sellerId mã người bán lấy từ phiên đã xác thực
@@ -296,8 +317,52 @@ public interface AuctionServiceGateway {
   }
 
   /**
-   * DTO chứa ảnh chụp trạng thái hiện tại của một phiên đấu giá.
+   * Snapshot of a persisted item returned over the network protocol.
    *
+   * @param itemId persisted item ID
+   * @param ownerId owner user ID
+   * @param name item display name
+   * @param description optional item description
+   * @param category item category name
+   * @param location optional item location
+   * @param imagePath optional image path
+   * @param createdAtUtc ISO-8601 UTC creation timestamp
+   * @param active whether the item is active
+   */
+  record ItemSnapshot(
+      long itemId,
+      long ownerId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath,
+      String createdAtUtc,
+      boolean active) {
+
+    public JsonObject toJson() {
+      JsonObject obj = new JsonObject();
+      obj.addProperty("itemId", itemId);
+      obj.addProperty("ownerId", ownerId);
+      obj.addProperty("name", name);
+      if (description != null) {
+        obj.addProperty("description", description);
+      }
+      obj.addProperty("category", category);
+      if (location != null) {
+        obj.addProperty("location", location);
+      }
+      if (imagePath != null) {
+        obj.addProperty("imagePath", imagePath);
+      }
+      obj.addProperty("createdAtUtc", createdAtUtc);
+      obj.addProperty("active", active);
+      return obj;
+    }
+  }
+
+  /**
+   * DTO chứa ảnh chụp trạng thái hiện tại của một phiên đấu giá.
    */
   record AuctionSnapshot(
       long auctionId,

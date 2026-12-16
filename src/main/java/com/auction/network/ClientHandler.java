@@ -129,6 +129,9 @@ public class ClientHandler implements Runnable, AutoCloseable {
       }
 
       switch (type) {
+        case CREATE_ITEM:
+          handleCreateItem(requestId, payload);
+          break;
         case CREATE_AUCTION:
           handleCreateAuction(requestId, payload);
           break;
@@ -188,6 +191,33 @@ public class ClientHandler implements Runnable, AutoCloseable {
     }
 
     sendSafe(AuctionMessage.response(MessageType.AUTH_RESULT, requestId, result.toJson()));
+  }
+
+  private void handleCreateItem(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    String role = session.getRole();
+    if (!"SELLER".equalsIgnoreCase(role) && !"ADMIN".equalsIgnoreCase(role)) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_FORBIDDEN,
+          "Only SELLER or ADMIN can create items."));
+      return;
+    }
+
+    String name = requireNonBlankString(payload, "name");
+    String category = requireNonBlankString(payload, "category");
+    String description = optionalString(payload, "description");
+    String location = optionalString(payload, "location");
+    String imagePath = optionalString(payload, "imagePath");
+
+    AuctionServiceGateway.ItemSnapshot snapshot = gateway.createItem(
+        session.getUserId(),
+        name,
+        description,
+        category,
+        location,
+        imagePath);
+    sendSafe(AuctionMessage.response(MessageType.ITEM_CREATED, requestId, snapshot.toJson()));
   }
 
   private void handleCreateAuction(String requestId, JsonObject payload)
@@ -303,6 +333,23 @@ public class ClientHandler implements Runnable, AutoCloseable {
       close();
       return false;
     }
+  }
+
+  private String optionalString(JsonObject payload, String field)
+      throws MessageCodec.ProtocolException {
+    if (payload == null) {
+      return null;
+    }
+    JsonElement el = payload.get(field);
+    if (el == null || el.isJsonNull()) {
+      return null;
+    }
+    if (!el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Field " + field + " must be a String.");
+    }
+
+    return el.getAsString();
   }
 
   private long requireLong(JsonObject payload, String field)

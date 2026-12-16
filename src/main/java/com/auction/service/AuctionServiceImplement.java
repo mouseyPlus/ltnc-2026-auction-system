@@ -314,6 +314,24 @@ public class AuctionServiceImplement implements AuctionService {
   }
 
   @Override
+  public Item createItem(Item item) {
+    Objects.requireNonNull(item, "item");
+    if (item.getId() == null) {
+      throw new IllegalArgumentException("New item must NOT have a pre-assigned ID.");
+    }
+    if (itemDao == null) {
+      throw new IllegalStateException("ItemDAO is NOT configured.");
+    }
+
+    try {
+      itemDao.createItem(item);
+      return item;
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to create item: " + e.getMessage(), e);
+    }
+  }
+
+  @Override
   public boolean placeBid(Auction auction, Bid bid)
       throws InvalidBidException, AuctionClosedException {
     Objects.requireNonNull(auction, "auction");

@@ -115,7 +115,7 @@ public final class AuctionMessage {
     return new AuctionMessage(PROTOCOL_VERSION, MessageType.ERROR, requestId, payload);
   }
 
-  // Factory tạo request phía Client (total: 8)
+  // Factory tạo request phía Client (total: 10)
   /**
    * Tạo request {@code REGISTER} để xác thực tài khoản.
    *
@@ -155,6 +155,40 @@ public final class AuctionMessage {
     payload.addProperty("password", password);
 
     return request(MessageType.AUTHENTICATE, requestId, payload);
+  }
+
+  /**
+   * Creates a {@code CREATE_ITEM} request to persist a new item for auction.
+   *
+   * @param requestId unique request identifier
+   * @param name item display name
+   * @param description item description, or {@code null} if omitted
+   * @param category item category name ({@code ART}, {@code JEWELRY}, or {@code VEHICLE})
+   * @param location item location, or {@code null} if omitted
+   * @param imagePath path to the cover image, or {@code null} if omitted
+   * @return the constructed {@code CREATE_ITEM} request message
+   */
+  public static AuctionMessage createItem(
+      String requestId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("name", name);
+    payload.addProperty("category", category);
+    if (description != null) {
+      payload.addProperty("description", description);
+    }
+    if (location != null) {
+      payload.addProperty("location", location);
+    }
+    if (imagePath != null) {
+      payload.addProperty("imagePath", imagePath);
+    }
+
+    return request(MessageType.CREATE_ITEM, requestId, payload);
   }
 
   /**

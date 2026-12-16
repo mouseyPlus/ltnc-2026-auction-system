@@ -1,10 +1,12 @@
 package com.auction.network;
 
 import com.auction.enums.AuctionStatus;
+import com.auction.enums.ItemType;
 import com.auction.enums.Role;
 import com.auction.exceptions.AuctionClosedException;
 import com.auction.exceptions.AuthenticationException;
 import com.auction.exceptions.InvalidBidException;
+import com.auction.factory.ItemFactory;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
 import com.auction.model.Item;
@@ -17,6 +19,7 @@ import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -122,6 +125,48 @@ public class AuctionServiceGatewayImpl
   }
 
   @Override
+  public ItemSnapshot createItem(
+      long ownerId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath)
+      throws ServiceException {
+
+    if (ownerId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "ownerId must be positive");
+    }
+    if (name == null || name.isBlank()) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "itemName must not be blank");
+    }
+
+    ItemType itemType = parseItemType(category);
+    try {
+      Item item = ItemFactory.createItem(
+          null,
+          name.trim(),
+          ownerId,
+          normalizeOptional(description),
+          itemType,
+          Instant.now(),
+          true,
+          normalizeOptional(location),
+          normalizeOptional(imagePath));
+      Item created = auctionService.createItem(item);
+      return toItemSnapshot(created);
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
+    }
+  }
+
+  @Override
   public AuctionSnapshot createAuction(
       long sellerId,
       long itemId,
@@ -170,7 +215,7 @@ public class AuctionServiceGatewayImpl
       auctionService.createAuction(auction);
       syncIfSchedulerPresent(auction);
 
-      return toSnapshot(auction);
+      return toAuctionSnapshot(auction);
 
     } catch (SecurityException e) {
       throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, e.getMessage());
@@ -192,7 +237,7 @@ public class AuctionServiceGatewayImpl
 
     Auction auction = requireAuction(auctionId);
     syncIfSchedulerPresent(auction);
-    return toSnapshot(auction);
+    return toAuctionSnapshot(auction);
   }
 
   @Override
@@ -361,7 +406,44 @@ public class AuctionServiceGatewayImpl
     }
   }
 
-  private AuctionSnapshot toSnapshot(Auction auction) {
+  private static ItemType parseItemType(String category) throws ServiceException {
+    if (category == null || category.isBlank()) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "category must not be blank");
+    }
+
+    String normalized = category.trim().toUpperCase(Locale.ROOT);
+    try {
+      return ItemType.valueOf(normalized);
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "Unsupported item category: " + category);
+    }
+  }
+
+  private static String normalizeOptional(String value) {
+    if (value == null || value.isBlank()) {
+      return null;
+    }
+    return value.trim();
+  }
+
+  private static ItemSnapshot toItemSnapshot(Item item) {
+    return new ItemSnapshot(
+        item.getId(),
+        item.getOwnerId(),
+        item.getName(),
+        item.getDescription(),
+        item.getCategory().name(),
+        item.getLocation(),
+        item.getImagePath(),
+        item.getCreatedAtUtc().toString(),
+        item.isActive());
+  }
+
+  private AuctionSnapshot toAuctionSnapshot(Auction auction) {
     Bid highestBid = auctionService.getHighestBid(auction);
     long currentPrice =
         highestBid == null ? auction.getStartingPrice() : highestBid.getAmount();

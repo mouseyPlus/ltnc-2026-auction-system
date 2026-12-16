@@ -1,5 +1,7 @@
 package com.auction.network;
 
+import com.auction.ui.service.SocketAuctionService;
+import com.google.gson.JsonObject;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -16,6 +18,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
@@ -95,7 +98,7 @@ class AuctionNetworkTest {
     String regRequestId = client.nextRequestId();
     AuctionMessage registerResp = client.sendAndAwait(
         AuctionMessage.register(
-            regRequestId, "Minh", "0909123456", "minh@auction.local", "secret123"),
+            regRequestId, "Bao", "0909123456", "minh@auction.local", "secret123"),
         3,
         TimeUnit.SECONDS);
 
@@ -120,7 +123,7 @@ class AuctionNetworkTest {
     // 3. Đăng nhập bằng tài khoản vừa đăng ký phải thành công với quyền BIDDER
     String authRequestId = client.nextRequestId();
     AuctionMessage authRespond = client.sendAndAwait(
-        AuctionMessage.authenticate(authRequestId, "Minh", "secret123"),
+        AuctionMessage.authenticate(authRequestId, "Bao", "secret123"),
         3,
         TimeUnit.SECONDS);
 
@@ -306,6 +309,225 @@ class AuctionNetworkTest {
     assertEquals(MessageType.ERROR, createRespond.getType());
     assertEquals(
         AuctionMessage.ERR_FORBIDDEN, createRespond.getPayload().get("code").getAsString());
+  }
+  /** Verifies that an unauthenticated client cannot create an item. */
+  @Test
+  void unauthenticatedClientCannotCreateItem() throws Exception {
+    AuctionClient client = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage response = client.sendAndAwait(
+        AuctionMessage.createItem(
+            client.nextRequestId(),
+            "Unauthenticated Vase",
+            "Ming era porcelain",
+            "Art",
+            "Hanoi",
+            null),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, response.getType());
+    assertEquals(
+        AuctionMessage.ERR_UNAUTHENTICATED,
+        response.getPayload().get("code").getAsString());
+  }
+
+  /** Verifies that a user with only BIDDER role is forbidden from creating items. */
+  @Test
+  void bidderCannotCreateItem() throws Exception {
+    AuctionClient client = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage authRes = client.sendAndAwait(
+        AuctionMessage.authenticate(client.nextRequestId(), "Hung", "123456"),
+        5,
+        TimeUnit.SECONDS);
+    assertEquals(MessageType.AUTH_RESULT, authRes.getType());
+    assertTrue(authRes.getPayload().get("authenticated").getAsBoolean());
+
+    AuctionMessage response = client.sendAndAwait(
+        AuctionMessage.createItem(
+            client.nextRequestId(),
+            "Gold Ring",
+            "18K gold band",
+            "Jewelry",
+            "Da Nang",
+            null),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, response.getType());
+    assertEquals(
+        AuctionMessage.ERR_FORBIDDEN,
+        response.getPayload().get("code").getAsString());
+  }
+
+  /** Verifies that an unsupported item category returns ERR_INVALID_REQUEST. */
+  @Test
+  void createItemRejectsUnsupportedCategory() throws Exception {
+    AuctionClient client = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage authRes = client.sendAndAwait(
+        AuctionMessage.authenticate(client.nextRequestId(), "Kiet", "123456"),
+        5,
+        TimeUnit.SECONDS);
+    assertEquals(MessageType.AUTH_RESULT, authRes.getType());
+    assertTrue(authRes.getPayload().get("authenticated").getAsBoolean());
+
+    AuctionMessage response = client.sendAndAwait(
+        AuctionMessage.createItem(
+            client.nextRequestId(),
+            "Gaming Laptop",
+            "RTX 4090",
+            "ELECTRONICS",
+            "Ho Chi Minh City",
+            null),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, response.getType());
+    assertEquals(
+        AuctionMessage.ERR_INVALID_REQUEST,
+        response.getPayload().get("code").getAsString());
+  }
+
+  /** Verifies that a seller can create an item and create an auction with its itemId. */
+  @Test
+  void sellerCanCreateItemAndCreateAuctionWithGeneratedItemId() throws Exception {
+    AuctionClient client = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage authRes = client.sendAndAwait(
+        AuctionMessage.authenticate(client.nextRequestId(), "Kiet", "123456"),
+        5,
+        TimeUnit.SECONDS);
+    assertEquals(MessageType.AUTH_RESULT, authRes.getType());
+    long sellerId = authRes.getPayload().get("userId").getAsLong();
+
+    AuctionMessage itemResponse = client.sendAndAwait(
+        AuctionMessage.createItem(
+            client.nextRequestId(),
+            "1967 Classic Mustang",
+            "Brand: Ford | Condition: Restored",
+            "Vehicle",
+            "Hanoi",
+            "uploads/mustang.jpg"),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(
+        MessageType.ITEM_CREATED,
+        itemResponse.getType(),
+        () -> "Server error payload: " + itemResponse.getPayload());
+    JsonObject itemPayload = itemResponse.getPayload();
+    long generatedItemId = itemPayload.get("itemId").getAsLong();
+    assertTrue(generatedItemId > 0);
+    assertEquals(sellerId, itemPayload.get("ownerId").getAsLong());
+    assertEquals("1967 Classic Mustang", itemPayload.get("name").getAsString());
+    assertEquals("VEHICLE", itemPayload.get("category").getAsString());
+    assertEquals("Hanoi", itemPayload.get("location").getAsString());
+    assertEquals("uploads/mustang.jpg", itemPayload.get("imagePath").getAsString());
+
+    Instant start = Instant.now().plusSeconds(300);
+    Instant end = start.plusSeconds(86400);
+    AuctionMessage auctionResponse = client.sendAndAwait(
+        AuctionMessage.createAuction(
+            client.nextRequestId(),
+            generatedItemId,
+            500_000_000L,
+            start.toString(),
+            end.toString()),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUCTION_CREATED, auctionResponse.getType());
+    JsonObject auctionPayload = auctionResponse.getPayload();
+    assertTrue(auctionPayload.get("auctionId").getAsLong() > 0);
+    assertEquals(generatedItemId, auctionPayload.get("itemId").getAsLong());
+    assertEquals(sellerId, auctionPayload.get("sellerId").getAsLong());
+    assertEquals(500_000_000L, auctionPayload.get("startingPrice").getAsLong());
+  }
+
+  /** Verifies that a seller cannot create an auction for another user's item. */
+  @Test
+  void sellerCannotCreateAuctionForAnotherUsersItem() throws Exception {
+    AuctionClient ownerClient = newClient(new LinkedBlockingQueue<>());
+    ownerClient.sendAndAwait(
+        AuctionMessage.authenticate(ownerClient.nextRequestId(), "Kiet", "123456"),
+        5,
+        TimeUnit.SECONDS);
+
+    AuctionMessage itemResponse = ownerClient.sendAndAwait(
+        AuctionMessage.createItem(
+            ownerClient.nextRequestId(),
+            "Emerald Necklace",
+            "Material: Platinum",
+            "Jewelry",
+            "Hanoi",
+            null),
+        5,
+        TimeUnit.SECONDS);
+    assertEquals(MessageType.ITEM_CREATED, itemResponse.getType());
+    long createdItemId = itemResponse.getPayload().get("itemId").getAsLong();
+
+    AuctionClient otherSeller = newClient(new LinkedBlockingQueue<>());
+    AuctionMessage authRes = otherSeller.sendAndAwait(
+        AuctionMessage.authenticate(otherSeller.nextRequestId(), "Minh", "123456"),
+        5,
+        TimeUnit.SECONDS);
+    assertTrue(authRes.getPayload().get("authenticated").getAsBoolean());
+
+    Instant start = Instant.now().plusSeconds(300);
+    Instant end = start.plusSeconds(3600);
+    AuctionMessage auctionResponse = otherSeller.sendAndAwait(
+        AuctionMessage.createAuction(
+            otherSeller.nextRequestId(),
+            createdItemId,
+            10_000_000L,
+            start.toString(),
+            end.toString()),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, auctionResponse.getType());
+    assertEquals(
+        AuctionMessage.ERR_FORBIDDEN,
+        auctionResponse.getPayload().get("code").getAsString());
+  }
+
+  /** Verifies end-to-end item and auction creation through SocketAuctionService. */
+  @Test
+  void socketAuctionServiceCreatesItemAndAuctionEndToEnd() throws Exception {
+    AuctionClient client = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage authRes = client.sendAndAwait(
+        AuctionMessage.authenticate(client.nextRequestId(), "Kiet", "123456"),
+        5,
+        TimeUnit.SECONDS);
+    assertTrue(authRes.getPayload().get("authenticated").getAsBoolean());
+
+    AuctionServiceGateway.ItemSnapshot createdItem = SocketAuctionService.createItem(
+        client,
+        "Starry Study",
+        "Artist: Van Gogh Studio | Signature: Signed",
+        "Art",
+        "Hue",
+        "uploads/starry.jpg");
+
+    assertTrue(createdItem.itemId() > 0);
+    assertEquals("ART", createdItem.category());
+    assertEquals("Starry Study", createdItem.name());
+
+    Instant start = Instant.now().plusSeconds(600);
+    Instant end = start.plusSeconds(7200);
+    AuctionServiceGateway.AuctionSnapshot createdAuction = SocketAuctionService.createAuction(
+        client,
+        createdItem.itemId(),
+        12_000_000L,
+        start,
+        end);
+
+    assertTrue(createdAuction.auctionId() > 0);
+    assertEquals(createdItem.itemId(), createdAuction.itemId());
+    assertEquals(12_000_000L, createdAuction.startingPrice());
   }
 
   /** Kiểm tra đặt giá, broadcast cho đúng người tham gia phòng và từ chối giá thấp. */
@@ -557,6 +779,8 @@ class AuctionNetworkTest {
     private final AtomicLong userSeq = new AtomicLong(10L);
     private final AtomicLong auctionSeq = new AtomicLong(1000L);
     private final AtomicLong bidSeq = new AtomicLong(500L);
+    private final AtomicLong itemSeq = new AtomicLong(2000L);
+    private final Map<Long, ItemSnapshot> items = new ConcurrentHashMap<>();
     private final Map<String, FakeAccount> accounts = new ConcurrentHashMap<>(Map.of(
         "Kiet", new FakeAccount(
             1L,
@@ -586,6 +810,12 @@ class AuctionNetworkTest {
             5L,
             "BIDDER",
             "LieuNhuYennn",
+            PasswordHasher.hash("123456"),
+            true),
+        "Minh", new FakeAccount(
+            6L,
+            "SELLER",
+            "minhSeller",
             PasswordHasher.hash("123456"),
             true)));
 
@@ -643,8 +873,61 @@ class AuctionNetworkTest {
     }
 
     @Override
+    public ItemSnapshot createItem(
+        long ownerId,
+        String name,
+        String description,
+        String category,
+        String location,
+        String imagePath)
+        throws ServiceException {
+      if (ownerId <= 0) {
+        throw new ServiceException(
+            AuctionMessage.ERR_INVALID_REQUEST, "ownerId must be positive");
+      }
+      if (name == null || name.isBlank()) {
+        throw new ServiceException(
+            AuctionMessage.ERR_INVALID_REQUEST, "Item name must not be blank");
+      }
+      if (category == null || category.isBlank()) {
+        throw new ServiceException(
+            AuctionMessage.ERR_INVALID_REQUEST, "Item category must not be blank");
+      }
+
+      String normalizedCategory = category.trim().toUpperCase(Locale.ROOT);
+      if (!"ART".equals(normalizedCategory)
+          && !"JEWELRY".equals(normalizedCategory)
+          && !"VEHICLE".equals(normalizedCategory)) {
+        throw new ServiceException(
+            AuctionMessage.ERR_INVALID_REQUEST,
+            "Unsupported item category: " + category);
+      }
+
+      long itemId = itemSeq.incrementAndGet();
+      ItemSnapshot snapshot = new ItemSnapshot(
+          itemId,
+          ownerId,
+          name.trim(),
+          (description == null || description.isBlank()) ? null : description.trim(),
+          normalizedCategory,
+          (location == null || location.isBlank()) ? null : location.trim(),
+          (imagePath == null || imagePath.isBlank()) ? null : imagePath.trim(),
+          Instant.now().toString(),
+          true);
+      items.put(itemId, snapshot);
+      return snapshot;
+    }
+
+    @Override
     public AuctionSnapshot createAuction(
-        long sellerId, long itemId, long startingPrice, String startTimeUtc, String endTimeUtc) {
+        long sellerId, long itemId, long startingPrice, String startTimeUtc, String endTimeUtc)
+        throws ServiceException {
+      ItemSnapshot existingItem = items.get(itemId);
+      if (existingItem != null && existingItem.ownerId() != sellerId) {
+        throw new ServiceException(
+            AuctionMessage.ERR_FORBIDDEN, "Seller does not own item: " + itemId);
+      }
+
       long id = auctionSeq.incrementAndGet();
       FakeAuctionSnapshot newAuction = new FakeAuctionSnapshot(
           id, itemId, sellerId, startingPrice, startTimeUtc, endTimeUtc);
@@ -662,8 +945,6 @@ class AuctionNetworkTest {
       return auction.toSnapshot();
     }
 
-    /**
-     */
     @Override
     public synchronized BidResult placeBid(long auctionId, long bidderId, long amount)
         throws ServiceException {

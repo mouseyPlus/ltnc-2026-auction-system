@@ -87,16 +87,16 @@ public class AuthenticationServiceImpl implements AuthenticationService {
     // 2. Băm mật khẩu
     String passwordHash = PasswordHasher.hash(password);
 
-    // 3. Tạo User mới
+    // 3. Tạo User mới: BIDDER and SELLER roles
     User user = new User(
         username,
         email,
         phone,
         passwordHash,
-        username,               // displayName mặc định bằng username
+        username,       // displayName mặc định bằng username
         Instant.now(),
-        true,           // tài khoản hoạt động
-        Set.of(Role.BIDDER));
+        true,   // tài khoản hoạt động
+        Set.of(Role.BIDDER, Role.SELLER));
 
     // 4. Lưu user và role vào database
     userDao.createUser(user);
