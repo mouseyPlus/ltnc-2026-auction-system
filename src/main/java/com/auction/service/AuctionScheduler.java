@@ -111,8 +111,18 @@ public class AuctionScheduler implements AutoCloseable {
 
   @Override
   public synchronized void close() {
-    if (executor != null) {
-      executor.shutdownNow();
+    if (executor == null) {
+      return;
+    }
+    executor.shutdownNow();
+    try {
+      boolean terminated = executor.awaitTermination(5, TimeUnit.SECONDS);
+      if (!terminated) {
+        throw new IllegalStateException("AuctionScheduler did not terminate in time");
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    } finally {
       executor = null;
     }
   }

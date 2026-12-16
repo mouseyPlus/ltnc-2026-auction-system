@@ -18,14 +18,8 @@ public interface AuctionServiceGateway {
    * @return kết quả xử lý đăng ký tài khoản
    * @throws ServiceException nếu xảy ra lỗi trong quá trình xử lý ở tầng dịch vụ
    */
-  default RegisterResult register(String username, String phone, String email, String password)
-      throws ServiceException {
-
-    // DEFAULT access; will return PUBLIC access as soon as backend adds logic...
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR,
-        "Register is NOT implemented!!!");
-  }
+  RegisterResult register(String username, String phone, String email, String password)
+      throws ServiceException;
 
   /**
    * Xác thực thông tin đăng nhập của người dùng.
@@ -71,13 +65,7 @@ public interface AuctionServiceGateway {
    * @return danh sách thông tin tóm tắt của các phiên đấu giá (rỗng nếu chưa có dữ liệu)
    * @throws ServiceException nếu xảy ra lỗi trong quá trình truy vấn ở tầng dịch vụ
    */
-  default List<AuctionListItem> listAuctions() throws ServiceException {
-
-    // DEFAULT access; will return PUBLIC access as soon as backend adds logic...
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR,
-        "List auctions is NOT implemented!!!");
-  }
+  List<AuctionListItem> listAuctions() throws ServiceException;
 
   /**
    * Thực hiện đặt giá cho một phiên đấu giá đang diễn ra.

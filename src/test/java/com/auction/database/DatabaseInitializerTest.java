@@ -19,8 +19,14 @@ class DatabaseInitializerTest {
         try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
             DatabaseInitializer.initialize(connection);
             assertEquals(
-                    Set.of("USERS", "USER_ROLES", "ITEMS", "AUCTIONS", "BIDS"),
-                    objectNames(connection)
+                Set.of(
+                    "USERS",
+                    "USER_ROLES",
+                    "ITEMS",
+                    "AUCTION_SESSIONS",
+                    "AUCTIONS",
+                    "BIDS"),
+                objectNames(connection)
             );
         }
     }
@@ -51,7 +57,7 @@ class DatabaseInitializerTest {
             DatabaseInitializer.initialize(connection);
 
             try (var statement = connection.prepareStatement(
-                    "SELECT username FROM USERS WHERE user_id = 1");
+                "SELECT username FROM USERS WHERE user_id = 1");
                  ResultSet resultSet = statement.executeQuery()) {
                 assertTrue(resultSet.next());
                 assertEquals("user1", resultSet.getString(1));

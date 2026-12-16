@@ -39,6 +39,19 @@ public class AuctionDAO {
    * @throws IllegalArgumentException if auction is null or has a preassigned ID
    */
   public Long createAuction(Auction auction) throws SQLException {
+    return createAuction(auction, auction == null ? null : auction.getSessionId());
+  }
+
+  /**
+   * Persists a new auction, optionally linking it to an auction session.
+   *
+   * @param auction new auction with a null ID
+   * @param sessionId session ID, or null for a sessionless auction
+   * @return generated positive auction ID
+   * @throws SQLException if insertion or transaction management fails
+   * @throws IllegalArgumentException if auction is null or has a preassigned ID
+   */
+  public Long createAuction(Auction auction, Long sessionId) throws SQLException {
     if (auction == null) {
       throw new IllegalArgumentException("Auction must not be null");
     }
@@ -53,25 +66,31 @@ public class AuctionDAO {
 
         long generatedId;
         try (PreparedStatement statement =
-            connection.prepareStatement(
-                """
-                INSERT INTO AUCTIONS (
-                    item_id, seller_id, starting_price_vnd,
-                    start_time_utc, end_time_utc, status
-                ) VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                Statement.RETURN_GENERATED_KEYS)) {
+                 connection.prepareStatement(
+                     """
+                     INSERT INTO AUCTIONS (
+                         item_id, seller_id, starting_price_vnd,
+                         start_time_utc, end_time_utc, status, session_id
+                     ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                     """,
+                     Statement.RETURN_GENERATED_KEYS)) {
           statement.setLong(1, auction.getItemId());
           statement.setLong(2, auction.getSellerId());
           statement.setLong(3, auction.getStartingPrice());
           statement.setString(4, auction.getStartTimeUtc().toString());
           statement.setString(5, auction.getEndTimeUtc().toString());
           statement.setString(6, auction.getStatus().name());
+          if (sessionId == null) {
+            statement.setNull(7, java.sql.Types.INTEGER);
+          } else {
+            statement.setLong(7, sessionId);
+          }
           statement.executeUpdate();
           generatedId = readGeneratedId(connection, statement);
         }
 
         connection.commit();
+        auction.setSessionId(sessionId);
         auction.assignGeneratedId(generatedId);
         return generatedId;
       } catch (SQLException | RuntimeException failure) {
@@ -93,14 +112,14 @@ public class AuctionDAO {
     validateId(id, "Auction id");
 
     try (Connection connection = connectionProvider.getConnection();
-        PreparedStatement statement =
-            connection.prepareStatement(
-                """
-                SELECT auction_id, item_id, seller_id, starting_price_vnd,
-                       start_time_utc, end_time_utc, status
-                FROM AUCTIONS
-                WHERE auction_id = ?
-                """)) {
+         PreparedStatement statement =
+             connection.prepareStatement(
+                 """
+                 SELECT auction_id, item_id, seller_id, starting_price_vnd,
+                        start_time_utc, end_time_utc, status, session_id
+                 FROM AUCTIONS
+                 WHERE auction_id = ?
+                 """)) {
       statement.setLong(1, id);
       try (ResultSet resultSet = statement.executeQuery()) {
         if (!resultSet.next()) {
@@ -119,15 +138,15 @@ public class AuctionDAO {
    */
   public List<Auction> findAll() throws SQLException {
     try (Connection connection = connectionProvider.getConnection();
-        PreparedStatement statement =
-            connection.prepareStatement(
-                """
-                SELECT auction_id, item_id, seller_id, starting_price_vnd,
-                       start_time_utc, end_time_utc, status
-                FROM AUCTIONS
-                ORDER BY auction_id ASC
-                """);
-        ResultSet resultSet = statement.executeQuery()) {
+         PreparedStatement statement =
+             connection.prepareStatement(
+                 """
+                 SELECT auction_id, item_id, seller_id, starting_price_vnd,
+                        start_time_utc, end_time_utc, status, session_id
+                 FROM AUCTIONS
+                 ORDER BY auction_id ASC
+                 """);
+         ResultSet resultSet = statement.executeQuery()) {
       List<Auction> auctions = new ArrayList<>();
       while (resultSet.next()) {
         auctions.add(mapAuction(resultSet));
@@ -148,15 +167,15 @@ public class AuctionDAO {
     validateId(itemId, "Item id");
 
     try (Connection connection = connectionProvider.getConnection();
-        PreparedStatement statement =
-            connection.prepareStatement(
-                """
-                SELECT auction_id, item_id, seller_id, starting_price_vnd,
-                       start_time_utc, end_time_utc, status
-                FROM AUCTIONS
-                WHERE item_id = ?
-                ORDER BY auction_id ASC
-                """)) {
+         PreparedStatement statement =
+             connection.prepareStatement(
+                 """
+                 SELECT auction_id, item_id, seller_id, starting_price_vnd,
+                        start_time_utc, end_time_utc, status, session_id
+                 FROM AUCTIONS
+                 WHERE item_id = ?
+                 ORDER BY auction_id ASC
+                 """)) {
       statement.setLong(1, itemId);
       try (ResultSet resultSet = statement.executeQuery()) {
         List<Auction> auctions = new ArrayList<>();
@@ -180,15 +199,15 @@ public class AuctionDAO {
     validateId(sellerId, "Seller id");
 
     try (Connection connection = connectionProvider.getConnection();
-        PreparedStatement statement =
-            connection.prepareStatement(
-                """
-                SELECT auction_id, item_id, seller_id, starting_price_vnd,
-                       start_time_utc, end_time_utc, status
-                FROM AUCTIONS
-                WHERE seller_id = ?
-                ORDER BY auction_id ASC
-                """)) {
+         PreparedStatement statement =
+             connection.prepareStatement(
+                 """
+                 SELECT auction_id, item_id, seller_id, starting_price_vnd,
+                        start_time_utc, end_time_utc, status, session_id
+                 FROM AUCTIONS
+                 WHERE seller_id = ?
+                 ORDER BY auction_id ASC
+                 """)) {
       statement.setLong(1, sellerId);
       try (ResultSet resultSet = statement.executeQuery()) {
         List<Auction> auctions = new ArrayList<>();
@@ -214,15 +233,15 @@ public class AuctionDAO {
     }
 
     try (Connection connection = connectionProvider.getConnection();
-        PreparedStatement statement =
-            connection.prepareStatement(
-                """
-                SELECT auction_id, item_id, seller_id, starting_price_vnd,
-                       start_time_utc, end_time_utc, status
-                FROM AUCTIONS
-                WHERE status = ?
-                ORDER BY auction_id ASC
-                """)) {
+         PreparedStatement statement =
+             connection.prepareStatement(
+                 """
+                 SELECT auction_id, item_id, seller_id, starting_price_vnd,
+                        start_time_utc, end_time_utc, status, session_id
+                 FROM AUCTIONS
+                 WHERE status = ?
+                 ORDER BY auction_id ASC
+                 """)) {
       statement.setString(1, status.name());
       try (ResultSet resultSet = statement.executeQuery()) {
         List<Auction> auctions = new ArrayList<>();
@@ -249,14 +268,14 @@ public class AuctionDAO {
     validateId(auction.getId(), "Auction id");
 
     try (Connection connection = connectionProvider.getConnection();
-        PreparedStatement statement =
-            connection.prepareStatement(
-                """
-                UPDATE AUCTIONS
-                SET item_id = ?, seller_id = ?, starting_price_vnd = ?,
-                    start_time_utc = ?, end_time_utc = ?, status = ?
-                WHERE auction_id = ?
-                """)) {
+         PreparedStatement statement =
+             connection.prepareStatement(
+                 """
+                 UPDATE AUCTIONS
+                 SET item_id = ?, seller_id = ?, starting_price_vnd = ?,
+                     start_time_utc = ?, end_time_utc = ?, status = ?
+                 WHERE auction_id = ?
+                 """)) {
       statement.setLong(1, auction.getItemId());
       statement.setLong(2, auction.getSellerId());
       statement.setLong(3, auction.getStartingPrice());
@@ -269,14 +288,18 @@ public class AuctionDAO {
   }
 
   private Auction mapAuction(ResultSet resultSet) throws SQLException {
-    return new Auction(
-        resultSet.getLong("auction_id"),
-        resultSet.getLong("item_id"),
-        resultSet.getLong("seller_id"),
-        resultSet.getLong("starting_price_vnd"),
-        Instant.parse(resultSet.getString("start_time_utc")),
-        Instant.parse(resultSet.getString("end_time_utc")),
-        AuctionStatus.valueOf(resultSet.getString("status")));
+    Auction auction =
+        new Auction(
+            resultSet.getLong("auction_id"),
+            resultSet.getLong("item_id"),
+            resultSet.getLong("seller_id"),
+            resultSet.getLong("starting_price_vnd"),
+            Instant.parse(resultSet.getString("start_time_utc")),
+            Instant.parse(resultSet.getString("end_time_utc")),
+            AuctionStatus.valueOf(resultSet.getString("status")));
+    long sessionId = resultSet.getLong("session_id");
+    auction.setSessionId(resultSet.wasNull() ? null : sessionId);
+    return auction;
   }
 
   private long readGeneratedId(
@@ -292,8 +315,8 @@ public class AuctionDAO {
     }
 
     try (Statement statement = connection.createStatement();
-        ResultSet resultSet =
-            statement.executeQuery("SELECT last_insert_rowid()")) {
+         ResultSet resultSet =
+             statement.executeQuery("SELECT last_insert_rowid()")) {
       if (resultSet.next()) {
         long id = resultSet.getLong(1);
         if (id > 0) {

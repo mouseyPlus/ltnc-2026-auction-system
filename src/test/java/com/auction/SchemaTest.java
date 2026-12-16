@@ -30,18 +30,25 @@ class SchemaTest {
             executeSchema(connection);
 
             assertEquals(
-                    Set.of("USERS", "USER_ROLES", "ITEMS", "AUCTIONS", "BIDS"),
-                    objectNames(connection, "table")
+                Set.of(
+                    "USERS",
+                    "USER_ROLES",
+                    "ITEMS",
+                    "AUCTION_SESSIONS",
+                    "AUCTIONS",
+                    "BIDS"),
+                objectNames(connection, "table")
             );
 
             assertTrue(objectNames(connection, "index").containsAll(Set.of(
-                    "ux_auctions_active_item",
-                    "idx_auctions_item_id",
-                    "idx_items_owner_id",
-                    "idx_auctions_status_start_time",
-                    "idx_bids_auction_time",
-                    "idx_bids_bidder_time",
-                    "idx_bids_auction_amount"
+                "ux_auctions_active_item",
+                "idx_auctions_item_id",
+                "idx_items_owner_id",
+                "idx_auctions_status_start_time",
+                "idx_auctions_session_id",
+                "idx_bids_auction_time",
+                "idx_bids_bidder_time",
+                "idx_bids_auction_amount"
             )));
 
             try (Statement statement = connection.createStatement();
@@ -58,7 +65,7 @@ class SchemaTest {
             executeSchema(connection);
 
             assertThrows(SQLException.class, () -> executeUpdate(connection,
-                    "INSERT INTO USER_ROLES (user_id, role) VALUES (999, 'BIDDER')"));
+                "INSERT INTO USER_ROLES (user_id, role) VALUES (999, 'BIDDER')"));
         }
     }
 
@@ -105,7 +112,7 @@ class SchemaTest {
                  ResultSet resultSet = statement.executeQuery("PRAGMA table_info(AUCTIONS)")) {
                 while (resultSet.next()) {
                     assertFalse(Set.of("location", "image_path")
-                            .contains(resultSet.getString("name")));
+                        .contains(resultSet.getString("name")));
                 }
             }
         }
@@ -198,7 +205,7 @@ class SchemaTest {
     }
 
     private void insertAuction(Connection connection, int auctionId, int itemId, String status)
-            throws SQLException {
+        throws SQLException {
         executeUpdate(connection, """
                 INSERT INTO AUCTIONS (
                     auction_id, item_id, seller_id, starting_price_vnd,

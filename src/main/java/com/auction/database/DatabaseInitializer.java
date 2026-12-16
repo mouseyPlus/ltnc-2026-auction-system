@@ -14,7 +14,183 @@ import java.util.Set;
 public final class DatabaseInitializer {
 
   private static final String SCHEMA_RESOURCE = "/db/schema.sql";
-  private static final int CURRENT_SCHEMA_VERSION = 4;
+  private static final int VERSION_FOUR = 4;
+  private static final int CURRENT_SCHEMA_VERSION = 5;
+  private static final String SESSION_TABLE_SQL =
+      """
+      CREATE TABLE AUCTION_SESSIONS (
+          session_id INTEGER PRIMARY KEY,
+          name TEXT NOT NULL,
+          description TEXT,
+          category TEXT NOT NULL CHECK (category IN ('ART', 'JEWELRY', 'VEHICLE')),
+          start_time_utc TEXT NOT NULL,
+          end_time_utc TEXT NOT NULL,
+          submission_deadline_utc TEXT NOT NULL,
+          max_lots INTEGER NOT NULL DEFAULT 15
+              CHECK (typeof(max_lots) = 'integer' AND max_lots BETWEEN 1 AND 15),
+          status TEXT NOT NULL
+              CHECK (status IN ('DRAFT', 'OPEN', 'CLOSED', 'COMPLETED', 'CANCELED')),
+          created_at_utc TEXT NOT NULL,
+          CHECK (
+              julianday(start_time_utc) IS NOT NULL
+              AND julianday(end_time_utc) IS NOT NULL
+              AND julianday(submission_deadline_utc) IS NOT NULL
+              AND julianday(created_at_utc) IS NOT NULL
+              AND julianday(end_time_utc) > julianday(start_time_utc)
+              AND julianday(submission_deadline_utc) < julianday(start_time_utc)
+          )
+      )
+      """;
+  private static final String SESSION_LOOKUP_INDEX_SQL =
+      "CREATE INDEX idx_auctions_session_id ON AUCTIONS (session_id)";
+  private static final Set<String> SESSION_TRIGGERS =
+      Set.of(
+          "trg_auctions_session_insert",
+          "trg_auctions_session_immutable",
+          "trg_auctions_session_schedule_update",
+          "trg_auctions_session_delete",
+          "trg_items_session_category_update",
+          "trg_sessions_schedule_immutable",
+          "trg_sessions_capacity_update");
+  private static final Map<String, String> SESSION_TRIGGER_SQL =
+      Map.of(
+          "trg_auctions_session_insert",
+          """
+          CREATE TRIGGER trg_auctions_session_insert
+          BEFORE INSERT ON AUCTIONS
+          WHEN NEW.session_id IS NOT NULL
+          BEGIN
+              SELECT CASE
+                  WHEN NEW.status <> 'OPEN'
+                  THEN RAISE(ABORT, 'session auctions must start OPEN')
+              END;
+              SELECT CASE
+                  WHEN NOT EXISTS (
+                      SELECT 1
+                      FROM AUCTION_SESSIONS
+                      WHERE session_id = NEW.session_id
+                        AND status = 'OPEN'
+                        AND julianday(submission_deadline_utc) IS NOT NULL
+                        AND julianday('now') IS NOT NULL
+                        AND julianday('now') < julianday(submission_deadline_utc)
+                  )
+                  THEN RAISE(ABORT, 'session is not accepting submissions')
+              END;
+              SELECT CASE
+                  WHEN NOT EXISTS (
+                      SELECT 1
+                      FROM ITEMS i
+                      JOIN AUCTION_SESSIONS s ON s.session_id = NEW.session_id
+                      WHERE i.item_id = NEW.item_id
+                        AND i.category = s.category
+                  )
+                  THEN RAISE(ABORT, 'item category does not match session category')
+              END;
+              SELECT CASE
+                  WHEN NOT EXISTS (
+                      SELECT 1
+                      FROM AUCTION_SESSIONS
+                      WHERE session_id = NEW.session_id
+                        AND start_time_utc = NEW.start_time_utc
+                        AND end_time_utc = NEW.end_time_utc
+                  )
+                  THEN RAISE(ABORT, 'auction schedule does not match session schedule')
+              END;
+              SELECT CASE
+                  WHEN (
+                      SELECT COUNT(*)
+                      FROM AUCTIONS
+                      WHERE session_id = NEW.session_id
+                  ) >= (
+                      SELECT max_lots
+                      FROM AUCTION_SESSIONS
+                      WHERE session_id = NEW.session_id
+                  )
+                  THEN RAISE(ABORT, 'session lot capacity exceeded')
+              END;
+          END
+          """,
+          "trg_auctions_session_delete",
+          """
+          CREATE TRIGGER trg_auctions_session_delete
+          BEFORE DELETE ON AUCTIONS
+          WHEN OLD.session_id IS NOT NULL
+          BEGIN
+              SELECT RAISE(ABORT, 'session lot registrations cannot be deleted');
+          END
+          """,
+          "trg_auctions_session_immutable",
+          """
+          CREATE TRIGGER trg_auctions_session_immutable
+          BEFORE UPDATE OF session_id ON AUCTIONS
+          WHEN NEW.session_id IS NOT OLD.session_id
+          BEGIN
+              SELECT RAISE(ABORT, 'auction session assignment is immutable');
+          END
+          """,
+          "trg_auctions_session_schedule_update",
+          """
+          CREATE TRIGGER trg_auctions_session_schedule_update
+          BEFORE UPDATE OF start_time_utc, end_time_utc ON AUCTIONS
+          WHEN OLD.session_id IS NOT NULL
+           AND NOT EXISTS (
+              SELECT 1
+              FROM AUCTION_SESSIONS
+              WHERE session_id = OLD.session_id
+                AND start_time_utc = NEW.start_time_utc
+                AND end_time_utc = NEW.end_time_utc
+           )
+          BEGIN
+              SELECT RAISE(ABORT, 'auction schedule does not match session schedule');
+          END
+          """,
+          "trg_items_session_category_update",
+          """
+          CREATE TRIGGER trg_items_session_category_update
+          BEFORE UPDATE OF category ON ITEMS
+          WHEN NEW.category IS NOT OLD.category
+           AND EXISTS (
+              SELECT 1
+              FROM AUCTIONS a
+              JOIN AUCTION_SESSIONS s ON s.session_id = a.session_id
+              WHERE a.item_id = OLD.item_id
+                AND NEW.category <> s.category
+           )
+          BEGIN
+              SELECT RAISE(ABORT, 'item category conflicts with session category');
+          END
+          """,
+          "trg_sessions_schedule_immutable",
+          """
+          CREATE TRIGGER trg_sessions_schedule_immutable
+          BEFORE UPDATE OF category, start_time_utc, end_time_utc,
+                           submission_deadline_utc ON AUCTION_SESSIONS
+          WHEN EXISTS (
+              SELECT 1 FROM AUCTIONS WHERE session_id = OLD.session_id
+          )
+           AND (
+              NEW.category IS NOT OLD.category
+              OR NEW.start_time_utc IS NOT OLD.start_time_utc
+              OR NEW.end_time_utc IS NOT OLD.end_time_utc
+              OR NEW.submission_deadline_utc IS NOT OLD.submission_deadline_utc
+           )
+          BEGIN
+              SELECT RAISE(ABORT, 'session schedule/category is immutable after submission');
+          END
+          """,
+          "trg_sessions_capacity_update",
+          """
+          CREATE TRIGGER trg_sessions_capacity_update
+          BEFORE UPDATE OF max_lots ON AUCTION_SESSIONS
+          WHEN NEW.max_lots < (
+              SELECT COUNT(*)
+              FROM AUCTIONS
+              WHERE session_id = OLD.session_id
+          )
+          BEGIN
+              SELECT RAISE(ABORT, 'max_lots is below existing lot count');
+          END
+          """);
   private static final Set<String> APPLICATION_TABLES =
       Set.of("USERS", "USER_ROLES", "ITEMS", "AUCTIONS", "BIDS");
   private static final Map<String, Set<String>> REQUIRED_COLUMNS =
@@ -60,9 +236,13 @@ public final class DatabaseInitializer {
   private DatabaseInitializer() {}
 
   /**
-   * Initializes the database using a newly opened shared connection.
+   * Initializes the database schema using a connection obtained from
+   * {@link DatabaseConnection}.
    *
-   * @throws SQLException if the connection or schema initialization fails
+   * <p>The connection is automatically closed after initialization.</p>
+   *
+   * @throws SQLException if a database connection cannot be obtained
+   *     or the schema initialization fails
    */
   public static void initialize() throws SQLException {
     try (Connection connection = DatabaseConnection.getConnection()) {
@@ -71,9 +251,9 @@ public final class DatabaseInitializer {
   }
 
   /**
-   * Initializes or migrates the auction database schema on the given SQLite connection.
+   * Initializes the database schema using the provided connection.
    *
-   * @param connection active SQLite database connection to initialize
+   * @param connection database connection used to initialize the schema
    * @throws SQLException if the connection is null or schema initialization fails
    */
   public static void initialize(Connection connection) throws SQLException {
@@ -118,6 +298,7 @@ public final class DatabaseInitializer {
       migrateVersionOneToTwo(connection);
       migrateVersionTwoToThree(connection);
       migrateVersionThreeToFour(connection);
+      migrateVersionFourToFive(connection);
     } else if (version == 0) {
       boolean hasLegacyPaidStatus = hasLegacyPaidStatusConstraint(connection);
       boolean hasLegacyItemCategories =
@@ -131,6 +312,7 @@ public final class DatabaseInitializer {
       }
       migrateVersionTwoToThree(connection);
       migrateVersionThreeToFour(connection);
+      migrateVersionFourToFive(connection);
     } else if (version == 2) {
       boolean hasLegacyItemCategories =
           hasLegacyItemsCategoryConstraint(connection);
@@ -140,11 +322,18 @@ public final class DatabaseInitializer {
       }
       migrateVersionTwoToThree(connection);
       migrateVersionThreeToFour(connection);
+      migrateVersionFourToFive(connection);
     } else if (version == 3) {
       migrateVersionThreeToFour(connection);
+      migrateVersionFourToFive(connection);
+    } else if (version == VERSION_FOUR) {
+      validateCurrentSchema(connection, false, false);
+      validateVersionFourColumns(connection);
+      migrateVersionFourToFive(connection);
     } else if (version == CURRENT_SCHEMA_VERSION) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
+      validateVersionFiveSchema(connection);
     } else {
       throw incompatibleDatabase(
           "unsupported schema version " + version);
@@ -162,6 +351,7 @@ public final class DatabaseInitializer {
 
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
+      validateVersionFiveSchema(connection);
       setUserVersion(connection, CURRENT_SCHEMA_VERSION);
       connection.commit();
     } catch (SQLException exception) {
@@ -174,7 +364,7 @@ public final class DatabaseInitializer {
 
   private static int getUserVersion(Connection connection) throws SQLException {
     try (Statement statement = connection.createStatement();
-        var resultSet = statement.executeQuery("PRAGMA user_version")) {
+         var resultSet = statement.executeQuery("PRAGMA user_version")) {
       if (!resultSet.next()) {
         throw incompatibleDatabase("unable to read PRAGMA user_version");
       }
@@ -189,7 +379,7 @@ public final class DatabaseInitializer {
         "SELECT name FROM sqlite_master "
             + "WHERE type = 'table' AND name NOT LIKE 'sqlite_%'";
     try (Statement statement = connection.createStatement();
-        var resultSet = statement.executeQuery(sql)) {
+         var resultSet = statement.executeQuery(sql)) {
       while (resultSet.next()) {
         String name = resultSet.getString("name");
         if (APPLICATION_TABLES.contains(name)) {
@@ -207,7 +397,7 @@ public final class DatabaseInitializer {
         "SELECT name FROM sqlite_master "
             + "WHERE type = 'table' AND name NOT LIKE 'sqlite_%'";
     try (Statement statement = connection.createStatement();
-        var resultSet = statement.executeQuery(sql)) {
+         var resultSet = statement.executeQuery(sql)) {
       while (resultSet.next()) {
         tables.add(resultSet.getString("name"));
       }
@@ -219,8 +409,8 @@ public final class DatabaseInitializer {
       throws SQLException {
     Set<String> columns = new LinkedHashSet<>();
     try (Statement statement = connection.createStatement();
-        var resultSet =
-            statement.executeQuery("PRAGMA table_info(" + tableName + ")")) {
+         var resultSet =
+             statement.executeQuery("PRAGMA table_info(" + tableName + ")")) {
       while (resultSet.next()) {
         columns.add(resultSet.getString("name"));
       }
@@ -300,7 +490,7 @@ public final class DatabaseInitializer {
       throws SQLException {
     Set<String> validatedColumns = new LinkedHashSet<>();
     try (Statement statement = connection.createStatement();
-        var resultSet = statement.executeQuery("PRAGMA table_info(ITEMS)")) {
+         var resultSet = statement.executeQuery("PRAGMA table_info(ITEMS)")) {
       while (resultSet.next()) {
         String name = resultSet.getString("name");
         if ("location".equals(name) || "image_path".equals(name)) {
@@ -326,6 +516,140 @@ public final class DatabaseInitializer {
     }
   }
 
+  private static void validateVersionFiveSchema(Connection connection)
+      throws SQLException {
+    Set<String> tables = findAllTables(connection);
+    if (!tables.contains("AUCTION_SESSIONS")) {
+      throw incompatibleDatabase("AUCTION_SESSIONS table is missing");
+    }
+
+    Set<String> sessionColumns = findColumns(connection, "AUCTION_SESSIONS");
+    Set<String> expectedSessionColumns =
+        Set.of(
+            "session_id",
+            "name",
+            "description",
+            "category",
+            "start_time_utc",
+            "end_time_utc",
+            "submission_deadline_utc",
+            "max_lots",
+            "status",
+            "created_at_utc");
+    if (!sessionColumns.containsAll(expectedSessionColumns)) {
+      Set<String> missing = new LinkedHashSet<>(expectedSessionColumns);
+      missing.removeAll(sessionColumns);
+      throw incompatibleDatabase(
+          "AUCTION_SESSIONS is missing required columns: " + missing);
+    }
+    validatePrimaryKey(connection, "AUCTION_SESSIONS", Set.of("session_id"));
+    validateNotNullColumns(
+        connection,
+        "AUCTION_SESSIONS",
+        Set.of(
+            "name",
+            "category",
+            "start_time_utc",
+            "end_time_utc",
+            "submission_deadline_utc",
+            "max_lots",
+            "status",
+            "created_at_utc"));
+
+    String sessionTableSql =
+        normalizeSql(findCreateTableSql(connection, "AUCTION_SESSIONS"));
+    if (!sessionTableSql.contains("categoryin('art','jewelry','vehicle')")
+        || !sessionTableSql.contains(
+        "statusin('draft','open','closed','completed','canceled')")
+        || !sessionTableSql.contains(
+        "typeof(max_lots)='integer'andmax_lotsbetween1and15")
+        || !sessionTableSql.contains(
+        "julianday(submission_deadline_utc)<julianday(start_time_utc)")
+        || !sessionTableSql.contains(
+        "julianday(end_time_utc)>julianday(start_time_utc)")) {
+      throw incompatibleDatabase(
+          "AUCTION_SESSIONS is missing required constraints");
+    }
+
+    Set<String> auctionColumns = findColumns(connection, "AUCTIONS");
+    if (!auctionColumns.contains("session_id")) {
+      throw incompatibleDatabase("AUCTIONS.session_id is missing");
+    }
+    validateForeignKey(
+        connection,
+        "AUCTIONS",
+        "session_id",
+        "AUCTION_SESSIONS",
+        "session_id");
+    validateSessionLookupIndex(connection);
+    validateSessionTriggers(connection);
+  }
+
+  private static void validateSessionLookupIndex(Connection connection)
+      throws SQLException {
+    try (Statement statement = connection.createStatement();
+         var indexes = statement.executeQuery("PRAGMA index_list(AUCTIONS)")) {
+      while (indexes.next()) {
+        if (!"idx_auctions_session_id".equals(indexes.getString("name"))) {
+          continue;
+        }
+        if (indexes.getInt("unique") != 0 || indexes.getInt("partial") != 0) {
+          throw incompatibleDatabase(
+              "idx_auctions_session_id must be a non-unique full index");
+        }
+        try (Statement indexStatement = connection.createStatement();
+             var columns =
+                 indexStatement.executeQuery(
+                     "PRAGMA index_info(\"idx_auctions_session_id\")")) {
+          if (!columns.next()
+              || !"session_id".equals(columns.getString("name"))
+              || columns.next()) {
+            throw incompatibleDatabase(
+                "idx_auctions_session_id must index only session_id");
+          }
+        }
+        if (!normalizeSql(findIndexSql(connection, "idx_auctions_session_id"))
+            .equals(normalizeSql(SESSION_LOOKUP_INDEX_SQL))) {
+          throw incompatibleDatabase(
+              "idx_auctions_session_id has an incompatible definition");
+        }
+        return;
+      }
+    }
+    throw incompatibleDatabase("idx_auctions_session_id is missing");
+  }
+
+  private static void validateSessionTriggers(Connection connection)
+      throws SQLException {
+    Set<String> found = new LinkedHashSet<>();
+    try (Statement statement = connection.createStatement();
+         var triggers =
+             statement.executeQuery(
+                 "SELECT name, sql FROM sqlite_master WHERE type = 'trigger'")) {
+      while (triggers.next()) {
+        String name = triggers.getString("name");
+        if (!SESSION_TRIGGERS.contains(name)) {
+          continue;
+        }
+        String expected = SESSION_TRIGGER_SQL.get(name);
+        String actual = triggers.getString("sql");
+        if (actual == null
+            || !normalizeSql(actual)
+            .replace("createtriggerifnotexists", "createtrigger")
+            .equals(normalizeSql(expected))) {
+          throw incompatibleDatabase(
+              "trigger " + name + " has an incompatible definition");
+        }
+        found.add(name);
+      }
+    }
+    if (!found.equals(SESSION_TRIGGERS)) {
+      Set<String> missing = new LinkedHashSet<>(SESSION_TRIGGERS);
+      missing.removeAll(found);
+      throw incompatibleDatabase("missing required session triggers: " + missing);
+    }
+  }
+
   private static void validatePrimaryKey(
       Connection connection,
       String tableName,
@@ -339,8 +663,8 @@ public final class DatabaseInitializer {
       Set<String> requiredColumns) throws SQLException {
     Set<String> primaryKeyColumns = new LinkedHashSet<>();
     try (Statement statement = connection.createStatement();
-        var columns =
-            statement.executeQuery("PRAGMA table_info(" + tableName + ")")) {
+         var columns =
+             statement.executeQuery("PRAGMA table_info(" + tableName + ")")) {
       while (columns.next()) {
         if (columns.getInt("pk") > 0) {
           primaryKeyColumns.add(columns.getString("name"));
@@ -388,8 +712,8 @@ public final class DatabaseInitializer {
   private static void validateUserRolesForeignKeyAction(Connection connection)
       throws SQLException {
     try (Statement statement = connection.createStatement();
-        var foreignKeys =
-            statement.executeQuery("PRAGMA foreign_key_list(USER_ROLES)")) {
+         var foreignKeys =
+             statement.executeQuery("PRAGMA foreign_key_list(USER_ROLES)")) {
       while (foreignKeys.next()) {
         if (foreignKeys.getString("table").equalsIgnoreCase("USERS")
             && foreignKeys.getString("from").equalsIgnoreCase("user_id")
@@ -437,11 +761,11 @@ public final class DatabaseInitializer {
   private static void ensureItemCategoriesCanBeMigrated(Connection connection)
       throws SQLException {
     try (Statement statement = connection.createStatement();
-        var resultSet =
-            statement.executeQuery(
-                "SELECT 1 FROM ITEMS "
-                    + "WHERE category NOT IN ('JEWELRY', 'ART', 'VEHICLE') "
-                    + "LIMIT 1")) {
+         var resultSet =
+             statement.executeQuery(
+                 "SELECT 1 FROM ITEMS "
+                     + "WHERE category NOT IN ('JEWELRY', 'ART', 'VEHICLE') "
+                     + "LIMIT 1")) {
       if (resultSet.next()) {
         throw incompatibleDatabase(
             "ITEMS contains categories requiring manual reclassification "
@@ -646,6 +970,47 @@ public final class DatabaseInitializer {
         validateCurrentSchema(connection, false, false);
         validateVersionFourColumns(connection);
         validateForeignKeyIntegrity(connection);
+        setUserVersion(connection, VERSION_FOUR);
+        connection.commit();
+      } catch (SQLException failure) {
+        rollback(connection, failure);
+        throw failure;
+      }
+    } finally {
+      connection.setAutoCommit(originalAutoCommit);
+    }
+  }
+
+  private static void migrateVersionFourToFive(Connection connection)
+      throws SQLException {
+    boolean originalAutoCommit = connection.getAutoCommit();
+    if (!originalAutoCommit) {
+      throw new SQLException("Schema migration requires an auto-commit connection");
+    }
+
+    try {
+      connection.setAutoCommit(false);
+      try {
+        validateCurrentSchema(connection, false, false);
+        validateVersionFourColumns(connection);
+        try (Statement statement = connection.createStatement()) {
+          statement.execute(SESSION_TABLE_SQL);
+          statement.execute(
+              """
+              ALTER TABLE AUCTIONS
+                  ADD COLUMN session_id INTEGER
+                  REFERENCES AUCTION_SESSIONS(session_id) ON DELETE RESTRICT
+              """);
+          statement.execute(SESSION_LOOKUP_INDEX_SQL);
+          for (String triggerSql : SESSION_TRIGGER_SQL.values()) {
+            statement.execute(triggerSql);
+          }
+        }
+
+        validateCurrentSchema(connection, false, false);
+        validateVersionFourColumns(connection);
+        validateVersionFiveSchema(connection);
+        validateForeignKeyIntegrity(connection);
         setUserVersion(connection, CURRENT_SCHEMA_VERSION);
         connection.commit();
       } catch (SQLException failure) {
@@ -660,7 +1025,7 @@ public final class DatabaseInitializer {
   private static boolean areForeignKeysEnabled(Connection connection)
       throws SQLException {
     try (Statement statement = connection.createStatement();
-        var resultSet = statement.executeQuery("PRAGMA foreign_keys")) {
+         var resultSet = statement.executeQuery("PRAGMA foreign_keys")) {
       if (!resultSet.next()) {
         throw new SQLException("Unable to read SQLite foreign-key setting");
       }
@@ -678,7 +1043,7 @@ public final class DatabaseInitializer {
   private static void validateForeignKeyIntegrity(Connection connection)
       throws SQLException {
     try (Statement statement = connection.createStatement();
-        var violations = statement.executeQuery("PRAGMA foreign_key_check")) {
+         var violations = statement.executeQuery("PRAGMA foreign_key_check")) {
       if (violations.next()) {
         throw incompatibleDatabase(
             "foreign-key violation found during schema migration");
@@ -689,8 +1054,8 @@ public final class DatabaseInitializer {
   private static void validateActiveAuctionIndex(Connection connection)
       throws SQLException {
     try (Statement statement = connection.createStatement();
-        var indexes =
-            statement.executeQuery("PRAGMA index_list(AUCTIONS)")) {
+         var indexes =
+             statement.executeQuery("PRAGMA index_list(AUCTIONS)")) {
       while (indexes.next()) {
         if (!"ux_auctions_active_item".equals(
             indexes.getString("name"))) {
@@ -705,11 +1070,11 @@ public final class DatabaseInitializer {
         Set<String> columns = new LinkedHashSet<>();
         String indexName = indexes.getString("name");
         try (Statement indexStatement = connection.createStatement();
-            var indexColumns =
-                indexStatement.executeQuery(
-                    "PRAGMA index_info(\""
-                        + indexName.replace("\"", "\"\"")
-                        + "\")")) {
+             var indexColumns =
+                 indexStatement.executeQuery(
+                     "PRAGMA index_info(\""
+                         + indexName.replace("\"", "\"\"")
+                         + "\")")) {
           while (indexColumns.next()) {
             columns.add(indexColumns.getString("name"));
           }
@@ -742,8 +1107,8 @@ public final class DatabaseInitializer {
       String toColumn) throws SQLException {
     boolean found = false;
     try (Statement statement = connection.createStatement();
-        var foreignKeys =
-            statement.executeQuery("PRAGMA foreign_key_list(" + fromTable + ")")) {
+         var foreignKeys =
+             statement.executeQuery("PRAGMA foreign_key_list(" + fromTable + ")")) {
       while (foreignKeys.next()) {
         if (foreignKeys.getString("table").equalsIgnoreCase(toTable)
             && foreignKeys.getString("from").equalsIgnoreCase(fromColumn)
@@ -770,11 +1135,11 @@ public final class DatabaseInitializer {
       Connection connection,
       String tableName) throws SQLException {
     try (Statement statement = connection.createStatement();
-        var resultSet =
-            statement.executeQuery(
-                "SELECT sql FROM sqlite_master "
-                    + "WHERE type = 'table' "
-                    + "AND name = '" + tableName.replace("'", "''") + "'")) {
+         var resultSet =
+             statement.executeQuery(
+                 "SELECT sql FROM sqlite_master "
+                     + "WHERE type = 'table' "
+                     + "AND name = '" + tableName.replace("'", "''") + "'")) {
       if (!resultSet.next()) {
         throw incompatibleDatabase("required table " + tableName + " is missing");
       }
@@ -791,11 +1156,11 @@ public final class DatabaseInitializer {
       Connection connection,
       String indexName) throws SQLException {
     try (Statement statement = connection.createStatement();
-        var resultSet =
-            statement.executeQuery(
-                "SELECT sql FROM sqlite_master "
-                    + "WHERE type = 'index' "
-                    + "AND name = '" + indexName.replace("'", "''") + "'")) {
+         var resultSet =
+             statement.executeQuery(
+                 "SELECT sql FROM sqlite_master "
+                     + "WHERE type = 'index' "
+                     + "AND name = '" + indexName.replace("'", "''") + "'")) {
       if (!resultSet.next()) {
         throw incompatibleDatabase(
             "unable to inspect required index " + indexName);
@@ -812,7 +1177,8 @@ public final class DatabaseInitializer {
   private static String normalizeSql(String sql) {
     return sql.replaceAll("\\s+", " ")
         .replace(" ", "")
-        .toLowerCase();
+        .toLowerCase()
+        .replaceAll(";+$", "");
   }
 
   private static String extractActiveAuctionPredicate(String normalizedSql) {
@@ -839,8 +1205,8 @@ public final class DatabaseInitializer {
             "created_at_utc",
             "is_active");
     try (Statement statement = connection.createStatement();
-        var columns =
-            statement.executeQuery("PRAGMA table_info(USERS)")) {
+         var columns =
+             statement.executeQuery("PRAGMA table_info(USERS)")) {
       while (columns.next()) {
         String name = columns.getString(2);
         if (required.contains(name) && columns.getInt(4) != 1) {
@@ -856,8 +1222,8 @@ public final class DatabaseInitializer {
       String tableName,
       Set<String> requiredColumns) throws SQLException {
     try (Statement statement = connection.createStatement();
-        var columns =
-            statement.executeQuery("PRAGMA table_info(" + tableName + ")")) {
+         var columns =
+             statement.executeQuery("PRAGMA table_info(" + tableName + ")")) {
       while (columns.next()) {
         String name = columns.getString("name");
         if (requiredColumns.contains(name) && columns.getInt("notnull") != 1) {
@@ -871,7 +1237,7 @@ public final class DatabaseInitializer {
   private static void validateUniqueColumn(Connection connection, String columnName)
       throws SQLException {
     try (Statement statement = connection.createStatement();
-        var indexes = statement.executeQuery("PRAGMA index_list(USERS)")) {
+         var indexes = statement.executeQuery("PRAGMA index_list(USERS)")) {
       while (indexes.next()) {
         if (indexes.getInt("unique") != 1) {
           continue;
@@ -883,11 +1249,11 @@ public final class DatabaseInitializer {
         String indexName = indexes.getString("name");
         Set<String> indexedColumns = new LinkedHashSet<>();
         try (Statement indexStatement = connection.createStatement();
-            var columns =
-                indexStatement.executeQuery(
-                    "PRAGMA index_info(\""
-                        + indexName.replace("\"", "\"\"")
-                        + "\")")) {
+             var columns =
+                 indexStatement.executeQuery(
+                     "PRAGMA index_info(\""
+                         + indexName.replace("\"", "\"\"")
+                         + "\")")) {
           while (columns.next()) {
             indexedColumns.add(columns.getString("name"));
           }
@@ -942,7 +1308,7 @@ public final class DatabaseInitializer {
 
   private static String loadSchema() throws SQLException {
     try (InputStream input =
-        DatabaseInitializer.class.getResourceAsStream(SCHEMA_RESOURCE)) {
+             DatabaseInitializer.class.getResourceAsStream(SCHEMA_RESOURCE)) {
       if (input == null) {
         throw new SQLException("Schema resource not found: " + SCHEMA_RESOURCE);
       }

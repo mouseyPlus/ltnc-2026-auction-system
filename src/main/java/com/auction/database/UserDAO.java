@@ -1,6 +1,6 @@
 package com.auction.database;
 
-import com.auction.model.Role;
+import com.auction.enums.Role;
 import com.auction.model.User;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -183,6 +183,38 @@ public class UserDAO {
           return Optional.of(user);
         }
       }
+    }
+  }
+
+  /**
+   * Replaces a user's stored password value only if it still matches the expected value.
+   *
+   * @param userId positive user ID
+   * @param expectedPasswordValue current password value
+   * @param newPasswordHash replacement password hash
+   * @return {@code true} if the value was updated
+   * @throws SQLException if the update fails
+   */
+  public boolean updatePasswordHash(
+      long userId, String expectedPasswordValue, String newPasswordHash) throws SQLException {
+    if (userId <= 0) {
+      throw new IllegalArgumentException("User id must be positive");
+    }
+    Objects.requireNonNull(expectedPasswordValue, "expectedPasswordValue");
+    Objects.requireNonNull(newPasswordHash, "newPasswordHash");
+
+    try (Connection connection = connectionProvider.getConnection();
+        PreparedStatement statement =
+            connection.prepareStatement(
+                """
+                UPDATE USERS
+                SET password_hash = ?
+                WHERE user_id = ? AND password_hash = ?
+                """)) {
+      statement.setString(1, newPasswordHash);
+      statement.setLong(2, userId);
+      statement.setString(3, expectedPasswordValue);
+      return statement.executeUpdate() == 1;
     }
   }
 

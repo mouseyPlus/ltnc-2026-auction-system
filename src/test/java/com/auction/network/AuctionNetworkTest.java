@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -77,6 +78,134 @@ class AuctionNetworkTest {
     assertEquals(requestId, response.getRequestId());
     assertEquals(
         AuctionMessage.ERR_UNAUTHENTICATED, response.getPayload().get("code").getAsString());
+  }
+
+  /**
+   * Kiểm tra luồng đăng ký tài khoản mới cho khách:
+   * <p>1. Khách chưa đăng nhập gọi REGISTER thành công.</p>
+   * <p>2. Sau REGISTER session vẫn chưa xác thực (gọi GET_AUCTION bị từ chối).</p>
+   * <p>3. Đăng nhập lại bằng tài khoản vừa tạo thành công với quyền BIDDER.</p>
+   */
+  @Test
+  void registerAndAuthenticateNewUser() throws Exception {
+    BlockingQueue<AuctionMessage> inbox = new LinkedBlockingQueue<>();
+    AuctionClient client = newClient(inbox);
+
+    // 1. Khách đăng ký tài khoản mới
+    String regRequestId = client.nextRequestId();
+    AuctionMessage registerResp = client.sendAndAwait(
+        AuctionMessage.register(
+            regRequestId, "Minh", "0909123456", "minh@auction.local", "secret123"),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.REGISTER_RESULT, registerResp.getType());
+    assertEquals(regRequestId, registerResp.getRequestId());
+    assertTrue(registerResp.getPayload().get("registered").getAsBoolean());
+
+    long newUserId = registerResp.getPayload().get("userId").getAsLong();
+    assertTrue(newUserId > 0);
+
+    // 2. Sau khi đăng ký, phiên hiện tại vẫn chưa đăng nhập
+    AuctionMessage unauthRespond = client.sendAndAwait(
+        AuctionMessage.getAuction(client.nextRequestId(), 100L),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, unauthRespond.getType());
+    assertEquals(
+        AuctionMessage.ERR_UNAUTHENTICATED,
+        unauthRespond.getPayload().get("code").getAsString());
+
+    // 3. Đăng nhập bằng tài khoản vừa đăng ký phải thành công với quyền BIDDER
+    String authRequestId = client.nextRequestId();
+    AuctionMessage authRespond = client.sendAndAwait(
+        AuctionMessage.authenticate(authRequestId, "Minh", "secret123"),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUTH_RESULT, authRespond.getType());
+    assertEquals(authRequestId, authRespond.getRequestId());
+    assertTrue(authRespond.getPayload().get("authenticated").getAsBoolean());
+    assertEquals(newUserId, authRespond.getPayload().get("userId").getAsLong());
+    assertEquals("BIDDER", authRespond.getPayload().get("role").getAsString());
+  }
+
+  /**
+   * Kiểm tra từ chối đăng ký khi dữ liệu rỗng (ClientHandler trả ERROR)
+   * và khi trùng username, số điện thoại hoặc email (Gateway trả REGISTER_RESULT thất bại).
+   */
+  @Test
+  void registerRejectsBlankAndDuplicateFields() throws Exception {
+    BlockingQueue<AuctionMessage> inbox = new LinkedBlockingQueue<>();
+    AuctionClient client = newClient(inbox);
+
+    // 1. Trường rỗng -> ClientHandler.requireNonBlankString trả ERROR (INVALID_REQUEST)
+    String blankRequestId = client.nextRequestId();
+    AuctionMessage blankRespond = client.sendAndAwait(
+        AuctionMessage.register(
+            blankRequestId,
+            "   ",
+            "0901112222",
+            "blank@test.com",
+            "123456"),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, blankRespond.getType());
+    assertEquals(blankRequestId, blankRespond.getRequestId());
+    assertEquals(
+        AuctionMessage.ERR_INVALID_REQUEST,
+        blankRespond.getPayload().get("code").getAsString());
+
+    // 2. Đăng ký hợp lệ lần đầu
+    AuctionMessage firstResp = client.sendAndAwait(
+        AuctionMessage.register(
+            client.nextRequestId(), "Lan", "0905556666", "lan@auction.local", "123456"),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.REGISTER_RESULT, firstResp.getType());
+    assertTrue(firstResp.getPayload().get("registered").getAsBoolean());
+
+    // 3. Trùng username -> REGISTER_RESULT thất bại
+    AuctionMessage dupUserResp = client.sendAndAwait(
+        AuctionMessage.register(
+            client.nextRequestId(), "Lan", "0907778888", "lan2@auction.local", "123456"),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.REGISTER_RESULT, dupUserResp.getType());
+    assertFalse(dupUserResp.getPayload().get("registered").getAsBoolean());
+    assertEquals(
+        AuctionMessage.ERR_INVALID_REQUEST,
+        dupUserResp.getPayload().get("reasonCode").getAsString());
+
+    // 4. Trùng số điện thoại -> REGISTER_RESULT thất bại
+    AuctionMessage dupPhoneResp = client.sendAndAwait(
+        AuctionMessage.register(
+            client.nextRequestId(), "Lan2", "0905556666", "lan2@auction.local", "123456"),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.REGISTER_RESULT, dupPhoneResp.getType());
+    assertFalse(dupPhoneResp.getPayload().get("registered").getAsBoolean());
+    assertEquals(
+        AuctionMessage.ERR_INVALID_REQUEST,
+        dupPhoneResp.getPayload().get("reasonCode").getAsString());
+
+    // 5. Trùng email -> REGISTER_RESULT thất bại
+    AuctionMessage dupEmailResp = client.sendAndAwait(
+        AuctionMessage.register(
+            client.nextRequestId(), "Lan3", "0909990000", "lan@auction.local", "123456"),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.REGISTER_RESULT, dupEmailResp.getType());
+    assertFalse(dupEmailResp.getPayload().get("registered").getAsBoolean());
+    assertEquals(
+        AuctionMessage.ERR_INVALID_REQUEST,
+        dupEmailResp.getPayload().get("reasonCode").getAsString());
   }
 
   /** Kiểm tra luồng đăng nhập (verify hash), tạo phiên, xem trạng thái và tham gia phòng. */
@@ -425,29 +554,85 @@ class AuctionNetworkTest {
     private static final long MIN_INCREMENT = 10_000L;
 
     // Khởi tạo sẵn tài khoản mẫu với mật khẩu đã băm PBKDF2 một lần duy nhất cho cả suite
-    private static final Map<String, FakeAccount> ACCOUNTS = Map.of(
-        "Kiet",
-        new FakeAccount(1L, "SELLER", "kiettt2two", PasswordHasher.hash("123456"), true),
-        "Hung",
-        new FakeAccount(2L, "BIDDER", "mouseyPlus", PasswordHasher.hash("123456"), true),
-        "Khanh",
-        new FakeAccount(3L, "BIDDER", "novaprospekt1d", PasswordHasher.hash("123456"), true),
-        "Toan",
-        new FakeAccount(4L, "BIDDER", "ToanToan", PasswordHasher.hash("123456"), true),
-        "Yen",
-        new FakeAccount(5L, "BIDDER", "LieuNhuYennn", PasswordHasher.hash("123456"), true));
+    private final AtomicLong userSeq = new AtomicLong(10L);
     private final AtomicLong auctionSeq = new AtomicLong(1000L);
     private final AtomicLong bidSeq = new AtomicLong(500L);
+    private final Map<String, FakeAccount> accounts = new ConcurrentHashMap<>(Map.of(
+        "Kiet", new FakeAccount(
+            1L,
+            "SELLER",
+            "kiettt2two",
+            PasswordHasher.hash("123456"),
+            true),
+        "Hung", new FakeAccount(
+            2L,
+            "BIDDER",
+            "mouseyPlus",
+            PasswordHasher.hash("123456"),
+            true),
+        "Khanh", new FakeAccount(
+            3L,
+            "BIDDER",
+            "novaprospekt1d",
+            PasswordHasher.hash("123456"),
+            true),
+        "Toan", new FakeAccount(
+            4L,
+            "BIDDER",
+            "ToanToan",
+            PasswordHasher.hash("123456"),
+            true),
+        "Yen", new FakeAccount(
+            5L,
+            "BIDDER",
+            "LieuNhuYennn",
+            PasswordHasher.hash("123456"),
+            true)));
+
+    private final Set<String> usedPhones = ConcurrentHashMap.newKeySet();
+    private final Set<String> usedEmails = ConcurrentHashMap.newKeySet();
     private final Map<Long, FakeAuctionSnapshot> auctions = new ConcurrentHashMap<>();
     private final Map<Long, CopyOnWriteArrayList<AuctionEventListener>> listenersByAuction
         = new ConcurrentHashMap<>();
 
+    @Override
+    public synchronized RegisterResult register(
+        String username, String phone, String email, String password) {
+      if (username == null || username.isBlank()
+          || phone == null || phone.isBlank()
+          || email == null || email.isBlank()
+          || password == null || password.isBlank()) {
+        return RegisterResult.failure(
+            AuctionMessage.ERR_INVALID_REQUEST, "Registration fields must not be empty");
+      }
+
+      String trimmedUser = username.trim();
+      String trimmedPhone = phone.trim();
+      String trimmedEmail = email.trim();
+
+      if (accounts.containsKey(trimmedUser)
+          || usedPhones.contains(trimmedPhone)
+          || usedEmails.contains(trimmedEmail)) {
+        return RegisterResult.failure(
+            AuctionMessage.ERR_INVALID_REQUEST, "Username, email, or phone already exists");
+      }
+
+      long newUserId = userSeq.incrementAndGet();
+      accounts.put(
+          trimmedUser,
+          new FakeAccount(
+              newUserId, "BIDDER", trimmedUser, PasswordHasher.hash(password), true));
+      usedPhones.add(trimmedPhone);
+      usedEmails.add(trimmedEmail);
+
+      return RegisterResult.success(newUserId);
+    }
     /**
      */
     @Override
     public AuthResult authenticate(String username, String password) {
       // Xác minh mật khẩu bằng PasswordHasher.verify thay vì so sánh plaintext
-      FakeAccount account = username == null ? null : ACCOUNTS.get(username);
+      FakeAccount account = username == null ? null : accounts.get(username);
       if (account == null || !PasswordHasher.verify(password, account.passwordHash)) {
         return AuthResult.failure(AuctionMessage.ERR_UNAUTHENTICATED, "Invalid credentials");
       }
@@ -561,6 +746,10 @@ class AuctionNetworkTest {
 
     private List<AuctionEventListener> listenersFor(long auctionId) {
       return listenersByAuction.getOrDefault(auctionId, new CopyOnWriteArrayList<>());
+    }
+
+    public List<AuctionListItem> listAuctions() throws ServiceException {
+      return List.of();
     }
 
     /** Cấu trúc lưu thông tin tài khoản giả lập kèm passwordHash */

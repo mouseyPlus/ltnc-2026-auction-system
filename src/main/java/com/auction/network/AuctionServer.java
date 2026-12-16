@@ -10,6 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -20,8 +21,8 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
   private final AuctionServiceGateway gateway;
   private final MessageCodec codec;
   private final Set<ClientHandler> activeHandlers = ConcurrentHashMap.newKeySet();
-  private final ConcurrentHashMap<Long, Set<ClientHandler>> subscriptions =
-      new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<Long, Set<ClientHandler>> subscriptions
+      = new ConcurrentHashMap<>();
   private final AtomicBoolean running = new AtomicBoolean(false);
 
   private volatile ServerSocket serverSocket;
@@ -224,26 +225,61 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
       return;
     }
 
+    // 1. Đóng ServerSocket để ngừng nhận kết nối mới
     if (serverSocket != null) {
       try {
         serverSocket.close();
       } catch (IOException _) {
-        // Bỏ qua lỗi khi đóng socket trong quá trình dừng server
+        // Bỏ qua lỗi khi đóng socket
       }
     }
 
+    // 2. Chờ acceptThread kết thúc
+    if (acceptThread != null
+            && acceptThread != Thread.currentThread()) {
+      try {
+        acceptThread.join(5000);
+
+        if (acceptThread.isAlive()) {
+          throw new IllegalStateException(
+                  "AuctionServer accept thread did not terminate"
+          );
+        }
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+    }
+
+    // 3. Gỡ listener khỏi Gateway
     for (Long auctionId : subscriptions.keySet()) {
       gateway.removeEventListener(auctionId, this);
     }
-    subscriptions.clear();
 
+    subscriptions.clear();
+    // 4. Đóng tất cả ClientHandler
     for (ClientHandler handler : activeHandlers) {
       handler.close();
     }
     activeHandlers.clear();
-
+    // 5. Dừng ExecutorService và chờ các handler kết thúc
     if (clientExecutor != null) {
       clientExecutor.shutdownNow();
+      try {
+        boolean terminated = clientExecutor.awaitTermination(
+                5,
+                TimeUnit.SECONDS
+        );
+
+        if (!terminated) {
+          throw new IllegalStateException(
+                  "AuctionServer client executor did not terminate"
+          );
+        }
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      } finally {
+        clientExecutor = null;
+      }
     }
   }
 

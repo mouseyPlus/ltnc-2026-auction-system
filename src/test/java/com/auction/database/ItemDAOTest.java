@@ -243,10 +243,20 @@ class ItemDAOTest {
     assertThrows(IllegalArgumentException.class, () -> dao.deleteItem(-1L));
     assertThrows(IllegalArgumentException.class, () -> dao.updateItem(null));
     assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            dao.updateItem(
-                ItemFactory.createItem("Unsaved", 1L, null, ItemType.ART)));
+            IllegalArgumentException.class,
+            () ->
+                    dao.updateItem(
+                            ItemFactory.createItem(
+                                    null,
+                                    "Unsaved",
+                                    1L,
+                                    null,
+                                    ItemType.ART,
+                                    Instant.now(),
+                                    true
+                            )
+                    )
+    );
   }
 
   @Test
