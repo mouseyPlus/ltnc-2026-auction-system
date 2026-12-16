@@ -26,7 +26,7 @@ public class SocketAuctionService {
   private static final String DEFAULT_LOCATION = "Unknown";
   private static final String DEFAULT_ART_IMAGE = "/com/auction/image/auctions/art1.jpg";
   private static final String DEFAULT_VEHICLE_IMAGE = "/com/auction/image/auctions/vehicle1.jpg";
-  private static final String DEFAULT_JEWELRY_IMAGE = "/com/auction/image/auctions/jewelry1.jpg";
+  private static final String DEFAULT_JEWELRY_IMAGE = "/com/auction/image/auctions/jewel1.jpg";
 
   private SocketAuctionService() {}
 
@@ -143,7 +143,7 @@ public class SocketAuctionService {
     }
     return switch (rawCategory.trim().toUpperCase(Locale.ENGLISH)) {
       case "ART" -> "Art";
-      case "VEHICLE" -> "Vehicle";
+      case "VEHICLE" -> "Vehicles";
       case "JEWELRY" -> "Jewelry";
       default -> rawCategory.trim();
     };
@@ -158,7 +158,7 @@ public class SocketAuctionService {
     }
     return switch (mappedCategory) {
       case "Jewelry" -> DEFAULT_JEWELRY_IMAGE;
-      case "Vehicle" -> DEFAULT_VEHICLE_IMAGE;
+      case "Vehicles" -> DEFAULT_VEHICLE_IMAGE;
       default -> DEFAULT_ART_IMAGE;
     };
   }

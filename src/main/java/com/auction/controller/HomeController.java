@@ -2,7 +2,8 @@ package com.auction.controller;
 
 import com.auction.enums.AuctionStatus;
 import com.auction.ui.model.Auction;
-import com.auction.ui.service.MockAuctionService;
+import com.auction.ui.service.SocketAuctionService;
+import com.auction.ui.service.SocketClientManager;
 import java.io.IOException;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
@@ -10,6 +11,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import javafx.concurrent.Task;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
@@ -76,8 +78,9 @@ public class HomeController {
   private final Set<String> selectedLocations = new HashSet<>();
   private final Set<String> selectedCategories = new HashSet<>();
 
-  private final MockAuctionService auctionService =
-      new MockAuctionService();
+  private List<Auction> allAuctions = List.of();
+  private boolean loadingAuctions;
+  private boolean auctionLoadFailed;
 
   private static final DateTimeFormatter DATE_FORMAT =
       DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
@@ -100,6 +103,7 @@ public class HomeController {
     setupStickyScroll();
 
     accountButton.setOnAction(event -> handleAccount());
+    loadAuctions();
   }
 
   public void setUsername(String username) {
@@ -218,7 +222,17 @@ public class HomeController {
   private void renderAuctions() {
     auctionGrid.getChildren().clear();
 
-    List<Auction> auctions = auctionService.getAllAuctions()
+    if (loadingAuctions) {
+      showAuctionMessage("Loading auctions...");
+      return;
+    }
+
+    if (auctionLoadFailed) {
+      showAuctionMessage("Unable to load auctions. Please try again.");
+      return;
+    }
+
+    List<Auction> auctions = allAuctions
         .stream()
         .filter(auction ->
             auction.startTime().isBefore(
@@ -550,5 +564,56 @@ public class HomeController {
     Parent root = loader.load();
     Scene scene = ((Node) event.getSource()).getScene();
     scene.setRoot(root);
+  }
+
+  private void loadAuctions() {
+    loadingAuctions = true;
+    auctionLoadFailed = false;
+    renderAuctions();
+
+    Task<List<Auction>> task = new Task<>() {
+      @Override
+      protected List<Auction> call() throws Exception {
+        String host = System.getProperty(
+            "auction.server.host", "127.0.0.1");
+
+        int port = Integer.getInteger(
+            "auction.server.port", 8080);
+
+        SocketClientManager.connect(host, port);
+
+        return SocketAuctionService.listAuctions();
+      }
+    };
+
+    task.setOnSucceeded(event -> {
+      allAuctions = task.getValue();
+      loadingAuctions = false;
+      renderAuctions();
+    });
+
+    task.setOnFailed(event -> {
+      loadingAuctions = false;
+      auctionLoadFailed = true;
+      task.getException().printStackTrace();
+      renderAuctions();
+    });
+
+    Thread thread = new Thread(task, "auction-list-loader");
+    thread.setDaemon(true);
+    thread.start();
+  }
+
+  private void showAuctionMessage(String message) {
+    Label label = new Label(message);
+
+    label.setStyle(
+        "-fx-font-family: 'Inter 18pt';"
+            + "-fx-font-size: 16px;"
+            + "-fx-text-fill: #888888;"
+            + "-fx-padding: 30px;"
+    );
+
+    auctionGrid.add(label, 0, 0, 2, 1);
   }
 }
