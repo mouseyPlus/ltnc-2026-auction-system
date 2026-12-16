@@ -19,15 +19,12 @@ public class AuthenticationServiceImpl
         this.userDAO = userDAO;
     }
     @Override
-    public User authenticate(
-            String username,
-            String password) {
-
+    public User authenticate(String identifier, String password) {
         try {
-            User user = userDAO.findByUsername(username)
+            User user = userDAO.findByIdentifier(identifier)
                     .orElseThrow(() ->
                             new AuthenticationException(
-                                    "Invalid username or password"
+                                    "Invalid username, email, phone or password"
                             )
                     );
 
@@ -37,8 +34,6 @@ public class AuthenticationServiceImpl
                 );
             }
 
-            // Hỗ trợ cả tài khoản hash mới và tài khoản
-            // cũ đang lưu mật khẩu dạng plaintext.
             String storedPassword = user.getPasswordHash();
 
             boolean passwordMatches;
@@ -54,7 +49,7 @@ public class AuthenticationServiceImpl
 
             if (!passwordMatches) {
                 throw new AuthenticationException(
-                        "Invalid username or password"
+                        "Invalid username, email, phone or password"
                 );
             }
 

@@ -4,7 +4,7 @@ import com.auction.model.User;
 import java.sql.SQLException;
 public interface AuthenticationService {
     User authenticate(
-            String username,
+            String identifier,
             String password
     );
     User register(

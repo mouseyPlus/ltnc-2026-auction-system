@@ -185,6 +185,72 @@ public class UserDAO {
       }
     }
   }
+  /**
+   * Retrieves a complete user by username, email, or phone number.
+   *
+   * @param identifier username, email, or phone number
+   * @return user and complete role set, or empty if not found or ambiguous
+   * @throws SQLException if lookup fails
+   */
+  public Optional<User> findByIdentifier(String identifier)
+          throws SQLException {
+    if (identifier == null || identifier.isBlank()) {
+      return Optional.empty();
+    }
+
+    String normalizedIdentifier = identifier.trim();
+
+    try (Connection connection = connectionProvider.getConnection()) {
+      try (PreparedStatement statement =
+                   connection.prepareStatement(
+                           """
+                           SELECT user_id, username, email, phone, password_hash,
+                                  display_name, created_at_utc, is_active
+                           FROM USERS
+                           WHERE username = ? OR email = ? OR phone = ?
+                           LIMIT 2
+                           """)) {
+        statement.setString(1, normalizedIdentifier);
+        statement.setString(2, normalizedIdentifier);
+        statement.setString(3, normalizedIdentifier);
+
+        try (ResultSet resultSet = statement.executeQuery()) {
+          if (!resultSet.next()) {
+            return Optional.empty();
+          }
+
+          long userId = resultSet.getLong("user_id");
+          String username = resultSet.getString("username");
+          String email = resultSet.getString("email");
+          String phone = resultSet.getString("phone");
+          String passwordHash = resultSet.getString("password_hash");
+          String displayName = resultSet.getString("display_name");
+          Instant createdAtUtc =
+                  Instant.parse(resultSet.getString("created_at_utc"));
+          boolean active = resultSet.getInt("is_active") == 1;
+
+          // Không chọn ngẫu nhiên nếu identifier trùng ở hai tài khoản khác nhau.
+          if (resultSet.next()) {
+            return Optional.empty();
+          }
+
+          User user =
+                  new User(
+                          userId,
+                          username,
+                          email,
+                          phone,
+                          passwordHash,
+                          displayName,
+                          createdAtUtc,
+                          active,
+                          readRoles(connection, userId));
+
+          return Optional.of(user);
+        }
+      }
+    }
+  }
 
   private long readGeneratedId(
       Connection connection,
@@ -236,4 +302,5 @@ public class UserDAO {
       failure.addSuppressed(rollbackFailure);
     }
   }
+
 }
