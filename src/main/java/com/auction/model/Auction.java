@@ -17,6 +17,7 @@ import java.util.List;
  * startTimeUtc    -> start_time_utc
  * endTimeUtc      -> end_time_utc
  * status          -> status
+ * sessionId       -> session_id
  */
 
 /** Represents an auction session along with its bid history and observers. */
@@ -32,6 +33,28 @@ public class Auction {
   private AuctionStatus status;
   private List<BidObserver> bidObservers;
 
+  // CONSTRUCTOR 6 THAM SO
+  /**
+   * Creates a new unpersisted auction with a {@code null} identifier.
+   *
+   * @param itemId identifier of the item being auctioned
+   * @param sellerId identifier of the seller who owns the auction
+   * @param startingPrice non-negative starting price in VND
+   * @param startTimeUtc auction start timestamp in UTC
+   * @param endTimeUtc auction end timestamp in UTC
+   * @param status initial lifecycle status of the auction
+   */
+  public Auction(
+      Long itemId,
+      Long sellerId,
+      Long startingPrice,
+      Instant startTimeUtc,
+      Instant endTimeUtc,
+      AuctionStatus status) {
+    this(null, itemId, sellerId, startingPrice, startTimeUtc, endTimeUtc, status);
+  }
+
+  // CONSTRUCTOR 7 THAM SO ??
   /**
    * Creates an auction with full persisted or initial field values.
    *
@@ -51,7 +74,32 @@ public class Auction {
       Instant startTimeUtc,
       Instant endTimeUtc,
       AuctionStatus status) {
-    if (startingPrice < 0) {
+    this(id, itemId, sellerId, startingPrice, startTimeUtc, endTimeUtc, status, null);
+  }
+
+  // CONSTRUCTOR 8 THAM SO ??????????? can thong nhat lai cho nay
+  /**
+   * Creates an auction optionally linked to an auction session.
+   *
+   * @param id auction ID, or {@code null} for a new auction
+   * @param itemId associated item ID
+   * @param sellerId seller user ID
+   * @param startingPrice starting price
+   * @param startTimeUtc start timestamp in UTC
+   * @param endTimeUtc end timestamp in UTC
+   * @param status initial auction status
+   * @param sessionId optional auction session ID, or {@code null} if standalone
+   */
+  public Auction(
+      Long id,
+      Long itemId,
+      Long sellerId,
+      Long startingPrice,
+      Instant startTimeUtc,
+      Instant endTimeUtc,
+      AuctionStatus status,
+      Long sessionId) {
+    if (startingPrice == null || startingPrice < 0) {
       throw new IllegalArgumentException("Must be non-negative");
     }
     this.id = id;
@@ -63,26 +111,7 @@ public class Auction {
     this.status = status;
     this.startTimeUtc = startTimeUtc;
     this.endTimeUtc = endTimeUtc;
-  }
-
-  /**
-   * Creates a new unpersisted auction with a {@code null} identifier.
-   *
-   * @param itemId identifier of the item being auctioned
-   * @param sellerId identifier of the seller who owns the auction
-   * @param startingPrice non-negative starting price in VND
-   * @param startTimeUtc auction start timestamp in UTC
-   * @param endTimeUtc auction end timestamp in UTC
-   * @param status initial lifecycle status of the auction
-   */
-  public Auction(
-      Long itemId,
-      Long sellerId,
-      Long startingPrice,
-      Instant startTimeUtc,
-      Instant endTimeUtc,
-      AuctionStatus status) {
-    this(null, itemId, sellerId, startingPrice, startTimeUtc, endTimeUtc, status);
+    this.sessionId = sessionId;
   }
 
   /**

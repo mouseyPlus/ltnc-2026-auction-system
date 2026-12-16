@@ -81,25 +81,6 @@ public interface AuctionServiceGateway {
   }
 
   /**
-   * Tạo một phiên đấu giá mới cho sản phẩm của người bán.
-   *
-   * @param sellerId mã người bán lấy từ phiên đã xác thực
-   * @param itemId mã sản phẩm đem đấu giá
-   * @param startingPrice giá khởi điểm của phiên
-   * @param startTimeUtc thời điểm bắt đầu theo chuẩn UTC ISO-8601
-   * @param endTimeUtc thời điểm kết thúc theo chuẩn UTC ISO-8601
-   * @return ảnh chụp trạng thái của phiên đấu giá vừa tạo
-   * @throws ServiceException nếu dữ liệu không hợp lệ, không có quyền hoặc lỗi nghiệp vụ
-   */
-  AuctionSnapshot createAuction(
-      long sellerId,
-      long itemId,
-      long startingPrice,
-      String startTimeUtc,
-      String endTimeUtc)
-      throws ServiceException;
-
-  /**
    * Creates a new auction, optionally submitting it to a specific auction session.
    *
    * @param sellerId authenticated seller user ID
@@ -111,21 +92,14 @@ public interface AuctionServiceGateway {
    * @return snapshot of the newly created auction
    * @throws ServiceException if validation fails, session is full/closed, or persistence fails
    */
-  default AuctionSnapshot createAuction(
+  AuctionSnapshot createAuction(
       long sellerId,
       long itemId,
       Long sessionId,
       long startingPrice,
       String startTimeUtc,
       String endTimeUtc)
-      throws ServiceException {
-    if (sessionId == null) {
-      return createAuction(sellerId, itemId, startingPrice, startTimeUtc, endTimeUtc);
-    }
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR,
-        "Creating auctions inside a session has not been supported.");
-  }
+      throws ServiceException;
 
   /**
    * Lấy trạng thái hiện tại của một phiên đấu giá theo mã định danh.

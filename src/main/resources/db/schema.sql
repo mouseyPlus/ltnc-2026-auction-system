@@ -63,7 +63,6 @@ CREATE TABLE IF NOT EXISTS AUCTION_SESSIONS (
 
 -- Stores auction listings and their lifecycle status.
 CREATE TABLE IF NOT EXISTS AUCTIONS (
-
     auction_id INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL,
     seller_id INTEGER NOT NULL,

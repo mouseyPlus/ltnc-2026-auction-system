@@ -1247,23 +1247,6 @@ class AuctionNetworkTest {
     }
 
     @Override
-    public AuctionSnapshot createAuction(
-        long sellerId, long itemId, long startingPrice, String startTimeUtc, String endTimeUtc)
-        throws ServiceException {
-      ItemSnapshot existingItem = items.get(itemId);
-      if (existingItem != null && existingItem.ownerId() != sellerId) {
-        throw new ServiceException(
-            AuctionMessage.ERR_FORBIDDEN, "Seller does not own item: " + itemId);
-      }
-
-      long id = auctionSeq.incrementAndGet();
-      FakeAuctionSnapshot newAuction = new FakeAuctionSnapshot(
-          id, itemId, sellerId, startingPrice, startTimeUtc, endTimeUtc);
-      auctions.put(id, newAuction);
-      return newAuction.toSnapshot();
-    }
-
-    @Override
     public synchronized AuctionSnapshot createAuction(
         long sellerId,
         long itemId,
@@ -1272,8 +1255,15 @@ class AuctionNetworkTest {
         String startTimeUtc,
         String endTimeUtc)
         throws ServiceException {
+      ItemSnapshot existingItem = items.get(itemId);
+      if (existingItem != null && existingItem.ownerId() != sellerId) {
+        throw new ServiceException(
+            AuctionMessage.ERR_FORBIDDEN, "Seller does not own item: " + itemId);
+      }
+
+      FakeSession session = null;
       if (sessionId != null) {
-        FakeSession session = sessions.get(sessionId);
+        session = sessions.get(sessionId);
         if (session == null) {
           throw new ServiceException(
               AuctionMessage.ERR_NOT_FOUND, "Auction session not found: " + sessionId);
@@ -1283,23 +1273,16 @@ class AuctionNetworkTest {
               AuctionMessage.ERR_AUCTION_NOT_OPEN,
               "Auction session is closed or full: " + sessionId);
         }
-        AuctionSnapshot created = createAuction(
-            sellerId, itemId, startingPrice, startTimeUtc, endTimeUtc);
-        session.currentLots++;
-        return new AuctionSnapshot(
-            created.auctionId(),
-            created.itemId(),
-            created.sellerId(),
-            created.startingPrice(),
-            created.currentPrice(),
-            created.status(),
-            created.startTimeUtc(),
-            created.endTimeUtc(),
-            created.bidCount(),
-            created.highestBidderId(),
-            sessionId);
       }
-      return createAuction(sellerId, itemId, startingPrice, startTimeUtc, endTimeUtc);
+
+      long id = auctionSeq.incrementAndGet();
+      FakeAuctionSnapshot newAuction = new FakeAuctionSnapshot(
+          id, itemId, sellerId, startingPrice, startTimeUtc, endTimeUtc, sessionId);
+      auctions.put(id, newAuction);
+      if (session != null) {
+        session.currentLots++;
+      }
+      return newAuction.toSnapshot();
     }
 
     @Override
@@ -1495,6 +1478,7 @@ class AuctionNetworkTest {
       final long startingPrice;
       final String startTimeUtc;
       final String endTimeUtc;
+      final Long sessionId;
       long currentPrice;
       int bidCount;
       Long highestBidderId;
@@ -1507,7 +1491,8 @@ class AuctionNetworkTest {
           long sellerId,
           long startingPrice,
           String startTimeUtc,
-          String endTimeUtc) {
+          String endTimeUtc,
+          Long sessionId) {
         this.auctionId = auctionId;
         this.itemId = itemId;
         this.sellerId = sellerId;
@@ -1515,6 +1500,7 @@ class AuctionNetworkTest {
         this.currentPrice = startingPrice;
         this.startTimeUtc = startTimeUtc;
         this.endTimeUtc = endTimeUtc;
+        this.sessionId = sessionId;
       }
 
       AuctionSnapshot toSnapshot() {
@@ -1528,58 +1514,59 @@ class AuctionNetworkTest {
             startTimeUtc,
             endTimeUtc,
             bidCount,
-            highestBidderId);
+            highestBidderId,
+            sessionId);
       }
     }
-  }
 
-  private static final class FakeSession {
-    final long sessionId;
-    final String name;
-    final String description;
-    final String category;
-    final String startTimeUtc;
-    final String endTimeUtc;
-    final String submissionDeadlineUtc;
-    final int maxLots;
-    int currentLots;
-    final String status;
+    private static final class FakeSession {
+      final long sessionId;
+      final String name;
+      final String description;
+      final String category;
+      final String startTimeUtc;
+      final String endTimeUtc;
+      final String submissionDeadlineUtc;
+      final int maxLots;
+      int currentLots;
+      final String status;
 
-    FakeSession(
-        long sessionId,
-        String name,
-        String description,
-        String category,
-        String startTimeUtc,
-        String endTimeUtc,
-        String submissionDeadlineUtc,
-        int maxLots,
-        int currentLots,
-        String status) {
-      this.sessionId = sessionId;
-      this.name = name;
-      this.description = description;
-      this.category = category;
-      this.startTimeUtc = startTimeUtc;
-      this.endTimeUtc = endTimeUtc;
-      this.submissionDeadlineUtc = submissionDeadlineUtc;
-      this.maxLots = maxLots;
-      this.currentLots = currentLots;
-      this.status = status;
-    }
+      FakeSession(
+          long sessionId,
+          String name,
+          String description,
+          String category,
+          String startTimeUtc,
+          String endTimeUtc,
+          String submissionDeadlineUtc,
+          int maxLots,
+          int currentLots,
+          String status) {
+        this.sessionId = sessionId;
+        this.name = name;
+        this.description = description;
+        this.category = category;
+        this.startTimeUtc = startTimeUtc;
+        this.endTimeUtc = endTimeUtc;
+        this.submissionDeadlineUtc = submissionDeadlineUtc;
+        this.maxLots = maxLots;
+        this.currentLots = currentLots;
+        this.status = status;
+      }
 
-    AuctionServiceGateway.AuctionSessionSnapshot toSnapshot() {
-      return new AuctionServiceGateway.AuctionSessionSnapshot(
-          sessionId,
-          name,
-          description,
-          category,
-          startTimeUtc,
-          endTimeUtc,
-          submissionDeadlineUtc,
-          maxLots,
-          currentLots,
-          status);
+      AuctionSessionSnapshot toSnapshot() {
+        return new AuctionSessionSnapshot(
+            sessionId,
+            name,
+            description,
+            category,
+            startTimeUtc,
+            endTimeUtc,
+            submissionDeadlineUtc,
+            maxLots,
+            currentLots,
+            status);
+      }
     }
   }
 }

@@ -1,9 +1,11 @@
 package com.auction.service;
 
+import com.auction.database.SessionDAO;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
 import com.auction.model.Item;
 import java.util.List;
+import java.util.Map;
 
 /** Định nghĩa các nghiệp vụ cốt lõi quản lý phiên đấu giá và lượt đặt giá. */
 public interface AuctionService {
@@ -53,6 +55,24 @@ public interface AuctionService {
    */
   default List<Auction> getAllAuctions() {
     return List.of();
+  }
+
+  /**
+   * Returns all persisted auction sessions.
+   *
+   * @return list of auction sessions, or empty list if none exist
+   */
+  default List<SessionDAO.AuctionSession> getAllSessions() {
+    return List.of();
+  }
+
+  /**
+   * Returns the current lot count for each auction session.
+   *
+   * @return map of {@code sessionId -> currentLots}
+   */
+  default Map<Long, Integer> getSessionLotCounts() {
+    return Map.of();
   }
 
   /**

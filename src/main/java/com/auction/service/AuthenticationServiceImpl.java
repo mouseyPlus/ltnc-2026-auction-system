@@ -6,6 +6,7 @@ import com.auction.exceptions.AuthenticationException;
 import com.auction.model.User;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.Set;
 
 /** Default implementation of {@link AuthenticationService} backed by {@link UserDAO}. */
@@ -103,5 +104,10 @@ public class AuthenticationServiceImpl implements AuthenticationService {
 
     // User đã được gán ID sau khi lưu thành công
     return user;
+  }
+
+  @Override
+  public Optional<User> findById(long userId) throws SQLException {
+    return userDao.findById(userId);
   }
 }

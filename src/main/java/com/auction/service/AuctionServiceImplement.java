@@ -3,6 +3,7 @@ package com.auction.service;
 import com.auction.database.AuctionDAO;
 import com.auction.database.BidDAO;
 import com.auction.database.ItemDAO;
+import com.auction.database.SessionDAO;
 import com.auction.enums.AuctionStatus;
 import com.auction.exceptions.AuctionClosedException;
 import com.auction.exceptions.InvalidBidException;
@@ -25,6 +26,9 @@ import java.util.concurrent.locks.ReentrantLock;
 
 /** Triển khai nghiệp vụ đấu giá tích hợp lưu trữ SQLite qua AuctionDAO và BidDAO. */
 public class AuctionServiceImplement implements AuctionService {
+  private static final int DEFAULT_MAX_LOTS = 15;
+  private final SessionDAO sessionDao;
+  private final Map<Long, ReentrantLock> sessionLocks = new ConcurrentHashMap<>();
   // [SỬA] Lock riêng theo từng auctionId thay vì 1 lock chung toàn hệ thống
   private final Map<Long, ReentrantLock> auctionLocks = new ConcurrentHashMap<>();
   private final ReentrantLock fallbackLock = new ReentrantLock();
@@ -45,6 +49,7 @@ public class AuctionServiceImplement implements AuctionService {
     this.auctionDao = null;
     this.bidDao = null;
     this.itemDao = null;
+    this.sessionDao = null;
   }
 
   /**
@@ -58,6 +63,7 @@ public class AuctionServiceImplement implements AuctionService {
     this.auctionDao = Objects.requireNonNull(auctionDao, "auctionDao");
     this.bidDao = Objects.requireNonNull(bidDao, "bidDao");
     this.itemDao = null;
+    this.sessionDao = null;
   }
 
   /**
@@ -71,6 +77,26 @@ public class AuctionServiceImplement implements AuctionService {
     this.auctionDao = Objects.requireNonNull(auctionDao, "auctionDao");
     this.bidDao = Objects.requireNonNull(bidDao, "bidDao");
     this.itemDao = Objects.requireNonNull(itemDao, "itemDao");
+    this.sessionDao = null;
+  }
+
+  /**
+   * Initializes the service with SQLite DAOs including session persistence.
+   *
+   * @param auctionDao auction persistence DAO
+   * @param bidDao bid persistence DAO
+   * @param itemDao item persistence DAO
+   * @param sessionDao auction session persistence DAO
+   */
+  public AuctionServiceImplement(
+      AuctionDAO auctionDao,
+      BidDAO bidDao,
+      ItemDAO itemDao,
+      SessionDAO sessionDao) {
+    this.auctionDao = Objects.requireNonNull(auctionDao, "auctionDao");
+    this.bidDao = Objects.requireNonNull(bidDao, "bidDao");
+    this.itemDao = Objects.requireNonNull(itemDao, "itemDao");
+    this.sessionDao = Objects.requireNonNull(sessionDao, "sessionDao");
   }
 
   @Override
@@ -332,45 +358,6 @@ public class AuctionServiceImplement implements AuctionService {
   }
 
   @Override
-  public boolean placeBid(Auction auction, Bid bid)
-      throws InvalidBidException, AuctionClosedException {
-    Objects.requireNonNull(auction, "auction");
-    Objects.requireNonNull(bid, "bid");
-
-    Long auctionId = auction.getId();
-    ReentrantLock lock = lockFor(auctionId);
-    lock.lock();
-    try {
-      validateBid(auction, bid);
-      if (bidDao != null) {
-        bidDao.createBid(bid);
-      }
-      recordPersistedBid(auction, bid);
-      // Chụp snapshot giá ngay tại thời điểm commit và xếp vào hàng đợi FIFO trong lock
-      long committedPrice = bid.getAmount();
-      eventQueueFor(auctionId).queue.add(new CommittedBidEvent(auction, bid, committedPrice));
-    } catch (SQLException e) {
-      throw new IllegalStateException("Failed to persist bid: " + e.getMessage(), e);
-    } finally {
-      lock.unlock();
-    }
-
-    // Phát sự kiện tuần tự NGOÀI business lock
-    drainPendingEvents(auctionId);
-    return true;
-  }
-
-  @Override
-  public void recordPersistedBid(Auction auction, Bid bid) {
-    auction.addBid(bid);
-  }
-
-  @Override
-  public void publishBidAccepted(Auction auction, Bid bid) {
-    auction.notifyObservers(bid);
-  }
-
-  @Override
   public void createAuction(Auction auction) {
     Objects.requireNonNull(auction, "auction");
     if (!auction.getEndTimeUtc().isAfter(auction.getStartTimeUtc())) {
@@ -380,13 +367,28 @@ public class AuctionServiceImplement implements AuctionService {
       throw new IllegalStateException("AuctionDAO is not configured.");
     }
 
+    Long sessionId = auction.getSessionId();
+    ReentrantLock sessionLock = (sessionId == null)
+        ? null
+        : sessionLocks.computeIfAbsent(sessionId, id -> new ReentrantLock());
+    if (sessionLock != null) {
+      sessionLock.lock();
+    }
+
     try {
-      validateItemForAuction(auction);
+      Item item = validateItemForAuction(auction);
+      if (sessionId != null) {
+        validateSessionForAuction(auction, item, sessionId);
+      }
       auctionDao.createAuction(auction);
       auctionCache.put(auction.getId(), auction);
       lockFor(auction.getId());
     } catch (SQLException e) {
       throw new IllegalStateException("Failed to create auction: " + e.getMessage(), e);
+    } finally {
+      if (sessionLock != null) {
+        sessionLock.unlock();
+      }
     }
   }
 
@@ -429,9 +431,48 @@ public class AuctionServiceImplement implements AuctionService {
     }
   }
 
-  private void validateItemForAuction(Auction auction) throws SQLException {
+  @Override
+  public boolean placeBid(Auction auction, Bid bid)
+      throws InvalidBidException, AuctionClosedException {
+    Objects.requireNonNull(auction, "auction");
+    Objects.requireNonNull(bid, "bid");
+
+    Long auctionId = auction.getId();
+    ReentrantLock lock = lockFor(auctionId);
+    lock.lock();
+    try {
+      validateBid(auction, bid);
+      if (bidDao != null) {
+        bidDao.createBid(bid);
+      }
+      recordPersistedBid(auction, bid);
+      // Chụp snapshot giá ngay tại thời điểm commit và xếp vào hàng đợi FIFO trong lock
+      long committedPrice = bid.getAmount();
+      eventQueueFor(auctionId).queue.add(new CommittedBidEvent(auction, bid, committedPrice));
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to persist bid: " + e.getMessage(), e);
+    } finally {
+      lock.unlock();
+    }
+
+    // Phát sự kiện tuần tự NGOÀI business lock
+    drainPendingEvents(auctionId);
+    return true;
+  }
+
+  @Override
+  public void recordPersistedBid(Auction auction, Bid bid) {
+    auction.addBid(bid);
+  }
+
+  @Override
+  public void publishBidAccepted(Auction auction, Bid bid) {
+    auction.notifyObservers(bid);
+  }
+
+  private Item validateItemForAuction(Auction auction) throws SQLException {
     if (itemDao == null) {
-      return;
+      return null;
     }
     Item item = itemDao.findById(auction.getItemId()).orElseThrow(() ->
         new IllegalArgumentException("Item not found: " + auction.getItemId()));
@@ -441,6 +482,71 @@ public class AuctionServiceImplement implements AuctionService {
     }
     if (!Objects.equals(item.getOwnerId(), auction.getSellerId())) {
       throw new SecurityException("Seller does not own item: " + item.getId());
+    }
+    return item;
+  }
+
+  @Override
+  public List<SessionDAO.AuctionSession> getAllSessions() {
+    if (sessionDao == null) {
+      return List.of();
+    }
+    try {
+      return sessionDao.findAll();
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to load auction sessions", e);
+    }
+  }
+
+  @Override
+  public Map<Long, Integer> getSessionLotCounts() {
+    if (auctionDao == null) {
+      return Map.of();
+    }
+    try {
+      return auctionDao.countLotsBySession();
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to count session lots", e);
+    }
+  }
+
+  private void validateSessionForAuction(Auction auction, Item item, long sessionId)
+      throws SQLException {
+    if (sessionDao == null) {
+      throw new IllegalStateException("SessionDAO is not configured.");
+    }
+    if (auction.getStatus() != AuctionStatus.OPEN) {
+      throw new IllegalArgumentException("Session auctions must start OPEN");
+    }
+
+    SessionDAO.AuctionSession session = sessionDao.findById(sessionId)
+        .orElseThrow(() -> new IllegalArgumentException(
+            "Auction session not found: " + sessionId));
+
+    if (!"OPEN".equalsIgnoreCase(session.status())) {
+      throw new IllegalStateException("Auction session is not open: " + sessionId);
+    }
+    Instant now = Instant.now();
+    if (!now.isBefore(session.submissionDeadlineUtc())
+        || !now.isBefore(session.startTimeUtc())) {
+      throw new IllegalStateException(
+          "Submission deadline has passed for session: " + sessionId);
+    }
+    if (item != null
+        && (item.getCategory() == null
+        || !session.category().equalsIgnoreCase(item.getCategory().name()))) {
+      throw new IllegalArgumentException(
+          "Item category does not match session category: " + session.category());
+    }
+    if (!Objects.equals(auction.getStartTimeUtc(), session.startTimeUtc())
+        || !Objects.equals(auction.getEndTimeUtc(), session.endTimeUtc())) {
+      throw new IllegalArgumentException(
+          "Auction schedule must match session schedule");
+    }
+
+    int maxLots = (session.maxLots() == null) ? DEFAULT_MAX_LOTS : session.maxLots();
+    if (auctionDao.countBySessionId(sessionId) >= maxLots) {
+      throw new IllegalStateException("Auction session is full: " + sessionId);
     }
   }
 
@@ -537,7 +643,8 @@ public class AuctionServiceImplement implements AuctionService {
           auction.getStartingPrice(),
           auction.getStartTimeUtc(),
           auction.getEndTimeUtc(),
-          targetStatus);
+          targetStatus,
+          auction.getSessionId());
       try {
         auctionDao.updateAuction(snapshot);
       } catch (SQLException e) {
