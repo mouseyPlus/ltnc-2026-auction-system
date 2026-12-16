@@ -99,6 +99,10 @@
                 <version>0.0.8</version>
                 <configuration>
                     <mainClass>com.auction.Main</mainClass>
+                    <options>
+                        <option>-Dauction.server.host=127.0.0.1</option>
+                        <option>-Dauction.server.port=18080</option>
+                    </options>
                 </configuration>
             </plugin>
         </plugins>

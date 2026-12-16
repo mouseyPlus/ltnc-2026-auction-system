@@ -1,6 +1,10 @@
 package com.auction.controller;
 
-import com.auction.ui.service.MockAuthService;
+import com.auction.network.AuctionMessage;
+import com.auction.network.MessageType;
+import com.auction.ui.service.SocketAuthService;
+import com.auction.ui.service.SocketClientManager;
+import javafx.concurrent.Task;
 import java.io.IOException;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
@@ -48,6 +52,8 @@ public class SignUpController {
   private Label passwordErrorLabel;
   @FXML
   private Label confirmPasswordErrorLabel;
+  @FXML
+  private Label messageLabel;
 
   @FXML
   private void initialize() {
@@ -278,8 +284,9 @@ public class SignUpController {
     return true;
   }
 
+
   @FXML
-  private void handleRegister(ActionEvent event) throws IOException {
+  private void handleRegister(ActionEvent event) {
     boolean validUsername = validateUsername();
     boolean validPhone = validatePhone();
     boolean validEmail = validateEmail();
@@ -287,36 +294,96 @@ public class SignUpController {
     boolean validConfirmPassword = validateConfirmPassword();
 
     if (!(validUsername && validPhone && validEmail
-        && validPassword && validConfirmPassword)) {
+            && validPassword && validConfirmPassword)) {
       return;
     }
 
-    String result = MockAuthService.register(
-        usernameField.getText().trim(),
-        phoneField.getText().trim(),
-        emailField.getText().trim(),
-        passwordField.getText()
-    );
+    // Lấy dữ liệu từ form.
+    final String username = usernameField.getText().trim();
+    final String phone = phoneField.getText().trim();
+    final String email = emailField.getText().trim();
+    final String password = passwordField.getText();
 
-    if (result != null) {
-      String error = result.toLowerCase();
+    // Lưu thông tin Scene để kiểm tra người dùng có rời màn hình không.
+    final Node source = (Node) event.getSource();
+    final Scene scene = source.getScene();
+    final Node signupRoot = scene.getRoot();
 
-      if (error.contains("username")) {
-        showError(usernameErrorLabel, result);
-      } else if (error.contains("phone")) {
-        showError(phoneErrorLabel, result);
-      } else if (error.contains("email")) {
-        showError(emailErrorLabel, result);
-      } else if (error.contains("password")) {
-        showError(passwordErrorLabel, result);
-      } else {
-        showError(usernameErrorLabel, result);
+    source.setDisable(true);
+    messageLabel.setText("Creating account...");
+
+    Task<AuctionMessage> registerTask = new Task<>() {
+      @Override
+      protected AuctionMessage call() throws Exception {
+        String host = System.getProperty(
+                "auction.server.host", "127.0.0.1");
+
+        int port = Integer.getInteger(
+                "auction.server.port", 8080);
+
+        // Kết nối tới TCP Server.
+        SocketClientManager.connect(host, port);
+
+        try {
+          return SocketAuthService.register(
+                  username,
+                  phone,
+                  email,
+                  password
+          );
+        } finally {
+          // Đóng kết nối sau khi đăng ký hoàn tất.
+          SocketClientManager.disconnect();
+        }
       }
-      return;
-    }
-
-    openLogin(event);
+    };
+    registerTask.setOnSucceeded(result -> {
+      source.setDisable(false);
+      // Người dùng đã rời màn hình đăng ký.
+      if (scene.getRoot() != signupRoot) {
+        return;
+      }
+      AuctionMessage response = registerTask.getValue();
+      // Xử lý lỗi ở tầng giao thức.
+      if (response.getType() == MessageType.ERROR) {
+        String errorMessage = response.getPayload().has("message")
+                ? response.getPayload().get("message").getAsString()
+                : "Invalid registration request.";
+        messageLabel.setText(errorMessage);
+        return;
+      }
+      // Xử lý kết quả đăng ký nghiệp vụ.
+      boolean registered = response.getPayload().has("registered")
+              && response.getPayload().get("registered").getAsBoolean();
+      if (!registered) {
+        String errorMessage = response.getPayload().has("message")
+                ? response.getPayload().get("message").getAsString()
+                : "Registration failed.";
+        messageLabel.setText(errorMessage);
+        return;
+      }
+      // Đăng ký thành công: chuyển về màn hình đăng nhập.
+      try {
+        openLogin(event);
+      } catch (IOException e) {
+        messageLabel.setText(
+                "Account created, but cannot open sign-in page.");
+      }
+    });
+    registerTask.setOnFailed(result -> {
+      source.setDisable(false);
+      if (scene.getRoot() != signupRoot) {
+        return;
+      }
+      messageLabel.setText(
+              "Cannot complete registration. "
+                      + "Please check the server connection and try again.");
+    });
+    Thread thread = new Thread(registerTask, "auction-register");
+    thread.setDaemon(true);
+    thread.start();
   }
+
 
   @FXML
   private void handleBackToLogin(ActionEvent event) throws IOException {
