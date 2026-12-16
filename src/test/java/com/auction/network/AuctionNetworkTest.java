@@ -1,14 +1,16 @@
 package com.auction.network;
 
-import com.auction.ui.service.SocketAuctionService;
-import com.google.gson.JsonObject;
+import com.auction.ui.model.AuctionSession;
+import com.google.gson.JsonArray;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
+import com.auction.network.AuctionServiceGateway.UserProfile;
 import com.auction.service.PasswordHasher;
+import com.auction.ui.service.SocketAuctionService;
+import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -310,6 +312,241 @@ class AuctionNetworkTest {
     assertEquals(
         AuctionMessage.ERR_FORBIDDEN, createRespond.getPayload().get("code").getAsString());
   }
+  /** A winning bidder can retrieve their own contact profile for item-receipt confirmation. */
+  @Test
+  void auctionWinnerCanGetOwnProfileSeparatelyFromItemOwnerContact() throws Exception {
+    AuctionClient seller = newClient(new LinkedBlockingQueue<>());
+    AuctionMessage sellerAuth = seller.sendAndAwait(
+        AuctionMessage.authenticate(seller.nextRequestId(), "Kiet", "123456"),
+        5,
+        TimeUnit.SECONDS);
+
+    assertTrue(sellerAuth.getPayload().get("authenticated").getAsBoolean());
+
+    String ownerName = "Nguyen Van Seller";
+    String ownerEmail = "seller.kiet@example.com";
+    String ownerPhone = "0901111111";
+
+    AuctionMessage itemResponse = seller.sendAndAwait(
+        AuctionMessage.createItem(
+            seller.nextRequestId(),
+            "Recipient Profile Test Item",
+            "Item used to test winner contact details",
+            "Art",
+            "Hanoi",
+            null,
+            ownerName,
+            ownerEmail,
+            ownerPhone),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ITEM_CREATED, itemResponse.getType());
+
+    JsonObject itemPayload = itemResponse.getPayload();
+    assertEquals(ownerName, itemPayload.get("ownerName").getAsString());
+    assertEquals(ownerEmail, itemPayload.get("ownerEmail").getAsString());
+    assertEquals(ownerPhone, itemPayload.get("ownerPhone").getAsString());
+
+    Instant start = Instant.now().minusSeconds(60);
+    Instant end = Instant.now().plusSeconds(3600);
+    AuctionMessage auctionResponse = seller.sendAndAwait(
+        AuctionMessage.createAuction(
+            seller.nextRequestId(),
+            itemPayload.get("itemId").getAsLong(),
+            1_000_000L,
+            start.toString(),
+            end.toString()),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUCTION_CREATED, auctionResponse.getType());
+
+    long auctionId = auctionResponse.getPayload().get("auctionId").getAsLong();
+
+    AuctionClient winner = newClient(new LinkedBlockingQueue<>());
+    AuctionMessage winnerAuth = winner.sendAndAwait(
+        AuctionMessage.authenticate(winner.nextRequestId(), "Hung", "123456"),
+        5,
+        TimeUnit.SECONDS);
+
+    assertTrue(winnerAuth.getPayload().get("authenticated").getAsBoolean());
+
+    AuctionMessage bidResponse = winner.sendAndAwait(
+        AuctionMessage.placeBid(winner.nextRequestId(), auctionId, 1_010_000L),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.BID_RESULT, bidResponse.getType());
+    assertTrue(bidResponse.getPayload().get("accepted").getAsBoolean());
+
+    // Simulate the auction closing after Hung becomes the highest bidder.
+    gateway.fireAuctionClosed(auctionId);
+    AuctionServiceGateway.UserProfile profile =
+        SocketAuctionService.getCurrentUserProfile(winner);
+
+    assertEquals(2L, profile.userId());
+    assertEquals("mouseyPlus", profile.displayName());
+    assertEquals("hung.bidder@example.com", profile.email());
+    assertEquals("0902222222", profile.phone());
+    assertEquals("Hung", profile.username());
+    assertEquals(List.of("BIDDER"), profile.roles());
+
+    // The recipient is the winner, not the item owner.
+    assertFalse(profile.displayName().equals(ownerName));
+    assertFalse(profile.email().equals(ownerEmail));
+    assertFalse(profile.phone().equals(ownerPhone));
+  }
+
+  /** Profile lookup must be rejected before authentication. */
+  @Test
+  void unauthenticatedClientCannotGetCurrentUserProfile() throws Exception {
+    AuctionClient client = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage response = client.sendAndAwait(
+        AuctionMessage.getCurrentUserProfile(client.nextRequestId()),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, response.getType());
+    assertEquals(
+        AuctionMessage.ERR_UNAUTHENTICATED,
+        response.getPayload().get("code").getAsString());
+  }
+
+  /** Verifies that GET_CURRENT_USER_PROFILE returns all six fields for an authenticated user. */
+  @Test
+  void authenticatedClientCanGetCurrentUserProfileWithSixFields() throws Exception {
+    AuctionClient client = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage authRes = client.sendAndAwait(
+        AuctionMessage.authenticate(client.nextRequestId(), "Kiet", "123456"),
+        5,
+        TimeUnit.SECONDS);
+    assertEquals(MessageType.AUTH_RESULT, authRes.getType());
+    assertTrue(authRes.getPayload().get("authenticated").getAsBoolean());
+
+    AuctionMessage response = client.sendAndAwait(
+        AuctionMessage.getCurrentUserProfile(client.nextRequestId()),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.USER_PROFILE, response.getType());
+    JsonObject payload = response.getPayload();
+    assertEquals(1L, payload.get("userId").getAsLong());
+    assertEquals("Kiet", payload.get("username").getAsString());
+    assertEquals("kiettt2two", payload.get("displayName").getAsString());
+    assertEquals("kiet.seller@example.com", payload.get("email").getAsString());
+    assertEquals("0901111111", payload.get("phone").getAsString());
+    JsonArray roles = payload.getAsJsonArray("roles");
+    assertEquals(1, roles.size());
+    assertEquals("SELLER", roles.get(0).getAsString());
+
+    UserProfile profile = SocketAuctionService.getCurrentUserProfile(client);
+    assertEquals(1L, profile.userId());
+    assertEquals("Kiet", profile.username());
+    assertEquals("kiettt2two", profile.displayName());
+    assertEquals("kiet.seller@example.com", profile.email());
+    assertEquals("0901111111", profile.phone());
+    assertEquals(List.of("SELLER"), profile.roles());
+  }
+
+  /** CREATE_ITEM requires all three seller contact fields. */
+  @Test
+  void createItemRejectsMissingOwnerContactInformation() throws Exception {
+    AuctionClient seller = newClient(new LinkedBlockingQueue<>());
+    AuctionMessage authResponse = seller.sendAndAwait(
+        AuctionMessage.authenticate(seller.nextRequestId(), "Kiet", "123456"),
+        5,
+        TimeUnit.SECONDS);
+    assertTrue(authResponse.getPayload().get("authenticated").getAsBoolean());
+
+    AuctionMessage response = seller.sendAndAwait(
+        AuctionMessage.createItem(
+            seller.nextRequestId(),
+            "Owner Contact Test Item",
+            "Description",
+            "Art",
+            "Hanoi",
+            null,
+            "Nguyen Van Seller",
+            "seller.kiet@example.com",
+            null),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, response.getType());
+    assertEquals(
+        AuctionMessage.ERR_INVALID_REQUEST,
+        response.getPayload().get("code").getAsString());
+  }
+
+  /** Verifies that LIST_AUCTION_SESSIONS returns parsed sessions and tracks capacity. */
+  @Test
+  void clientCanListAuctionSessionsAndSubmitLotToOpenSession() throws Exception {
+    AuctionClient seller = newClient(new LinkedBlockingQueue<>());
+
+    List<AuctionSession> sessions = SocketAuctionService.listAuctionSessions(seller);
+    assertEquals(2, sessions.size());
+    assertEquals("Winter Fine Art Sale", sessions.get(0).name());
+    assertTrue(sessions.get(0).isSelectable());
+    assertTrue(sessions.get(1).isFull());
+
+    AuctionMessage authRes = seller.sendAndAwait(
+        AuctionMessage.authenticate(seller.nextRequestId(), "Kiet", "123456"),
+        5,
+        TimeUnit.SECONDS);
+    assertTrue(authRes.getPayload().get("authenticated").getAsBoolean());
+
+    AuctionServiceGateway.ItemSnapshot item = SocketAuctionService.createItem(
+        seller,
+        "Lotus Painting",
+        "Oil on canvas",
+        "Art",
+        "Hanoi",
+        null,
+        "Nguyen Van Seller",
+        "seller.kiet@example.com",
+        "0901111111");
+
+    AuctionServiceGateway.AuctionSnapshot created = SocketAuctionService.createAuction(
+        seller,
+        item.itemId(),
+        1L,
+        5_000_000L,
+        sessions.get(0).startTimeUtc(),
+        sessions.get(0).endTimeUtc());
+
+    assertEquals(1L, created.sessionId());
+    assertEquals(3, SocketAuctionService.listAuctionSessions(seller).get(0).currentLots());
+  }
+
+  /** Verifies that creating an auction in a full session is rejected. */
+  @Test
+  void createAuctionRejectsFullSession() throws Exception {
+    AuctionClient seller = newClient(new LinkedBlockingQueue<>());
+    seller.sendAndAwait(
+        AuctionMessage.authenticate(seller.nextRequestId(), "Kiet", "123456"),
+        5,
+        TimeUnit.SECONDS);
+
+    AuctionMessage response = seller.sendAndAwait(
+        AuctionMessage.createAuction(
+            seller.nextRequestId(),
+            501L,
+            2L,
+            5_000_000L,
+            Instant.now().plusSeconds(86400).toString(),
+            Instant.now().plusSeconds(172800).toString()),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, response.getType());
+    assertEquals(
+        AuctionMessage.ERR_AUCTION_NOT_OPEN,
+        response.getPayload().get("code").getAsString());
+  }
+
   /** Verifies that an unauthenticated client cannot create an item. */
   @Test
   void unauthenticatedClientCannotCreateItem() throws Exception {
@@ -322,7 +559,10 @@ class AuctionNetworkTest {
             "Ming era porcelain",
             "Art",
             "Hanoi",
-            null),
+            null,
+            "Seller Contact",
+            "seller.contact@example.com",
+            "0900000001"),
         5,
         TimeUnit.SECONDS);
 
@@ -351,7 +591,10 @@ class AuctionNetworkTest {
             "18K gold band",
             "Jewelry",
             "Da Nang",
-            null),
+            null,
+            "Seller Contact",
+            "seller.contact@example.com",
+            "0900000001"),
         5,
         TimeUnit.SECONDS);
 
@@ -380,7 +623,10 @@ class AuctionNetworkTest {
             "RTX 4090",
             "ELECTRONICS",
             "Ho Chi Minh City",
-            null),
+            null,
+            "Seller Contact",
+            "seller.contact@example.com",
+            "0900000001"),
         5,
         TimeUnit.SECONDS);
 
@@ -409,7 +655,10 @@ class AuctionNetworkTest {
             "Brand: Ford | Condition: Restored",
             "Vehicle",
             "Hanoi",
-            "uploads/mustang.jpg"),
+            "uploads/mustang.jpg",
+            "Nguyen Van Seller",
+            "seller.kiet@example.com",
+            "0901111111"),
         5,
         TimeUnit.SECONDS);
 
@@ -425,6 +674,9 @@ class AuctionNetworkTest {
     assertEquals("VEHICLE", itemPayload.get("category").getAsString());
     assertEquals("Hanoi", itemPayload.get("location").getAsString());
     assertEquals("uploads/mustang.jpg", itemPayload.get("imagePath").getAsString());
+    assertEquals("Nguyen Van Seller", itemPayload.get("ownerName").getAsString());
+    assertEquals("seller.kiet@example.com", itemPayload.get("ownerEmail").getAsString());
+    assertEquals("0901111111", itemPayload.get("ownerPhone").getAsString());
 
     Instant start = Instant.now().plusSeconds(300);
     Instant end = start.plusSeconds(86400);
@@ -462,7 +714,10 @@ class AuctionNetworkTest {
             "Material: Platinum",
             "Jewelry",
             "Hanoi",
-            null),
+            null,
+            "Seller Contact",
+            "seller.contact@example.com",
+            "0900000001"),
         5,
         TimeUnit.SECONDS);
     assertEquals(MessageType.ITEM_CREATED, itemResponse.getType());
@@ -510,7 +765,10 @@ class AuctionNetworkTest {
         "Artist: Van Gogh Studio | Signature: Signed",
         "Art",
         "Hue",
-        "uploads/starry.jpg");
+        "uploads/starry.jpg",
+        "Nguyen Van Seller",
+        "seller.kiet@example.com",
+        "0901111111");
 
     assertTrue(createdItem.itemId() > 0);
     assertEquals("ART", createdItem.category());
@@ -521,6 +779,7 @@ class AuctionNetworkTest {
     AuctionServiceGateway.AuctionSnapshot createdAuction = SocketAuctionService.createAuction(
         client,
         createdItem.itemId(),
+        null,
         12_000_000L,
         start,
         end);
@@ -786,42 +1045,77 @@ class AuctionNetworkTest {
             1L,
             "SELLER",
             "kiettt2two",
+            "kiet.seller@example.com",
+            "0901111111",
             PasswordHasher.hash("123456"),
             true),
         "Hung", new FakeAccount(
             2L,
             "BIDDER",
             "mouseyPlus",
+            "hung.bidder@example.com",
+            "0902222222",
             PasswordHasher.hash("123456"),
             true),
         "Khanh", new FakeAccount(
             3L,
             "BIDDER",
             "novaprospekt1d",
+            "khanh.bidder@example.com",
+            "0903333333",
             PasswordHasher.hash("123456"),
             true),
         "Toan", new FakeAccount(
             4L,
             "BIDDER",
             "ToanToan",
+            "toan.bidder@example.com",
+            "0904444444",
             PasswordHasher.hash("123456"),
             true),
         "Yen", new FakeAccount(
             5L,
             "BIDDER",
             "LieuNhuYennn",
+            "yen.bidder@example.com",
+            "0905555555",
             PasswordHasher.hash("123456"),
             true),
         "Minh", new FakeAccount(
             6L,
             "SELLER",
             "minhSeller",
+            "minh.seller@example.com",
+            "0906666666",
             PasswordHasher.hash("123456"),
             true)));
 
     private final Set<String> usedPhones = ConcurrentHashMap.newKeySet();
     private final Set<String> usedEmails = ConcurrentHashMap.newKeySet();
     private final Map<Long, FakeAuctionSnapshot> auctions = new ConcurrentHashMap<>();
+    private final Map<Long, FakeSession> sessions = new ConcurrentHashMap<>(Map.of(
+        1L, new FakeSession(
+            1L,
+            "Winter Fine Art Sale",
+            "Curated classical artworks",
+            "ART",
+            Instant.now().plusSeconds(86400).toString(),
+            Instant.now().plusSeconds(172800).toString(),
+            Instant.now().plusSeconds(43200).toString(),
+            15,
+            2,
+            "OPEN"),
+        2L, new FakeSession(
+            2L,
+            "Full Luxury Watch Session",
+            "Sold-out submission slot",
+            "JEWELRY",
+            Instant.now().plusSeconds(86400).toString(),
+            Instant.now().plusSeconds(172800).toString(),
+            Instant.now().plusSeconds(43200).toString(),
+            1,
+            1,
+            "OPEN")));
     private final Map<Long, CopyOnWriteArrayList<AuctionEventListener>> listenersByAuction
         = new ConcurrentHashMap<>();
 
@@ -851,12 +1145,20 @@ class AuctionNetworkTest {
       accounts.put(
           trimmedUser,
           new FakeAccount(
-              newUserId, "BIDDER", trimmedUser, PasswordHasher.hash(password), true));
+              newUserId,
+              "BIDDER",
+              trimmedUser,
+              trimmedEmail,
+              trimmedPhone,
+              List.of("BIDDER", "SELLER"),
+              PasswordHasher.hash(password),
+              true));
       usedPhones.add(trimmedPhone);
       usedEmails.add(trimmedEmail);
 
       return RegisterResult.success(newUserId);
     }
+
     /**
      */
     @Override
@@ -870,6 +1172,24 @@ class AuctionNetworkTest {
         return AuthResult.failure(AuctionMessage.ERR_FORBIDDEN, "Account is inactive");
       }
       return AuthResult.success(account.userId, account.role, account.displayName);
+    }
+
+    @Override
+    public UserProfile getCurrentUserProfile(long userId) throws ServiceException {
+      for (Map.Entry<String, FakeAccount> entry : accounts.entrySet()) {
+        FakeAccount account = entry.getValue();
+        if (account.userId == userId) {
+          return new UserProfile(
+              account.userId,
+              entry.getKey(),
+              account.displayName,
+              account.email,
+              account.phone,
+              account.roles);
+        }
+      }
+      throw new ServiceException(
+          AuctionMessage.ERR_NOT_FOUND, "User not found: " + userId);
     }
 
     @Override
@@ -919,6 +1239,14 @@ class AuctionNetworkTest {
     }
 
     @Override
+    public List<AuctionSessionSnapshot> listAuctionSessions() {
+      return sessions.values().stream()
+          .sorted((a, b) -> Long.compare(a.sessionId, b.sessionId))
+          .map(FakeSession::toSnapshot)
+          .toList();
+    }
+
+    @Override
     public AuctionSnapshot createAuction(
         long sellerId, long itemId, long startingPrice, String startTimeUtc, String endTimeUtc)
         throws ServiceException {
@@ -933,6 +1261,45 @@ class AuctionNetworkTest {
           id, itemId, sellerId, startingPrice, startTimeUtc, endTimeUtc);
       auctions.put(id, newAuction);
       return newAuction.toSnapshot();
+    }
+
+    @Override
+    public synchronized AuctionSnapshot createAuction(
+        long sellerId,
+        long itemId,
+        Long sessionId,
+        long startingPrice,
+        String startTimeUtc,
+        String endTimeUtc)
+        throws ServiceException {
+      if (sessionId != null) {
+        FakeSession session = sessions.get(sessionId);
+        if (session == null) {
+          throw new ServiceException(
+              AuctionMessage.ERR_NOT_FOUND, "Auction session not found: " + sessionId);
+        }
+        if (!"OPEN".equals(session.status) || session.currentLots >= session.maxLots) {
+          throw new ServiceException(
+              AuctionMessage.ERR_AUCTION_NOT_OPEN,
+              "Auction session is closed or full: " + sessionId);
+        }
+        AuctionSnapshot created = createAuction(
+            sellerId, itemId, startingPrice, startTimeUtc, endTimeUtc);
+        session.currentLots++;
+        return new AuctionSnapshot(
+            created.auctionId(),
+            created.itemId(),
+            created.sellerId(),
+            created.startingPrice(),
+            created.currentPrice(),
+            created.status(),
+            created.startTimeUtc(),
+            created.endTimeUtc(),
+            created.bidCount(),
+            created.highestBidderId(),
+            sessionId);
+      }
+      return createAuction(sellerId, itemId, startingPrice, startTimeUtc, endTimeUtc);
     }
 
     @Override
@@ -970,12 +1337,12 @@ class AuctionNetworkTest {
       auction.bidCount++;
 
       BidUpdateEvent event = new BidUpdateEvent(
-              auctionId,
-              newBidId,
-              bidderId,
-              amount,
-              auction.currentPrice,
-              Instant.now().toString());
+          auctionId,
+          newBidId,
+          bidderId,
+          amount,
+          auction.currentPrice,
+          Instant.now().toString());
       for (AuctionEventListener listener : listenersFor(auctionId)) {
         listener.onBidUpdate(event);
       }
@@ -1038,6 +1405,9 @@ class AuctionNetworkTest {
       private final long userId;
       private final String role;
       private final String displayName;
+      private final String email;
+      private final String phone;
+      private final List<String> roles;
       private final String passwordHash;
       private final boolean active;
 
@@ -1047,9 +1417,51 @@ class AuctionNetworkTest {
           String displayName,
           String passwordHash,
           boolean active) {
+        this(
+            userId,
+            role,
+            displayName,
+            displayName.toLowerCase(Locale.ROOT) + "@auction.local",
+            "090000000" + userId,
+            List.of(role),
+            passwordHash,
+            active);
+      }
+
+      public FakeAccount(
+          long userId,
+          String role,
+          String displayName,
+          String email,
+          String phone,
+          String passwordHash,
+          boolean active) {
+        this(
+            userId,
+            role,
+            displayName,
+            email,
+            phone,
+            List.of(role),
+            passwordHash,
+            active);
+      }
+
+      public FakeAccount(
+          long userId,
+          String role,
+          String displayName,
+          String email,
+          String phone,
+          List<String> roles,
+          String passwordHash,
+          boolean active) {
         this.userId = userId;
         this.role = role;
         this.displayName = displayName;
+        this.email = email;
+        this.phone = phone;
+        this.roles = List.copyOf(roles);
         this.passwordHash = passwordHash;
         this.active = active;
       }
@@ -1118,6 +1530,56 @@ class AuctionNetworkTest {
             bidCount,
             highestBidderId);
       }
+    }
+  }
+
+  private static final class FakeSession {
+    final long sessionId;
+    final String name;
+    final String description;
+    final String category;
+    final String startTimeUtc;
+    final String endTimeUtc;
+    final String submissionDeadlineUtc;
+    final int maxLots;
+    int currentLots;
+    final String status;
+
+    FakeSession(
+        long sessionId,
+        String name,
+        String description,
+        String category,
+        String startTimeUtc,
+        String endTimeUtc,
+        String submissionDeadlineUtc,
+        int maxLots,
+        int currentLots,
+        String status) {
+      this.sessionId = sessionId;
+      this.name = name;
+      this.description = description;
+      this.category = category;
+      this.startTimeUtc = startTimeUtc;
+      this.endTimeUtc = endTimeUtc;
+      this.submissionDeadlineUtc = submissionDeadlineUtc;
+      this.maxLots = maxLots;
+      this.currentLots = currentLots;
+      this.status = status;
+    }
+
+    AuctionServiceGateway.AuctionSessionSnapshot toSnapshot() {
+      return new AuctionServiceGateway.AuctionSessionSnapshot(
+          sessionId,
+          name,
+          description,
+          category,
+          startTimeUtc,
+          endTimeUtc,
+          submissionDeadlineUtc,
+          maxLots,
+          currentLots,
+          status);
     }
   }
 }
