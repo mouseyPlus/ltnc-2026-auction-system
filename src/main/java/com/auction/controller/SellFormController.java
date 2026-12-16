@@ -55,9 +55,11 @@ public class SellFormController {
 
   private Parent typeContent;
   private Parent detailsContent;
+  private Parent auctionContent;
 
   private SellTypeController sellTypeController;
   private SellDetailsController sellDetailsController;
+  private SellAuctionController sellAuctionController;
 
   @FXML
   private void initialize() throws IOException {
@@ -68,6 +70,13 @@ public class SellFormController {
 
     backButton.setOnAction(event -> handleBack());
     continueButton.setOnAction(event -> handleContinue());
+
+    FXMLLoader auctionLoader = new FXMLLoader(
+        getClass().getResource(
+            "/com/auction/fxml/sell-auction.fxml"));
+
+    auctionContent = auctionLoader.load();
+    sellAuctionController = auctionLoader.getController();
   }
 
   private void loadTypeStep() throws IOException {
@@ -89,7 +98,6 @@ public class SellFormController {
   }
 
   private void showStep(int step) {
-    currentStep = step;
 
     switch (step) {
       case 1 -> stepContentBox.getChildren()
@@ -103,9 +111,17 @@ public class SellFormController {
             .setAll(detailsContent);
       }
 
+      case 3 -> {
+        sellAuctionController.setCategory(
+            sellTypeController.getCategory());
+
+        stepContentBox.getChildren().setAll(auctionContent);
+      }
+
       default -> throw new IllegalArgumentException(
           "Unsupported step: " + step);
     }
+    currentStep = step;
 
     backButton.setDisable(currentStep == 1);
 
@@ -134,9 +150,19 @@ public class SellFormController {
           return;
         }
 
+        showStep(3);
+      }
+
+      case 3 -> {
+        if (!sellAuctionController.isValid()) {
+          showWarning(
+              "Please select an available auction session.");
+          return;
+        }
+
         showInformation(
-            "Item details are valid. "
-                + "Auction Session is not available yet.");
+            "Auction session selected successfully. "
+                + "Review is not available yet.");
       }
 
       default -> {
