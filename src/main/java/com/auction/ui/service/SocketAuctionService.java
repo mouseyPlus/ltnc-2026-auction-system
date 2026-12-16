@@ -466,6 +466,9 @@ public class SocketAuctionService {
           readRequiredString(payload, "category"),
           readOptionalString(payload, "location"),
           readOptionalString(payload, "imagePath"),
+          readOptionalString(payload, "ownerName"),
+          readOptionalString(payload, "ownerEmail"),
+          readOptionalString(payload, "ownerPhone"),
           readRequiredString(payload, "createdAtUtc"),
           payload.get("active").getAsBoolean());
     } catch (RuntimeException e) {
