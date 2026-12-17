@@ -605,6 +605,69 @@ class MultiClientTest {
   }
 
   // HELPERS
+  /**
+   * Verifies that owner contact information is persisted through
+   * the complete TCP -> Gateway -> Service -> DAO -> SQLite flow.
+   */
+  @Test
+  void createItemPersistsOwnerContactDetailsThroughNetworkGateway()
+          throws Exception {
+
+    AuctionClient seller = newClient(new LinkedBlockingQueue<>());
+
+    // Authenticate as the existing SELLER account.
+    assertAuthenticated(seller, "kiet_seller", "123456", sellerId);
+
+    String ownerName = "Company Contact";
+    String ownerEmail = "contact@company.example";
+    String ownerPhone = "0901234567";
+
+    // Create an item through the real TCP server.
+    AuctionMessage response = seller.sendAndAwait(
+            AuctionMessage.createItem(
+                    seller.nextRequestId(),
+                    "Company Artwork",
+                    "Artwork sold on behalf of a company",
+                    "ART",
+                    "Hanoi",
+                    null,
+                    ownerName,
+                    ownerEmail,
+                    ownerPhone),
+            5,
+            TimeUnit.SECONDS);
+
+    // Verify the network response.
+    assertEquals(MessageType.ITEM_CREATED, response.getType());
+
+    long createdItemId = response.getPayload().get("itemId").getAsLong();
+
+    assertTrue(createdItemId > 0);
+    assertEquals(sellerId, response.getPayload().get("ownerId").getAsLong());
+
+    assertEquals(
+            ownerName,
+            response.getPayload().get("ownerName").getAsString());
+
+    assertEquals(
+            ownerEmail,
+            response.getPayload().get("ownerEmail").getAsString());
+
+    assertEquals(
+            ownerPhone,
+            response.getPayload().get("ownerPhone").getAsString());
+
+    // Read the item back from the real SQLite database.
+    Item persistedItem = itemDao.findById(createdItemId).orElseThrow();
+
+    // Verify authenticated account ownership remains unchanged.
+    assertEquals(sellerId, persistedItem.getOwnerId());
+
+    // Verify all owner contact fields were actually persisted.
+    assertEquals(ownerName, persistedItem.getOwnerName());
+    assertEquals(ownerEmail, persistedItem.getOwnerEmail());
+    assertEquals(ownerPhone, persistedItem.getOwnerPhone());
+  }
   private static Connection openTestConnection(String jdbcUrl) throws SQLException {
     Connection connection = DriverManager.getConnection(jdbcUrl);
     try (Statement statement = connection.createStatement()) {

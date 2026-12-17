@@ -1,12 +1,6 @@
 package com.auction.controller;
 
-import com.auction.ui.model.AuctionSession;
-import java.io.File;
-import java.text.NumberFormat;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
-import java.util.List;
-import java.util.Locale;
+import com.auction.network.AuctionServiceGateway;
 import javafx.fxml.FXML;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
@@ -14,12 +8,19 @@ import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextFormatter;
-import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.StackPane;
 import javafx.scene.layout.TilePane;
 import javafx.scene.layout.VBox;
+import com.auction.ui.model.AuctionSession;
+import java.io.File;
+import java.text.NumberFormat;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Locale;
+import javafx.scene.image.Image;
+import javafx.scene.layout.StackPane;
 
 /**
  * Controls the final review of a lot submission.
@@ -38,6 +39,7 @@ public class SellReviewController {
       DateTimeFormatter.ofPattern(
               "dd MMMM yyyy, h:mm a", Locale.ENGLISH)
           .withZone(ZONE);
+
 
   // Item overview
   @FXML private Hyperlink editDetailsLink;
@@ -77,6 +79,13 @@ public class SellReviewController {
   @FXML private TextField reviewEmailField;
   @FXML private ComboBox<String> reviewCountryCodeComboBox;
   @FXML private TextField reviewPhoneField;
+  @FXML private CheckBox reviewNotOwnerCheckBox;
+  @FXML private Label reviewStatusLabel;
+
+  private String accountFullName = "";
+  private String accountEmail = "";
+  private String accountPhone = "";
+  private boolean accountProfileLoaded;
 
   // Confirmation
   @FXML private CheckBox reviewConfirmationCheckBox;
@@ -87,9 +96,21 @@ public class SellReviewController {
     setupPhoneField();
 
     reviewConfirmationCheckBox.setSelected(false);
+    reviewNotOwnerCheckBox.setSelected(false);
 
     reviewPhoneField.setPromptText(
-        "Phone number without leading 0");
+            "Phone number without leading 0");
+
+    setContactFieldsEditable(false);
+
+    reviewNotOwnerCheckBox.selectedProperty().addListener(
+            (observable, oldValue, isNotOwner) -> {
+              setContactFieldsEditable(isNotOwner);
+
+              if (!isNotOwner && accountProfileLoaded) {
+                restoreAccountProfile();
+              }
+            });
   }
 
   private void setupCountryCodes() {
@@ -120,6 +141,148 @@ public class SellReviewController {
 
           return null;
         }));
+  }
+  /**
+   * Applies the authenticated user's profile as default contact details.
+   */
+  public void setAccountProfile(
+          AuctionServiceGateway.UserProfile profile) {
+
+    if (profile == null) {
+      throw new IllegalArgumentException("Profile must not be null.");
+    }
+
+    accountFullName = profile.displayName() == null
+            || profile.displayName().isBlank()
+            ? profile.username()
+            : profile.displayName();
+
+    accountEmail = profile.email();
+    accountPhone = profile.phone();
+
+    accountProfileLoaded = true;
+
+    if (!reviewNotOwnerCheckBox.isSelected()) {
+      restoreAccountProfile();
+    }
+  }
+
+  /** Restores the contact details from the authenticated user's profile. */
+  private void restoreAccountProfile() {
+    reviewFullNameField.setText(accountFullName);
+    reviewEmailField.setText(accountEmail);
+
+    populatePhoneFields(accountPhone);
+
+    setContactFieldsEditable(false);
+  }
+
+  /**
+   * Enables or locks the contact fields.
+   *
+   * @param editable whether the user may edit contact information
+   */
+  private void setContactFieldsEditable(boolean editable) {
+    reviewFullNameField.setEditable(editable);
+    reviewEmailField.setEditable(editable);
+    reviewPhoneField.setEditable(editable);
+
+    reviewCountryCodeComboBox.setDisable(!editable);
+  }
+
+  /**
+   * Splits a stored phone number into country code and national number.
+   * Domestic Vietnamese numbers beginning with 0 are converted to +84 format.
+   */
+  private void populatePhoneFields(String rawPhone) {
+    String normalized = rawPhone == null
+            ? ""
+            : rawPhone.trim().replaceAll("[\\s().-]", "");
+
+    if (normalized.startsWith("00")) {
+      normalized = "+" + normalized.substring(2);
+    }
+
+    String selectedCode = null;
+    String nationalNumber;
+
+    if (normalized.startsWith("+")) {
+      // Match the longest supported country code.
+      for (String code : reviewCountryCodeComboBox.getItems()) {
+        if (normalized.startsWith(code)
+                && (selectedCode == null
+                || code.length() > selectedCode.length())) {
+          selectedCode = code;
+        }
+      }
+
+      if (selectedCode == null) {
+        reviewCountryCodeComboBox.setValue(null);
+        reviewPhoneField.clear();
+        return;
+      }
+
+      nationalNumber = normalized.substring(selectedCode.length());
+
+    } else {
+      selectedCode = "+84";
+      nationalNumber = normalized.replaceAll("[^0-9]", "");
+
+      // Also accept phone numbers stored as 8490...
+      if (nationalNumber.startsWith("84")
+              && nationalNumber.length() > 9) {
+        nationalNumber = nationalNumber.substring(2);
+      }
+
+      // Convert 090... to 90...
+      if (nationalNumber.startsWith("0")) {
+        nationalNumber = nationalNumber.substring(1);
+      }
+    }
+
+    nationalNumber = nationalNumber.replaceAll("[^0-9]", "");
+
+    // Remove a domestic trunk prefix if stored after +84.
+    if ("+84".equals(selectedCode)
+            && nationalNumber.startsWith("0")) {
+      nationalNumber = nationalNumber.substring(1);
+    }
+
+    reviewCountryCodeComboBox.setValue(selectedCode);
+    reviewPhoneField.setText(nationalNumber);
+  }
+
+  public boolean hasAccountProfile() {
+    return accountProfileLoaded;
+  }
+
+  public boolean isNotOwnerSelected() {
+    return reviewNotOwnerCheckBox.isSelected();
+  }
+
+  /**
+   * Displays a status message below the contact information.
+   */
+  public void setStatusMessage(String message) {
+    if (message == null || message.isBlank()) {
+      reviewStatusLabel.setText("");
+      reviewStatusLabel.setVisible(false);
+      reviewStatusLabel.setManaged(false);
+      return;
+    }
+
+    reviewStatusLabel.setText(message);
+    reviewStatusLabel.setVisible(true);
+    reviewStatusLabel.setManaged(true);
+  }
+
+  /** Returns the contact phone in international format. */
+  public String getContactPhone() {
+    if (getCountryCode() == null) {
+      return "";
+    }
+
+    return getCountryCode() + getPhone();
   }
 
   /**
@@ -275,13 +438,6 @@ public class SellReviewController {
     return thumbnail;
   }
 
-  /**
-   * Configures navigation actions for editing the submission.
-   *
-   * @param editCategoryAction action for editing the category
-   * @param editDetailsAction action for editing item details
-   * @param changeAuctionAction action for changing the auction session
-   */
   public void setNavigationActions(
       Runnable editCategoryAction,
       Runnable editDetailsAction,
@@ -317,12 +473,10 @@ public class SellReviewController {
     return reviewConfirmationCheckBox.isSelected();
   }
 
-  /**
-   * Validates the contact information and submission confirmation.
-   *
-   * @return the validation error message, or null if valid
-   */
   public String getValidationError() {
+    if (!accountProfileLoaded && !isNotOwnerSelected()) {
+      return "Unable to load your account profile. Please try again.";
+    }
     if (getFullName().isBlank()) {
       return "Please enter your full name.";
     }

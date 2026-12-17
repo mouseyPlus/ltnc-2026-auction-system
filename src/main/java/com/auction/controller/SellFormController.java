@@ -1,5 +1,8 @@
 package com.auction.controller;
 
+import com.auction.network.AuctionServiceGateway;
+import com.auction.ui.service.SocketAuctionService;
+import javafx.concurrent.Task;
 import java.io.IOException;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
@@ -23,6 +26,8 @@ public class SellFormController {
   private static final Color NAVY = Color.web("#142B50");
   private static final Color GRAY = Color.web("#888888");
   private static final Color BORDER = Color.web("#BDBDBD");
+  private boolean profileLoaded = false;
+  private boolean profileLoading = false;
 
   @FXML private Button closeButton;
   @FXML private Button saveDraftButton;
@@ -84,6 +89,46 @@ public class SellFormController {
     loadReviewStep();
   }
 
+  private void loadReviewProfile() {
+    if (profileLoaded || profileLoading || reviewController == null) {
+      return;
+    }
+
+    profileLoading = true;
+    reviewController.setStatusMessage("Đang tải thông tin tài khoản...");
+
+    Task<AuctionServiceGateway.UserProfile> task = new Task<>() {
+      @Override
+      protected AuctionServiceGateway.UserProfile call() throws Exception {
+        return SocketAuctionService.getCurrentUserProfile();
+      }
+    };
+
+    task.setOnSucceeded(event -> {
+      profileLoading = false;
+
+      reviewController.setAccountProfile(task.getValue());
+      profileLoaded = true;
+      reviewController.setStatusMessage("");
+    });
+
+    task.setOnFailed(event -> {
+      profileLoading = false;
+
+      Throwable error = task.getException();
+      String message = error == null
+              ? "Unknown error"
+              : error.getMessage();
+
+      reviewController.setStatusMessage(
+              "Không thể tải thông tin tài khoản: " + message);
+    });
+
+    Thread thread = new Thread(task, "sell-profile-loader");
+    thread.setDaemon(true);
+    thread.start();
+  }
+
   private void loadTypeStep() throws IOException {
     FXMLLoader loader = new FXMLLoader(
         getClass().getResource(
@@ -128,6 +173,7 @@ public class SellFormController {
             sellTypeController,
             sellDetailsController,
             sellAuctionController.getSelectedSession());
+        loadReviewProfile();
 
         stepContentBox.getChildren().setAll(reviewContent);
       }
