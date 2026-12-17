@@ -209,6 +209,93 @@ public class AuctionServiceGatewayImpl
   }
 
   @Override
+  public ItemSnapshot updateItem(
+      long ownerId,
+      long itemId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath,
+      String ownerName,
+      String ownerEmail,
+      String ownerPhone)
+      throws ServiceException {
+    if (ownerId <= 0 || itemId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "ownerId and itemId must be positive");
+    }
+    if (name == null || name.isBlank()) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "itemName must not be blank");
+    }
+    if (ownerName == null || ownerName.isBlank()
+        || ownerEmail == null || ownerEmail.isBlank()
+        || ownerPhone == null || ownerPhone.isBlank()) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "ownerName, ownerEmail, and ownerPhone must not be blank");
+    }
+
+    ItemType itemType = parseItemType(category);
+    try {
+      Item updated = auctionService.updateItem(
+          ownerId,
+          itemId,
+          new AuctionService.ItemUpdate(
+              name.trim(),
+              normalizeOptional(description),
+              itemType,
+              normalizeOptional(location),
+              normalizeOptional(imagePath),
+              ownerName.trim(),
+              ownerEmail.trim(),
+              ownerPhone.trim()));
+      return toItemSnapshot(updated);
+    } catch (AuctionService.ItemNotFoundException e) {
+      throw new ServiceException(AuctionMessage.ERR_NOT_FOUND, e.getMessage());
+    } catch (SecurityException e) {
+      throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, e.getMessage());
+    } catch (AuctionService.ItemConflictException e) {
+      throw new ServiceException(AuctionMessage.ERR_CONFLICT, e.getMessage());
+    } catch (AuctionService.ServerBusyException e) {
+      throw new ServiceException(AuctionMessage.ERR_SERVER_BUSY, e.getMessage());
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
+    }
+  }
+
+  @Override
+  public ItemSnapshot deleteItem(long ownerId, long itemId) throws ServiceException {
+    if (ownerId <= 0 || itemId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "ownerId and itemId must be positive");
+    }
+
+    try {
+      Item deleted = auctionService.deleteItem(ownerId, itemId);
+      return toItemSnapshot(deleted);
+    } catch (AuctionService.ItemNotFoundException e) {
+      throw new ServiceException(AuctionMessage.ERR_NOT_FOUND, e.getMessage());
+    } catch (SecurityException e) {
+      throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, e.getMessage());
+    } catch (AuctionService.ItemConflictException e) {
+      throw new ServiceException(AuctionMessage.ERR_CONFLICT, e.getMessage());
+    } catch (AuctionService.ServerBusyException e) {
+      throw new ServiceException(AuctionMessage.ERR_SERVER_BUSY, e.getMessage());
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
+    }
+  }
+
+  @Override
   public AuctionSnapshot createAuction(
       long sellerId,
       long itemId,
@@ -270,6 +357,8 @@ public class AuctionServiceGatewayImpl
       throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, e.getMessage());
     } catch (IllegalArgumentException e) {
       throw new ServiceException(mapCreateAuctionInvalidArgument(e), e.getMessage());
+    } catch (AuctionService.ServerBusyException e) {
+      throw new ServiceException(AuctionMessage.ERR_SERVER_BUSY, e.getMessage());
     } catch (IllegalStateException e) {
       throw new ServiceException(mapCreateAuctionStateError(e), e.getMessage());
     } catch (RuntimeException e) {
@@ -340,6 +429,8 @@ public class AuctionServiceGatewayImpl
     } catch (IllegalArgumentException invalid) {
       throw new ServiceException(
           mapCreateAuctionInvalidArgument(invalid), invalid.getMessage());
+    } catch (AuctionService.ServerBusyException busy) {
+      throw new ServiceException(AuctionMessage.ERR_SERVER_BUSY, busy.getMessage());
     } catch (IllegalStateException stateFailure) {
       throw new ServiceException(
           mapCreateAuctionStateError(stateFailure), stateFailure.getMessage());

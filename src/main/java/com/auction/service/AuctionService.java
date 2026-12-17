@@ -137,6 +137,51 @@ public interface AuctionService {
     throw new UnsupportedOperationException("createItem is not supported!!!");
   }
 
+  /**
+   * Updates editable fields of an active item owned by the authenticated seller.
+   *
+   * <p>Ownership is strictly enforced: administrator accounts receive no ownership bypass.</p>
+   *
+   * @param ownerId authenticated seller user ID
+   * @param itemId persisted item ID
+   * @param update replacement editable item fields
+   * @return the updated persisted item
+   * @throws ItemNotFoundException if the item does not exist
+   * @throws SecurityException if the item belongs to another user
+   * @throws ItemConflictException if the item is inactive or tied to auction integrity
+   */
+  default Item updateItem(long ownerId, long itemId, ItemUpdate update) {
+    throw new UnsupportedOperationException("updateItem is not supported");
+  }
+
+  /**
+   * Safely deactivates an active item owned by the authenticated seller.
+   *
+   * <p>Deactivation is soft-deletion: the row is preserved for referential integrity.
+   * Ownership is strictly enforced: administrator accounts receive no ownership bypass.</p>
+   *
+   * @param ownerId authenticated seller user ID
+   * @param itemId persisted item ID
+   * @return the deactivated persisted item
+   * @throws ItemNotFoundException if the item does not exist
+   * @throws SecurityException if the item belongs to another user
+   * @throws ItemConflictException if the item is inactive or tied to auction integrity
+   */
+  default Item deleteItem(long ownerId, long itemId) {
+    throw new UnsupportedOperationException("deleteItem is not supported");
+  }
+
+  /** Editable fields supplied by a seller product update request. */
+  record ItemUpdate(
+      String name,
+      String description,
+      ItemType category,
+      String location,
+      String imagePath,
+      String ownerName,
+      String ownerEmail,
+      String ownerPhone) {}
+
   /** Normalized fields for one logical listing submission. */
   record ListingCommand(
       String submissionId,
@@ -282,6 +327,21 @@ public interface AuctionService {
   final class ItemNotFoundException extends IllegalArgumentException {
     public ItemNotFoundException(long itemId) {
       super("Item " + itemId + " does not exist.");
+    }
+  }
+
+  /** Indicates that an item mutation conflicts with item state or auction integrity. */
+  final class ItemConflictException extends IllegalStateException {
+    public ItemConflictException(String message) {
+      super(message);
+    }
+  }
+
+  /** Indicates that SQLite write contention exhausted bounded retries. */
+  final class ServerBusyException extends IllegalStateException {
+    /** Creates a busy failure preserving the underlying database exception. */
+    public ServerBusyException(String message, Throwable cause) {
+      super(message, cause);
     }
   }
 

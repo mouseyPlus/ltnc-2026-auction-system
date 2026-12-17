@@ -393,6 +393,99 @@ public class AuctionClient implements AutoCloseable {
   }
 
   /**
+   * Updates editable fields of an item owned by the authenticated seller.
+   *
+   * @param itemId persisted item ID
+   * @param name replacement item display name
+   * @param description optional replacement description, or {@code null} to clear
+   * @param category replacement category name
+   * @param location optional replacement location, or {@code null} to clear
+   * @param imagePath optional replacement cover image path, or {@code null} to clear
+   * @param ownerName replacement owner display name
+   * @param ownerEmail replacement owner email address
+   * @param ownerPhone replacement owner phone number
+   * @return snapshot of the updated item
+   * @throws IllegalArgumentException if {@code itemId} is not positive
+   * @throws ItemOperationException if the server rejects the request
+   * @throws IOException if the request fails or the response is malformed
+   * @throws InterruptedException if interrupted while waiting
+   * @throws TimeoutException if the server does not respond
+   */
+  public AuctionServiceGateway.ItemSnapshot updateItem(
+      long itemId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath,
+      String ownerName,
+      String ownerEmail,
+      String ownerPhone)
+      throws IOException, InterruptedException, TimeoutException {
+    validateItemId(itemId);
+    AuctionMessage response = sendItemRequest(
+        AuctionMessage.updateItem(
+            nextRequestId(),
+            itemId,
+            name,
+            description,
+            category,
+            location,
+            imagePath,
+            ownerName,
+            ownerEmail,
+            ownerPhone),
+        MessageType.ITEM_UPDATED,
+        "update-item");
+    try {
+      AuctionServiceGateway.ItemSnapshot snapshot =
+          parseItemSnapshot(response.getPayload());
+      if (snapshot.itemId() != itemId || !snapshot.active()) {
+        throw new IOException("Server returned an inconsistent update-item response.");
+      }
+      return snapshot;
+    } catch (IOException inconsistentResponse) {
+      throw inconsistentResponse;
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException(
+          "Server returned an invalid update-item response.", malformedResponse);
+    }
+  }
+
+  /**
+   * Safely deactivates an item owned by the authenticated seller.
+   *
+   * @param itemId persisted item ID
+   * @return snapshot of the deactivated item
+   * @throws IllegalArgumentException if {@code itemId} is not positive
+   * @throws ItemOperationException if the server rejects the request
+   * @throws IOException if the request fails or the response is malformed
+   * @throws InterruptedException if interrupted while waiting
+   * @throws TimeoutException if the server does not respond
+   */
+  public AuctionServiceGateway.ItemSnapshot deleteItem(long itemId)
+      throws IOException, InterruptedException, TimeoutException {
+    validateItemId(itemId);
+    AuctionMessage response = sendItemRequest(
+        AuctionMessage.deleteItem(nextRequestId(), itemId),
+        MessageType.ITEM_DELETED,
+        "delete-item");
+    try {
+      AuctionServiceGateway.ItemSnapshot snapshot =
+          parseItemSnapshot(response.getPayload());
+      if (snapshot.itemId() != itemId || snapshot.active()) {
+        throw new IOException("Server returned an inconsistent delete-item response.");
+      }
+      return snapshot;
+    } catch (IOException inconsistentResponse) {
+      throw inconsistentResponse;
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException(
+          "Server returned an invalid delete-item response.", malformedResponse);
+    }
+  }
+
+  /**
    * Creates an item, its uploaded-media gallery, and its auction atomically.
    *
    * <p>The caller must retain and reuse {@code submissionId} when retrying after a timeout.
@@ -568,6 +661,58 @@ public class AuctionClient implements AutoCloseable {
     if (auctionId <= 0) {
       throw new IllegalArgumentException("Auction ID must be positive.");
     }
+  }
+
+  private static void validateItemId(long itemId) {
+    if (itemId <= 0) {
+      throw new IllegalArgumentException("Item ID must be positive.");
+    }
+  }
+
+  private static AuctionServiceGateway.ItemSnapshot parseItemSnapshot(JsonObject json) {
+    return new AuctionServiceGateway.ItemSnapshot(
+        json.get("itemId").getAsLong(),
+        json.get("ownerId").getAsLong(),
+        json.get("name").getAsString(),
+        nullableString(json, "description"),
+        json.get("category").getAsString(),
+        nullableString(json, "location"),
+        nullableString(json, "imagePath"),
+        nullableString(json, "ownerName"),
+        nullableString(json, "ownerEmail"),
+        nullableString(json, "ownerPhone"),
+        json.get("createdAtUtc").getAsString(),
+        json.get("active").getAsBoolean());
+  }
+
+  private AuctionMessage sendItemRequest(
+      AuctionMessage request, MessageType expectedType, String actionName)
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response;
+    try {
+      response = sendAndAwait(request, AUCTION_ACTION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    } catch (ExecutionException failedRequest) {
+      Throwable cause = failedRequest.getCause();
+      if (cause instanceof IOException ioFailure) {
+        throw ioFailure;
+      }
+      throw new IOException("The " + actionName + " request failed.", cause);
+    }
+    if (response.getType() == MessageType.ERROR) {
+      JsonObject payload = response.getPayload();
+      String code = payload.has("code") && !payload.get("code").isJsonNull()
+          ? payload.get("code").getAsString()
+          : AuctionMessage.ERR_INTERNAL_ERROR;
+      String message = payload.has("message") && !payload.get("message").isJsonNull()
+          ? payload.get("message").getAsString()
+          : "The " + actionName + " request failed.";
+      throw new ItemOperationException(code, message);
+    }
+    if (response.getType() != expectedType) {
+      throw new IOException(
+          "Server returned an unexpected " + actionName + " response.");
+    }
+    return response;
   }
 
   private AuctionMessage sendAuctionActionRequest(
@@ -1162,6 +1307,26 @@ public class AuctionClient implements AutoCloseable {
      * @param message human-readable error message
      */
     public AuctionActionException(String errorCode, String message) {
+      super(message);
+      this.errorCode = Objects.requireNonNull(errorCode, "errorCode");
+    }
+
+    public String getErrorCode() {
+      return errorCode;
+    }
+  }
+
+  /** Server-side rejection of a seller item update or delete request. */
+  public static final class ItemOperationException extends IOException {
+    private final String errorCode;
+
+    /**
+     * Creates an item-operation rejection exception.
+     *
+     * @param errorCode protocol error code
+     * @param message human-readable error message
+     */
+    public ItemOperationException(String errorCode, String message) {
       super(message);
       this.errorCode = Objects.requireNonNull(errorCode, "errorCode");
     }

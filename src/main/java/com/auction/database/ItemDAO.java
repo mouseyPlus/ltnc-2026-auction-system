@@ -255,6 +255,200 @@ public class ItemDAO {
     }
   }
 
+  /**
+   * Checks ownership and auction integrity, then updates an owned item in one transaction.
+   *
+   * <p>The owner ID, creation timestamp, and active state are preserved. Items referenced by
+   * any auction (and therefore by session or bid history) are never modified.</p>
+   *
+   * @param ownerId authenticated owner ID
+   * @param itemId positive persisted item ID
+   * @param updated candidate editable fields
+   * @return guarded mutation outcome
+   * @throws SQLException if the transaction or update fails
+   * @throws IllegalArgumentException if identifiers or candidate fields are invalid
+   */
+  public GuardedMutation updateOwnedItem(long ownerId, long itemId, Item updated)
+      throws SQLException {
+    validateGuardArguments(ownerId, itemId, updated);
+    return SqliteTransactionSupport.executeInImmediateTransaction(
+        connectionProvider,
+        "Item update",
+        connection -> updateOwnedItemAttempt(connection, ownerId, itemId, updated),
+        GuardedMutation::succeeded);
+  }
+
+  private GuardedMutation updateOwnedItemAttempt(
+      Connection connection, long ownerId, long itemId, Item updated) throws SQLException {
+    Optional<Item> existing = findById(connection, itemId);
+    if (existing.isEmpty()) {
+      return mutationFailure(GuardedMutationStatus.NOT_FOUND, "Item not found: " + itemId);
+    }
+    Item current = existing.get();
+    if (!Objects.equals(current.getOwnerId(), ownerId)) {
+      return mutationFailure(
+          GuardedMutationStatus.FORBIDDEN,
+          "Authenticated user does not own item: " + itemId);
+    }
+    if (!current.isActive()) {
+      return mutationFailure(
+          GuardedMutationStatus.CONFLICT,
+          "Inactive item cannot be modified: " + itemId);
+    }
+    if (hasAuctionAssociation(connection, itemId)) {
+      return mutationFailure(
+          GuardedMutationStatus.CONFLICT,
+          "Item is associated with an auction and cannot be modified: " + itemId);
+    }
+
+    try (PreparedStatement statement =
+        connection.prepareStatement(
+            """
+            UPDATE ITEMS
+            SET name = ?, description = ?, location = ?, image_path = ?,
+                category = ?, owner_name = ?, owner_email = ?, owner_phone = ?
+            WHERE item_id = ? AND owner_id = ? AND is_active = 1
+            """)) {
+      statement.setString(1, updated.getName());
+      statement.setString(2, updated.getDescription());
+      statement.setString(3, updated.getLocation());
+      statement.setString(4, updated.getImagePath());
+      statement.setString(5, updated.getCategory().name());
+      statement.setString(6, updated.getOwnerName());
+      statement.setString(7, updated.getOwnerEmail());
+      statement.setString(8, updated.getOwnerPhone());
+      statement.setLong(9, itemId);
+      statement.setLong(10, ownerId);
+      if (statement.executeUpdate() == 0) {
+        return mutationFailure(
+            GuardedMutationStatus.CONFLICT,
+            "Item changed concurrently and cannot be modified: " + itemId);
+      }
+    }
+
+    Item result = findById(connection, itemId)
+        .orElseThrow(() -> new SQLException("Updated item disappeared: " + itemId));
+    return new GuardedMutation(GuardedMutationStatus.SUCCESS, result, null);
+  }
+
+  /**
+   * Soft-deactivates an owned item after verifying ownership and auction integrity.
+   *
+   * <p>Rows are never physically removed, preserving foreign-key and history integrity.</p>
+   *
+   * @param ownerId authenticated owner ID
+   * @param itemId positive persisted item ID
+   * @return guarded mutation outcome with the deactivated item on success
+   * @throws SQLException if the transaction or update fails
+   * @throws IllegalArgumentException if ownerId or itemId is not positive
+   */
+  public GuardedMutation deactivateOwnedItem(long ownerId, long itemId) throws SQLException {
+    if (ownerId <= 0) {
+      throw new IllegalArgumentException("Owner id must be positive");
+    }
+    validateId(itemId, "Item id");
+    return SqliteTransactionSupport.executeInImmediateTransaction(
+        connectionProvider,
+        "Item deletion",
+        connection -> deactivateOwnedItemAttempt(connection, ownerId, itemId),
+        GuardedMutation::succeeded);
+  }
+
+  private GuardedMutation deactivateOwnedItemAttempt(
+      Connection connection, long ownerId, long itemId) throws SQLException {
+    Optional<Item> existing = findById(connection, itemId);
+    if (existing.isEmpty()) {
+      return mutationFailure(GuardedMutationStatus.NOT_FOUND, "Item not found: " + itemId);
+    }
+    Item current = existing.get();
+    if (!Objects.equals(current.getOwnerId(), ownerId)) {
+      return mutationFailure(
+          GuardedMutationStatus.FORBIDDEN,
+          "Authenticated user does not own item: " + itemId);
+    }
+    if (!current.isActive()) {
+      return mutationFailure(
+          GuardedMutationStatus.CONFLICT,
+          "Item is already inactive: " + itemId);
+    }
+    if (hasAuctionAssociation(connection, itemId)) {
+      return mutationFailure(
+          GuardedMutationStatus.CONFLICT,
+          "Item is associated with an auction and cannot be deleted: " + itemId);
+    }
+
+    try (PreparedStatement statement =
+        connection.prepareStatement(
+            "UPDATE ITEMS SET is_active = 0 "
+                + "WHERE item_id = ? AND owner_id = ? AND is_active = 1")) {
+      statement.setLong(1, itemId);
+      statement.setLong(2, ownerId);
+      if (statement.executeUpdate() == 0) {
+        return mutationFailure(
+            GuardedMutationStatus.CONFLICT,
+            "Item changed concurrently and cannot be deleted: " + itemId);
+      }
+    }
+
+    Item result = findById(connection, itemId)
+        .orElseThrow(() -> new SQLException("Deactivated item disappeared: " + itemId));
+    return new GuardedMutation(GuardedMutationStatus.SUCCESS, result, null);
+  }
+
+  private static void validateGuardArguments(long ownerId, long itemId, Item updated) {
+    if (ownerId <= 0) {
+      throw new IllegalArgumentException("Owner id must be positive");
+    }
+    validateId(itemId, "Item id");
+    if (updated == null) {
+      throw new IllegalArgumentException("Item must not be null");
+    }
+    if (updated.getCategory() == null) {
+      throw new IllegalArgumentException("Item category must not be null");
+    }
+  }
+
+  private static GuardedMutation mutationFailure(
+      GuardedMutationStatus status, String message) {
+    return new GuardedMutation(status, null, message);
+  }
+
+  private boolean hasAuctionAssociation(Connection connection, long itemId)
+      throws SQLException {
+    try (PreparedStatement statement =
+        connection.prepareStatement(
+            "SELECT 1 FROM AUCTIONS WHERE item_id = ? LIMIT 1")) {
+      statement.setLong(1, itemId);
+      try (ResultSet resultSet = statement.executeQuery()) {
+        return resultSet.next();
+      }
+    }
+  }
+
+  /** Outcome category for guarded seller-owned item mutations. */
+  public enum GuardedMutationStatus {
+    SUCCESS,
+    NOT_FOUND,
+    FORBIDDEN,
+    CONFLICT
+  }
+
+  /**
+   * Result of a guarded item update or soft-deactivation attempt.
+   *
+   * @param status outcome category
+   * @param item mutated item on success, otherwise {@code null}
+   * @param message human-readable failure detail on conflict or permission errors
+   */
+  public record GuardedMutation(
+      GuardedMutationStatus status, Item item, String message) {
+
+    /** Returns whether the mutation committed successfully. */
+    public boolean succeeded() {
+      return status == GuardedMutationStatus.SUCCESS;
+    }
+  }
+
   private Item mapItem(ResultSet resultSet) throws SQLException {
     String categoryStr = resultSet.getString("category");
     ItemType category = (categoryStr != null && !categoryStr.isBlank())

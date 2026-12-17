@@ -98,6 +98,51 @@ public interface AuctionServiceGateway {
   }
 
   /**
+   * Updates editable fields of an item owned by the authenticated seller.
+   *
+   * @param ownerId authenticated owner's user ID
+   * @param itemId persisted item ID
+   * @param name replacement item display name
+   * @param description optional replacement description
+   * @param category replacement item category name
+   * @param location optional replacement location
+   * @param imagePath optional replacement cover image path
+   * @param ownerName replacement owner display name
+   * @param ownerEmail replacement owner email address
+   * @param ownerPhone replacement owner phone number
+   * @return snapshot of the updated item
+   * @throws ServiceException if validation, ownership, state, or persistence checks fail
+   */
+  default ItemSnapshot updateItem(
+      long ownerId,
+      long itemId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath,
+      String ownerName,
+      String ownerEmail,
+      String ownerPhone)
+      throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "Item updates are not supported by this gateway.");
+  }
+
+  /**
+   * Safely deactivates an active item owned by the authenticated seller.
+   *
+   * @param ownerId authenticated owner's user ID
+   * @param itemId persisted item ID
+   * @return snapshot of the deactivated item
+   * @throws ServiceException if validation, ownership, state, or persistence checks fail
+   */
+  default ItemSnapshot deleteItem(long ownerId, long itemId) throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "Item deletion is not supported by this gateway.");
+  }
+
+  /**
    * Creates a new auction, optionally submitting it to a specific auction session.
    *
    * @param sellerId authenticated seller user ID

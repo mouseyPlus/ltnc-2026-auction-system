@@ -11,6 +11,7 @@ import com.auction.database.ListingContactDAO;
 import com.auction.database.ListingSubmissionDAO;
 import com.auction.database.MediaDAO;
 import com.auction.database.SessionDAO;
+import com.auction.database.SqliteTransactionSupport;
 import com.auction.enums.AuctionStatus;
 import com.auction.enums.ItemType;
 import com.auction.exceptions.AuctionClosedException;
@@ -577,6 +578,118 @@ public class AuctionServiceImplement implements AuctionService {
   }
 
   @Override
+  public Item updateItem(long ownerId, long itemId, ItemUpdate update) {
+    if (ownerId <= 0 || itemId <= 0) {
+      throw new IllegalArgumentException("Owner and item IDs must be positive.");
+    }
+    if (update == null) {
+      throw new IllegalArgumentException("Item update is required.");
+    }
+    if (update.category() == null) {
+      throw new IllegalArgumentException("category must not be null.");
+    }
+    if (itemDao == null) {
+      throw new IllegalStateException("ItemDAO is NOT configured.");
+    }
+
+    String name = requiredTrimmed(update.name(), "name", 160);
+    String description = optionalTrimmed(update.description(), "description", 4_000);
+    String location = optionalTrimmed(update.location(), "location", 250);
+    String imagePath = optionalTrimmed(update.imagePath(), "imagePath", 1_000);
+    String ownerName = requiredTrimmed(update.ownerName(), "ownerName", 160);
+    String ownerEmail = requiredTrimmed(update.ownerEmail(), "ownerEmail", 254);
+    String ownerPhone = requiredTrimmed(update.ownerPhone(), "ownerPhone", 32);
+    Item candidate = ItemFactory.createItem(
+        itemId,
+        name,
+        ownerId,
+        description,
+        update.category(),
+        Instant.now(),
+        true,
+        location,
+        imagePath);
+    candidate.setOwnerName(ownerName);
+    candidate.setOwnerEmail(ownerEmail);
+    candidate.setOwnerPhone(ownerPhone);
+
+    try {
+      return requireMutationSuccess(
+          itemDao.updateOwnedItem(ownerId, itemId, candidate), itemId);
+    } catch (SQLException e) {
+      if (isSqliteBusy(e)) {
+        throw new ServerBusyException("Item update remained busy after SQLite contention.", e);
+      }
+      if (isConstraintFailure(e)) {
+        throw new ItemConflictException("Item modification violates auction integrity.");
+      }
+      throw new IllegalStateException("Failed to update item: " + e.getMessage(), e);
+    }
+  }
+
+  @Override
+  public Item deleteItem(long ownerId, long itemId) {
+    if (ownerId <= 0 || itemId <= 0) {
+      throw new IllegalArgumentException("Owner and item IDs must be positive.");
+    }
+    if (itemDao == null) {
+      throw new IllegalStateException("ItemDAO is NOT configured.");
+    }
+
+    try {
+      return requireMutationSuccess(itemDao.deactivateOwnedItem(ownerId, itemId), itemId);
+    } catch (SQLException e) {
+      if (isSqliteBusy(e)) {
+        throw new ServerBusyException("Item deletion remained busy after SQLite contention.", e);
+      }
+      if (isConstraintFailure(e)) {
+        throw new ItemConflictException("Item deletion violates auction integrity.");
+      }
+      throw new IllegalStateException("Failed to delete item: " + e.getMessage(), e);
+    }
+  }
+
+  private static Item requireMutationSuccess(
+      ItemDAO.GuardedMutation result, long itemId) {
+    if (result == null || result.status() == null) {
+      throw new IllegalStateException("Item mutation returned no result.");
+    }
+    return switch (result.status()) {
+      case SUCCESS -> {
+        if (result.item() == null) {
+          throw new IllegalStateException("Item mutation succeeded without an item.");
+        }
+        yield result.item();
+      }
+      case NOT_FOUND -> throw new ItemNotFoundException(itemId);
+      case FORBIDDEN -> throw new SecurityException(
+          result.message() == null
+              ? "Seller does not own item: " + itemId
+              : result.message());
+      case CONFLICT -> throw new ItemConflictException(
+          result.message() == null
+              ? "Item mutation conflicts with existing data."
+              : result.message());
+    };
+  }
+
+  private static boolean isConstraintFailure(SQLException failure) {
+    for (SQLException current = failure; current != null; current = current.getNextException()) {
+      String message = current.getMessage();
+      if (message == null) {
+        continue;
+      }
+      String lower = message.toLowerCase(java.util.Locale.ROOT);
+      if (lower.contains("constraint failed")
+          || lower.contains("constraint violation")
+          || lower.contains("item category conflicts")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @Override
   public ListingResult createListing(long sellerId, ListingCommand command) {
     if (connectionProvider == null
         || mediaDao == null
@@ -603,8 +716,12 @@ public class AuctionServiceImplement implements AuctionService {
           return createListingAttempt(
               sellerId, normalized, fingerprint, legacyFallbackEligible);
         } catch (SQLException failure) {
-          if (!isSqliteBusy(failure) || attempt == 2) {
+          if (!isSqliteBusy(failure)) {
             throw new IllegalStateException("Atomic listing creation failed.", failure);
+          }
+          if (attempt == 2) {
+            throw new ServerBusyException(
+                "Listing creation remained busy after SQLite contention.", failure);
           }
           lastBusyFailure = failure;
           try {
@@ -992,18 +1109,7 @@ public class AuctionServiceImplement implements AuctionService {
   }
 
   private static boolean isSqliteBusy(SQLException failure) {
-    for (SQLException current = failure; current != null; current = current.getNextException()) {
-      int primaryCode = current.getErrorCode() & 0xff;
-      String message = current.getMessage() == null
-          ? ""
-          : current.getMessage().toLowerCase(java.util.Locale.ROOT);
-      if (primaryCode == 5 || primaryCode == 6
-          || message.contains("database is locked")
-          || message.contains("database is busy")) {
-        return true;
-      }
-    }
-    return false;
+    return SqliteTransactionSupport.isBusy(failure);
   }
 
   private static void rollback(Connection connection, Throwable failure) {
@@ -1033,14 +1139,24 @@ public class AuctionServiceImplement implements AuctionService {
     }
 
     try {
-      Item item = validateItemForAuction(auction);
-      if (sessionId != null) {
-        validateSessionForAuction(auction, item, sessionId);
-      }
-      auctionDao.createAuction(auction);
+      long generatedId = auctionDao.executeInImmediateTransaction(
+          "Auction creation",
+          connection -> {
+            Item item = validateItemForAuction(connection, auction);
+            if (sessionId != null) {
+              validateSessionForAuction(connection, auction, item, sessionId);
+            }
+            return auctionDao.insert(connection, auction, sessionId);
+          });
+      auction.setSessionId(sessionId);
+      auction.assignGeneratedId(generatedId);
       auctionCache.put(auction.getId(), auction);
       lockFor(auction.getId());
     } catch (SQLException e) {
+      if (isSqliteBusy(e)) {
+        throw new ServerBusyException(
+            "Auction creation remained busy after SQLite contention.", e);
+      }
       throw new IllegalStateException("Failed to create auction: " + e.getMessage(), e);
     } finally {
       if (sessionLock != null) {
@@ -1127,11 +1243,12 @@ public class AuctionServiceImplement implements AuctionService {
     auction.notifyObservers(bid);
   }
 
-  private Item validateItemForAuction(Auction auction) throws SQLException {
+  private Item validateItemForAuction(Connection connection, Auction auction)
+      throws SQLException {
     if (itemDao == null) {
       return null;
     }
-    Item item = itemDao.findById(auction.getItemId()).orElseThrow(() ->
+    Item item = itemDao.findById(connection, auction.getItemId()).orElseThrow(() ->
         new IllegalArgumentException("Item not found: " + auction.getItemId()));
 
     if (!item.isActive()) {
@@ -1167,7 +1284,8 @@ public class AuctionServiceImplement implements AuctionService {
     }
   }
 
-  private void validateSessionForAuction(Auction auction, Item item, long sessionId)
+  private void validateSessionForAuction(
+      Connection connection, Auction auction, Item item, long sessionId)
       throws SQLException {
     if (sessionDao == null) {
       throw new IllegalStateException("SessionDAO is not configured.");
@@ -1176,7 +1294,7 @@ public class AuctionServiceImplement implements AuctionService {
       throw new IllegalArgumentException("Session auctions must start OPEN");
     }
 
-    SessionDAO.AuctionSession session = sessionDao.findById(sessionId)
+    SessionDAO.AuctionSession session = sessionDao.findById(connection, sessionId)
         .orElseThrow(() -> new IllegalArgumentException(
             "Auction session not found: " + sessionId));
 
@@ -1202,7 +1320,7 @@ public class AuctionServiceImplement implements AuctionService {
     }
 
     int maxLots = (session.maxLots() == null) ? DEFAULT_MAX_LOTS : session.maxLots();
-    if (auctionDao.countBySessionId(sessionId) >= maxLots) {
+    if (auctionDao.countBySessionId(connection, sessionId) >= maxLots) {
       throw new IllegalStateException("Auction session is full: " + sessionId);
     }
   }

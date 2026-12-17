@@ -212,6 +212,70 @@ public final class AuctionMessage {
     return request(MessageType.CREATE_ITEM, requestId, payload);
   }
 
+  /**
+   * Creates an {@code UPDATE_ITEM} request to replace an owned item's editable fields.
+   *
+   * @param requestId unique request identifier
+   * @param itemId persisted item ID
+   * @param name replacement display name
+   * @param description replacement description, or {@code null} to clear
+   * @param category replacement category name ({@code ART}, {@code JEWELRY}, or {@code VEHICLE})
+   * @param location replacement location, or {@code null} to clear
+   * @param imagePath replacement cover image path, or {@code null} to clear
+   * @param ownerName replacement owner contact name
+   * @param ownerEmail replacement owner contact email
+   * @param ownerPhone replacement owner contact phone number
+   * @return the constructed {@code UPDATE_ITEM} request message
+   */
+  public static AuctionMessage updateItem(
+      String requestId,
+      long itemId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath,
+      String ownerName,
+      String ownerEmail,
+      String ownerPhone) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("itemId", itemId);
+    payload.addProperty("name", name);
+    payload.addProperty("category", category);
+    if (description != null) {
+      payload.addProperty("description", description);
+    }
+    if (location != null) {
+      payload.addProperty("location", location);
+    }
+    if (imagePath != null) {
+      payload.addProperty("imagePath", imagePath);
+    }
+    if (ownerName != null) {
+      payload.addProperty("ownerName", ownerName);
+    }
+    if (ownerEmail != null) {
+      payload.addProperty("ownerEmail", ownerEmail);
+    }
+    if (ownerPhone != null) {
+      payload.addProperty("ownerPhone", ownerPhone);
+    }
+    return request(MessageType.UPDATE_ITEM, requestId, payload);
+  }
+
+  /**
+   * Creates a {@code DELETE_ITEM} request for an owned item (safe soft-deactivation).
+   *
+   * @param requestId unique request identifier
+   * @param itemId persisted item ID
+   * @return the constructed {@code DELETE_ITEM} request message
+   */
+  public static AuctionMessage deleteItem(String requestId, long itemId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("itemId", itemId);
+    return request(MessageType.DELETE_ITEM, requestId, payload);
+  }
+
   /** Creates an atomic listing request; {@code submissionId} remains stable across retries. */
   public static AuctionMessage createListing(
       String requestId,
