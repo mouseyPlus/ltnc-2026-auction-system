@@ -733,6 +733,37 @@ public class AuctionServiceGatewayImpl
   }
 
   @Override
+  public UserProfile changeUsername(long userId, String newUsername)
+      throws ServiceException {
+    if (userId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "userId must be positive");
+    }
+    if (authService == null) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "AuthService is not configured");
+    }
+
+    try {
+      return toUserProfile(authService.changeUsername(userId, newUsername));
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
+    } catch (IllegalStateException e) {
+      throw new ServiceException(AuctionMessage.ERR_CONFLICT, e.getMessage());
+    } catch (SQLException e) {
+      if (isUniqueConstraintViolation(e)) {
+        throw new ServiceException(
+            AuctionMessage.ERR_CONFLICT, "Username already exists");
+      }
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Username update failed");
+    } catch (RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Username update failed");
+    }
+  }
+
+  @Override
   public boolean changePassword(long userId, String currentPassword, String newPassword)
       throws ServiceException {
     if (userId <= 0) {

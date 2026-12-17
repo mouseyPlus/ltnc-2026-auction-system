@@ -14,6 +14,7 @@ public enum MessageType {
   GET_CURRENT_USER_PROFILE,     // lấy thông tin tài khoản đang đăng nhập
   UPDATE_CURRENT_USER_PROFILE,  // cập nhật hồ sơ người dùng đang đăng nhập
   UPDATE_CURRENT_USER_AVATAR,   // cập nhật ảnh đại diện người dùng đang đăng nhập
+  CHANGE_USERNAME,              // đổi tên đăng nhập tài khoản đang đăng nhập
   CHANGE_PASSWORD,              // đổi mật khẩu tài khoản đang đăng nhập
   START_MEDIA_UPLOAD,           // bắt đầu tải ảnh lên
   APPEND_MEDIA_CHUNK,           // tải một phần dữ liệu ảnh lên

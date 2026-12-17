@@ -596,6 +596,19 @@ public final class AuctionMessage {
     return request(MessageType.UPDATE_CURRENT_USER_AVATAR, requestId, payload);
   }
 
+  /**
+   * Creates a {@code CHANGE_USERNAME} request.
+   *
+   * @param requestId unique request identifier
+   * @param username new username
+   *
+   * @return the password change request
+   */
+  public static AuctionMessage changeUsername(String requestId, String username) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("username", username);
+    return request(MessageType.CHANGE_USERNAME, requestId, payload);
+  }
 
   /**
    * Creates a {@code CHANGE_PASSWORD} request.

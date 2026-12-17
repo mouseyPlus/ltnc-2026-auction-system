@@ -186,6 +186,36 @@ public class AuthenticationServiceImpl implements AuthenticationService {
   }
 
   @Override
+  public User changeUsername(long userId, String newUsername) throws SQLException {
+    if (userId <= 0) {
+      throw new IllegalArgumentException("User id must be positive");
+    }
+    String normalizedUsername = requireText(newUsername, "Username");
+    if (normalizedUsername.length() > 50
+        || normalizedUsername.chars().anyMatch(Character::isWhitespace)) {
+      throw new IllegalArgumentException(
+          "Username must be 1 to 50 characters with no whitespace");
+    }
+
+    User current = userDao.findById(userId)
+        .orElseThrow(() -> new SQLException("User profile was not found"));
+    if (normalizedUsername.equals(current.getUsername())) {
+      return current;
+    }
+
+    Optional<User> existing = userDao.findByUsername(normalizedUsername);
+    if (existing.isPresent() && !existing.get().getId().equals(userId)) {
+      throw new IllegalStateException("Username already exists");
+    }
+
+    if (!userDao.updateUsername(userId, normalizedUsername)) {
+      throw new SQLException("Username was not updated");
+    }
+    return userDao.findById(userId)
+        .orElseThrow(() -> new SQLException("User profile was not found after update"));
+  }
+
+  @Override
   public boolean changePassword(long userId, String currentPassword, String newPassword)
       throws SQLException {
     if (userId <= 0) {

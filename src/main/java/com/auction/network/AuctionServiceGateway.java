@@ -348,6 +348,21 @@ public interface AuctionServiceGateway {
   }
 
   /**
+   * Changes the authenticated user's login username.
+   *
+   * @param userId authenticated user ID from the active session
+   * @param newUsername replacement unique username
+   * @return updated profile snapshot
+   * @throws ServiceException if validation, uniqueness, or persistence fails
+   */
+  default UserProfile changeUsername(long userId, String newUsername)
+      throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR,
+        "Username updates are not supported by this gateway.");
+  }
+
+  /**
    * Changes the authenticated user's password.
    *
    * @param userId authenticated user ID from the active session
@@ -363,6 +378,14 @@ public interface AuctionServiceGateway {
         "changePassword is not supported by this gateway.");
   }
 
+  /**
+   * Updates the authenticated user's avatar to an already-uploaded READY media object.
+   *
+   * @param userId authenticated user ID from the active session
+   * @param avatarMediaId verified media ID owned by the authenticated user
+   * @return updated profile snapshot
+   * @throws ServiceException if ownership, media state, or persistence checks fail
+   */
   default UserProfile updateCurrentUserAvatar(long userId, long avatarMediaId)
       throws ServiceException {
     throw new ServiceException(

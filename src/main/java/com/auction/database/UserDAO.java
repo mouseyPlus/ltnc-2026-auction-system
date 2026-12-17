@@ -376,6 +376,36 @@ public class UserDAO {
     }
   }
 
+  /**
+   * Updates a user's login username.
+   *
+   * @param userId positive user ID
+   * @param username non-blank unique username of at most 50 characters
+   * @return {@code true} if a user row was updated
+   * @throws SQLException if the update fails or violates a unique constraint
+   */
+  public boolean updateUsername(long userId, String username) throws SQLException {
+    if (userId <= 0) {
+      throw new IllegalArgumentException("User id must be positive");
+    }
+    if (username == null || username.isBlank() || username.length() > 50) {
+      throw new IllegalArgumentException("Username must contain 1 to 50 characters");
+    }
+
+    try (Connection connection = connectionProvider.getConnection();
+         PreparedStatement statement =
+             connection.prepareStatement(
+                 """
+                 UPDATE USERS
+                 SET username = ?
+                 WHERE user_id = ?
+                 """)) {
+      statement.setString(1, username);
+      statement.setLong(2, userId);
+      return statement.executeUpdate() == 1;
+    }
+  }
+
   private static Long readOptionalLong(ResultSet resultSet, String column)
       throws SQLException {
     long value = resultSet.getLong(column);

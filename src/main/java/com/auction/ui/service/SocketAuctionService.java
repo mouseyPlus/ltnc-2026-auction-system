@@ -707,6 +707,44 @@ public class SocketAuctionService {
   }
 
   /**
+   * Changes the authenticated user's login username using the shared socket connection.
+   *
+   * @param newUsername replacement unique username
+   * @return the updated profile snapshot
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static AuctionServiceGateway.UserProfile changeUsername(String newUsername)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    return changeUsername(SocketClientManager.getClient(), newUsername);
+  }
+
+  /**
+   * Changes the authenticated user's login username through a specific {@link AuctionClient}.
+   *
+   * @param client connected and authenticated auction client
+   * @param newUsername replacement unique username
+   * @return the updated profile snapshot
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static AuctionServiceGateway.UserProfile changeUsername(
+      AuctionClient client, String newUsername)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    Objects.requireNonNull(client, "client");
+    AuctionMessage request =
+        AuctionMessage.changeUsername(client.nextRequestId(), newUsername);
+    AuctionMessage response =
+        client.sendAndAwait(request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    validateResponse(response, MessageType.USER_PROFILE, "CHANGE_USERNAME");
+    return parseUserProfile(response.getPayload());
+  }
+
+  /**
    * Changes the authenticated user's password.
    *
    * @param currentPassword current raw password

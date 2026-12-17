@@ -167,6 +167,9 @@ public class ClientHandler implements Runnable, AutoCloseable {
         case UPDATE_CURRENT_USER_AVATAR:
           handleUpdateCurrentUserAvatar(requestId, payload);
           break;
+        case CHANGE_USERNAME:
+          handleChangeUsername(requestId, payload);
+          break;
         case CHANGE_PASSWORD:
           handleChangePassword(requestId, payload);
           break;
@@ -295,6 +298,14 @@ public class ClientHandler implements Runnable, AutoCloseable {
     }
     AuctionServiceGateway.UserProfile profile =
         gateway.updateCurrentUserAvatar(session.getUserId(), mediaId);
+    sendSafe(AuctionMessage.response(MessageType.USER_PROFILE, requestId, profile.toJson()));
+  }
+
+  private void handleChangeUsername(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    String username = requireNonBlankString(payload, "username");
+    AuctionServiceGateway.UserProfile profile =
+        gateway.changeUsername(session.getUserId(), username);
     sendSafe(AuctionMessage.response(MessageType.USER_PROFILE, requestId, profile.toJson()));
   }
 

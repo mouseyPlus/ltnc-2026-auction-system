@@ -73,6 +73,18 @@ public interface AuthenticationService {
   }
 
   /**
+   * Updates the login username of the authenticated user.
+   *
+   * @param userId authenticated user ID
+   * @param newUsername replacement unique username
+   * @return updated user snapshot
+   * @throws SQLException if lookup or persistence fails
+   */
+  default User changeUsername(long userId, String newUsername) throws SQLException {
+    throw new UnsupportedOperationException("Username updates are not supported");
+  }
+
+  /**
    * Changes a user's password after verifying the current password.
    *
    * @param userId authenticated user ID
