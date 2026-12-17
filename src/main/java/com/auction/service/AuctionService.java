@@ -1,9 +1,11 @@
 package com.auction.service;
 
+import com.auction.database.SessionDAO;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
 import com.auction.model.Item;
 import java.util.List;
+import java.util.Map;
 
 /** Định nghĩa các nghiệp vụ cốt lõi quản lý phiên đấu giá và lượt đặt giá. */
 public interface AuctionService {
@@ -56,6 +58,24 @@ public interface AuctionService {
   }
 
   /**
+   * Returns all persisted auction sessions.
+   *
+   * @return list of auction sessions, or empty list if none exist
+   */
+  default List<SessionDAO.AuctionSession> getAllSessions() {
+    return List.of();
+  }
+
+  /**
+   * Returns the current lot count for each auction session.
+   *
+   * @return map of {@code sessionId -> currentLots}
+   */
+  default Map<Long, Integer> getSessionLotCounts() {
+    return Map.of();
+  }
+
+  /**
    * Tìm thông tin sản phẩm theo mã định danh.
    *
    * @param itemId mã định danh của sản phẩm
@@ -63,6 +83,16 @@ public interface AuctionService {
    */
   default Item findItem(Long itemId) {
     return null;
+  }
+
+  /**
+   * Creates and persists a new item.
+   *
+   * @param item the new item to persist (must have a {@code null} ID)
+   * @return the persisted {@link Item} with its generated ID assigned
+   */
+  default Item createItem(Item item) {
+    throw new UnsupportedOperationException("createItem is not supported!!!");
   }
 
   /**

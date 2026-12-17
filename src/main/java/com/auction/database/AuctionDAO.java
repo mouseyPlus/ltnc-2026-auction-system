@@ -9,7 +9,9 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -285,6 +287,56 @@ public class AuctionDAO {
       statement.setLong(7, auction.getId());
       return statement.executeUpdate() > 0;
     }
+  }
+
+  /**
+   * Counts all submitted auctions occupying slots in a specific session.
+   *
+   * @param sessionId positive session ID
+   * @return number of occupied lots in the session
+   * @throws SQLException if a database error occurs
+   * @throws IllegalArgumentException if sessionId is not positive
+   */
+  public int countBySessionId(long sessionId) throws SQLException {
+    validateId(sessionId, "Session id");
+    String sql =
+        """
+        SELECT COUNT(*)
+        FROM AUCTIONS
+        WHERE session_id = ?
+        """;
+    try (Connection connection = connectionProvider.getConnection();
+         PreparedStatement statement = connection.prepareStatement(sql)) {
+      statement.setLong(1, sessionId);
+      try (ResultSet resultSet = statement.executeQuery()) {
+        return resultSet.next() ? resultSet.getInt(1) : 0;
+      }
+    }
+  }
+
+  /**
+   * Counts submitted auctions occupying slots grouped by session ID.
+   *
+   * @return map of {@code sessionId -> currentLots}
+   * @throws SQLException if a database error occurs
+   */
+  public Map<Long, Integer> countLotsBySession() throws SQLException {
+    String sql =
+        """
+        SELECT session_id, COUNT(*) AS lot_count
+        FROM AUCTIONS
+        WHERE session_id IS NOT NULL
+        GROUP BY session_id
+        """;
+    Map<Long, Integer> counts = new HashMap<>();
+    try (Connection connection = connectionProvider.getConnection();
+         PreparedStatement statement = connection.prepareStatement(sql);
+         ResultSet resultSet = statement.executeQuery()) {
+      while (resultSet.next()) {
+        counts.put(resultSet.getLong("session_id"), resultSet.getInt("lot_count"));
+      }
+    }
+    return counts;
   }
 
   private Auction mapAuction(ResultSet resultSet) throws SQLException {

@@ -1,5 +1,6 @@
 package com.auction.network;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.List;
 
@@ -32,19 +33,69 @@ public interface AuctionServiceGateway {
   AuthResult authenticate(String username, String password) throws ServiceException;
 
   /**
-   * Tạo một phiên đấu giá mới cho sản phẩm của người bán.
+   * Creates and persists a new item owned by the authenticated user.
    *
-   * @param sellerId mã người bán lấy từ phiên đã xác thực
-   * @param itemId mã sản phẩm đem đấu giá
-   * @param startingPrice giá khởi điểm của phiên
-   * @param startTimeUtc thời điểm bắt đầu theo chuẩn UTC ISO-8601
-   * @param endTimeUtc thời điểm kết thúc theo chuẩn UTC ISO-8601
-   * @return ảnh chụp trạng thái của phiên đấu giá vừa tạo
-   * @throws ServiceException nếu dữ liệu không hợp lệ, không có quyền hoặc lỗi nghiệp vụ
+   * @param ownerId authenticated owner's user ID
+   * @param name item display name
+   * @param description optional item description
+   * @param category item category name
+   * @param location optional item location
+   * @param imagePath optional cover image path
+   * @return snapshot of the persisted item
+   * @throws ServiceException if validation fails or persistence encounters an error
+   */
+  ItemSnapshot createItem(
+      long ownerId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath)
+      throws ServiceException;
+
+  default ItemSnapshot createItem(
+      long ownerId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath,
+      String ownerName,
+      String ownerEmail,
+      String ownerPhone)
+      throws ServiceException {
+    ItemSnapshot base = createItem(ownerId, name, description, category, location, imagePath);
+    return new ItemSnapshot(
+        base.itemId(),
+        base.ownerId(),
+        base.name(),
+        base.description(),
+        base.category(),
+        base.location(),
+        base.imagePath(),
+        ownerName,
+        ownerEmail,
+        ownerPhone,
+        base.createdAtUtc(),
+        base.active());
+  }
+
+  /**
+   * Creates a new auction, optionally submitting it to a specific auction session.
+   *
+   * @param sellerId authenticated seller user ID
+   * @param itemId persisted item ID owned by the seller
+   * @param sessionId optional auction session ID, or {@code null} for a standalone auction
+   * @param startingPrice non-negative starting price
+   * @param startTimeUtc start timestamp in ISO-8601 UTC format
+   * @param endTimeUtc end timestamp in ISO-8601 UTC format
+   * @return snapshot of the newly created auction
+   * @throws ServiceException if validation fails, session is full/closed, or persistence fails
    */
   AuctionSnapshot createAuction(
       long sellerId,
       long itemId,
+      Long sessionId,
       long startingPrice,
       String startTimeUtc,
       String endTimeUtc)
@@ -68,6 +119,18 @@ public interface AuctionServiceGateway {
   List<AuctionListItem> listAuctions() throws ServiceException;
 
   /**
+   * Lists all auction sessions with their current lot capacity and schedule.
+   *
+   * @return list of auction session snapshots (empty if none exist)
+   * @throws ServiceException if querying sessions fails
+   */
+  default List<AuctionSessionSnapshot> listAuctionSessions() throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR,
+        "listAuctionSessions is not supported by this gateway.");
+  }
+
+  /**
    * Thực hiện đặt giá cho một phiên đấu giá đang diễn ra.
    *
    * @param auctionId mã phiên đấu giá
@@ -77,6 +140,19 @@ public interface AuctionServiceGateway {
    * @throws ServiceException nếu xảy ra lỗi hệ thống trong quá trình xử lý đặt giá
    */
   BidResult placeBid(long auctionId, long bidderId, long amount) throws ServiceException;
+
+  /**
+   * Retrieves the profile of the currently authenticated user.
+   *
+   * @param userId authenticated user ID from the active session
+   * @return profile snapshot with user ID, username, display name, email, phone, and roles
+   * @throws ServiceException if the user does not exist or a service error occurs
+   */
+  default UserProfile getCurrentUserProfile(long userId) throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR,
+        "getCurrentUserProfile is not supported by this gateway.");
+  }
 
   // [SỬA] Khôi phục 2 phương thức đăng ký/hủy listener bị mất khỏi interface
   /**
@@ -296,8 +372,106 @@ public interface AuctionServiceGateway {
   }
 
   /**
-   * DTO chứa ảnh chụp trạng thái hiện tại của một phiên đấu giá.
+   * Snapshot of a persisted item returned over the network protocol.
    *
+   * @param itemId persisted item ID
+   * @param ownerId owner user ID
+   * @param name item display name
+   * @param description optional item description
+   * @param category item category name
+   * @param location optional item location
+   * @param imagePath optional image path
+   * @param ownerName contact name of the item owner
+   * @param ownerEmail contact email of the item owner
+   * @param ownerPhone contact phone number of the item owner
+   * @param createdAtUtc ISO-8601 UTC creation timestamp
+   * @param active whether the item is active
+   */
+  record ItemSnapshot(
+      long itemId,
+      long ownerId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath,
+      String ownerName,
+      String ownerEmail,
+      String ownerPhone,
+      String createdAtUtc,
+      boolean active) {
+
+    /**
+     * Backward-compatible constructor omitting owner contact fields.
+     *
+     * @param itemId persisted item ID
+     * @param ownerId owner user ID
+     * @param name item display name
+     * @param description optional item description
+     * @param category item category name
+     * @param location optional item location
+     * @param imagePath optional image path
+     * @param createdAtUtc ISO-8601 UTC creation timestamp
+     * @param active whether the item is active
+     */
+    public ItemSnapshot(
+        long itemId,
+        long ownerId,
+        String name,
+        String description,
+        String category,
+        String location,
+        String imagePath,
+        String createdAtUtc,
+        boolean active) {
+      this(
+          itemId,
+          ownerId,
+          name,
+          description,
+          category,
+          location,
+          imagePath,
+          null,
+          null,
+          null,
+          createdAtUtc,
+          active);
+    }
+
+    /** Converts this item snapshot into a JSON payload for {@code ITEM_CREATED}. */
+    public JsonObject toJson() {
+      JsonObject obj = new JsonObject();
+      obj.addProperty("itemId", itemId);
+      obj.addProperty("ownerId", ownerId);
+      obj.addProperty("name", name);
+      if (description != null) {
+        obj.addProperty("description", description);
+      }
+      obj.addProperty("category", category);
+      if (location != null) {
+        obj.addProperty("location", location);
+      }
+      if (imagePath != null) {
+        obj.addProperty("imagePath", imagePath);
+      }
+      if (ownerName != null) {
+        obj.addProperty("ownerName", ownerName);
+      }
+      if (ownerEmail != null) {
+        obj.addProperty("ownerEmail", ownerEmail);
+      }
+      if (ownerPhone != null) {
+        obj.addProperty("ownerPhone", ownerPhone);
+      }
+      obj.addProperty("createdAtUtc", createdAtUtc);
+      obj.addProperty("active", active);
+      return obj;
+    }
+  }
+
+  /**
+   * DTO chứa ảnh chụp trạng thái hiện tại của một phiên đấu giá.
    */
   record AuctionSnapshot(
       long auctionId,
@@ -309,7 +483,47 @@ public interface AuctionServiceGateway {
       String startTimeUtc,
       String endTimeUtc,
       int bidCount,
-      Long highestBidderId) {
+      Long highestBidderId,
+      Long sessionId) {
+
+    /**
+     * Backward-compatible constructor omitting {@code sessionId}.
+     *
+     * @param auctionId auction ID
+     * @param itemId associated item ID
+     * @param sellerId seller user ID
+     * @param startingPrice starting price
+     * @param currentPrice current highest price
+     * @param status auction status
+     * @param startTimeUtc start time in ISO-8601 UTC format
+     * @param endTimeUtc end time in ISO-8601 UTC format
+     * @param bidCount total accepted bid count
+     * @param highestBidderId user ID of the highest bidder, or {@code null}
+     */
+    public AuctionSnapshot(
+        long auctionId,
+        long itemId,
+        long sellerId,
+        long startingPrice,
+        long currentPrice,
+        String status,
+        String startTimeUtc,
+        String endTimeUtc,
+        int bidCount,
+        Long highestBidderId) {
+      this(
+          auctionId,
+          itemId,
+          sellerId,
+          startingPrice,
+          currentPrice,
+          status,
+          startTimeUtc,
+          endTimeUtc,
+          bidCount,
+          highestBidderId,
+          null);
+    }
 
     public JsonObject toJson() {
       JsonObject obj = new JsonObject();
@@ -323,6 +537,58 @@ public interface AuctionServiceGateway {
       obj.addProperty("endTimeUtc", endTimeUtc);
       obj.addProperty("bidCount", bidCount);
       obj.addProperty("highestBidderId", highestBidderId);
+      if (sessionId != null) {
+        obj.addProperty("sessionId", sessionId);
+      }
+      return obj;
+    }
+  }
+
+  /**
+   * Snapshot of an auction session returned in {@code AUCTION_SESSION_LIST}.
+   *
+   * @param sessionId persisted session ID
+   * @param name session display name
+   * @param description optional session description
+   * @param category session category name
+   * @param startTimeUtc scheduled start time in ISO-8601 UTC format
+   * @param endTimeUtc scheduled end time in ISO-8601 UTC format
+   * @param submissionDeadlineUtc lot submission deadline in ISO-8601 UTC format
+   * @param maxLots maximum number of lots allowed in the session
+   * @param currentLots current number of lots submitted to the session
+   * @param status session status (e.g. {@code OPEN}, {@code CLOSED})
+   */
+  record AuctionSessionSnapshot(
+      long sessionId,
+      String name,
+      String description,
+      String category,
+      String startTimeUtc,
+      String endTimeUtc,
+      String submissionDeadlineUtc,
+      int maxLots,
+      int currentLots,
+      String status) {
+
+    /**
+     * Converts this auction session snapshot into a JSON object.
+     *
+     * @return JSON representation of the auction session
+     */
+    public JsonObject toJson() {
+      JsonObject obj = new JsonObject();
+      obj.addProperty("sessionId", sessionId);
+      obj.addProperty("name", name);
+      if (description != null) {
+        obj.addProperty("description", description);
+      }
+      obj.addProperty("category", category);
+      obj.addProperty("startTimeUtc", startTimeUtc);
+      obj.addProperty("endTimeUtc", endTimeUtc);
+      obj.addProperty("submissionDeadlineUtc", submissionDeadlineUtc);
+      obj.addProperty("maxLots", maxLots);
+      obj.addProperty("currentLots", currentLots);
+      obj.addProperty("status", status);
       return obj;
     }
   }
@@ -512,6 +778,53 @@ public interface AuctionServiceGateway {
       obj.addProperty("amount", amount);
       obj.addProperty("currentPrice", currentPrice);
       obj.addProperty("timestampUtc", timestampUtc);
+      return obj;
+    }
+  }
+
+  /**
+   * Profile snapshot of the currently authenticated user.
+   *
+   * @param userId authenticated user ID
+   * @param username account login username
+   * @param displayName user display name
+   * @param email registered email address
+   * @param phone registered phone number
+   * @param roles list of roles assigned to the user
+   */
+  record UserProfile(
+      long userId,
+      String username,
+      String displayName,
+      String email,
+      String phone,
+      List<String> roles) {
+
+    /** Normalizes the roles list to an unmodifiable copy. */
+    public UserProfile {
+      roles = (roles == null) ? List.of() : List.copyOf(roles);
+    }
+
+    /**
+     * Converts this profile into a JSON payload for {@code USER_PROFILE}.
+     *
+     * @return JSON representation containing all six profile fields
+     */
+    public JsonObject toJson() {
+      JsonObject obj = new JsonObject();
+      obj.addProperty("userId", userId);
+      obj.addProperty("username", username);
+      obj.addProperty("displayName", displayName);
+      obj.addProperty("email", email);
+      obj.addProperty("phone", phone);
+      JsonArray rolesArray = new JsonArray();
+      for (String role : roles) {
+        if (role != null && !role.isBlank()) {
+          rolesArray.add(role);
+        }
+      }
+      obj.add("roles", rolesArray);
+
       return obj;
     }
   }

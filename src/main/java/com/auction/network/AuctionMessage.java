@@ -115,7 +115,7 @@ public final class AuctionMessage {
     return new AuctionMessage(PROTOCOL_VERSION, MessageType.ERROR, requestId, payload);
   }
 
-  // Factory tạo request phía Client (total: 8)
+  // Factory tạo request phía Client (total: 10)
   /**
    * Tạo request {@code REGISTER} để xác thực tài khoản.
    *
@@ -158,7 +158,56 @@ public final class AuctionMessage {
   }
 
   /**
-   * Tạo request {@code CREATE_AUCTION} để khởi tạo phiên đấu giá mới.
+   * Creates a {@code CREATE_ITEM} request to persist a new item for auction.
+   *
+   * @param requestId unique request identifier
+   * @param name item display name
+   * @param description item description, or {@code null} if omitted
+   * @param category item category name ({@code ART}, {@code JEWELRY}, or {@code VEHICLE})
+   * @param location item location, or {@code null} if omitted
+   * @param imagePath path to the cover image, or {@code null} if omitted
+   * @param ownerName contact name of the item owner
+   * @param ownerEmail contact email of the item owner
+   * @param ownerPhone contact phone number of the item owner
+   * @return the constructed {@code CREATE_ITEM} request message
+   */
+  public static AuctionMessage createItem(
+      String requestId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath,
+      String ownerName,
+      String ownerEmail,
+      String ownerPhone) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("name", name);
+    payload.addProperty("category", category);
+    if (description != null) {
+      payload.addProperty("description", description);
+    }
+    if (location != null) {
+      payload.addProperty("location", location);
+    }
+    if (imagePath != null) {
+      payload.addProperty("imagePath", imagePath);
+    }
+    if (ownerName != null) {
+      payload.addProperty("ownerName", ownerName);
+    }
+    if (ownerEmail != null) {
+      payload.addProperty("ownerEmail", ownerEmail);
+    }
+    if (ownerPhone != null) {
+      payload.addProperty("ownerPhone", ownerPhone);
+    }
+
+    return request(MessageType.CREATE_ITEM, requestId, payload);
+  }
+
+  /**
+   * Tạo request {@code CREATE_AUCTION} để khởi tạo phiên đấu giá mới không gắn session.
    *
    * @param requestId mã định danh request
    * @param itemId mã sản phẩm đem đấu giá
@@ -173,8 +222,32 @@ public final class AuctionMessage {
       long startingPrice,
       String startTimeUtc,
       String endTimeUtc) {
+    return createAuction(requestId, itemId, null, startingPrice, startTimeUtc, endTimeUtc);
+  }
+
+  /**
+   * Creates a {@code CREATE_AUCTION} request, optionally linked to an auction session.
+   *
+   * @param requestId unique request identifier
+   * @param itemId persisted item ID to auction
+   * @param sessionId optional auction session ID, or {@code null} if standalone
+   * @param startingPrice non-negative starting price
+   * @param startTimeUtc auction start time in ISO-8601 UTC format
+   * @param endTimeUtc auction end time in ISO-8601 UTC format
+   * @return the constructed {@code CREATE_AUCTION} request message
+   */
+  public static AuctionMessage createAuction(
+      String requestId,
+      long itemId,
+      Long sessionId,
+      long startingPrice,
+      String startTimeUtc,
+      String endTimeUtc) {
     JsonObject payload = new JsonObject();
     payload.addProperty("itemId", itemId);
+    if (sessionId != null) {
+      payload.addProperty("sessionId", sessionId);
+    }
     payload.addProperty("startingPrice", startingPrice);
     payload.addProperty("startTimeUtc", startTimeUtc);
     payload.addProperty("endTimeUtc", endTimeUtc);
@@ -204,6 +277,16 @@ public final class AuctionMessage {
    */
   public static AuctionMessage listAuctions(String requestId) {
     return request(MessageType.LIST_AUCTIONS, requestId, new JsonObject());
+  }
+
+  /**
+   * Creates a {@code LIST_AUCTION_SESSIONS} request to retrieve all auction sessions.
+   *
+   * @param requestId unique request identifier
+   * @return the constructed {@code LIST_AUCTION_SESSIONS} request message
+   */
+  public static AuctionMessage listAuctionSessions(String requestId) {
+    return request(MessageType.LIST_AUCTION_SESSIONS, requestId, new JsonObject());
   }
 
   /**
@@ -248,6 +331,16 @@ public final class AuctionMessage {
     payload.addProperty("amount", amount);
 
     return request(MessageType.PLACE_BID, requestId, payload);
+  }
+
+  /**
+   * Creates a {@code GET_CURRENT_USER_PROFILE} request for the authenticated session user.
+   *
+   * @param requestId unique request identifier
+   * @return the constructed {@code GET_CURRENT_USER_PROFILE} request message
+   */
+  public static AuctionMessage getCurrentUserProfile(String requestId) {
+    return request(MessageType.GET_CURRENT_USER_PROFILE, requestId, new JsonObject());
   }
 
   /**

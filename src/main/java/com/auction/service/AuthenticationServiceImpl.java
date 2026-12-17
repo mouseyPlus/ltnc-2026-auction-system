@@ -6,6 +6,7 @@ import com.auction.exceptions.AuthenticationException;
 import com.auction.model.User;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.Set;
 
 /** Default implementation of {@link AuthenticationService} backed by {@link UserDAO}. */
@@ -87,21 +88,26 @@ public class AuthenticationServiceImpl implements AuthenticationService {
     // 2. Băm mật khẩu
     String passwordHash = PasswordHasher.hash(password);
 
-    // 3. Tạo User mới
+    // 3. Tạo User mới: BIDDER and SELLER roles
     User user = new User(
         username,
         email,
         phone,
         passwordHash,
-        username,               // displayName mặc định bằng username
+        username,       // displayName mặc định bằng username
         Instant.now(),
-        true,           // tài khoản hoạt động
-        Set.of(Role.BIDDER));
+        true,   // tài khoản hoạt động
+        Set.of(Role.BIDDER, Role.SELLER));
 
     // 4. Lưu user và role vào database
     userDao.createUser(user);
 
     // User đã được gán ID sau khi lưu thành công
     return user;
+  }
+
+  @Override
+  public Optional<User> findById(long userId) throws SQLException {
+    return userDao.findById(userId);
   }
 }

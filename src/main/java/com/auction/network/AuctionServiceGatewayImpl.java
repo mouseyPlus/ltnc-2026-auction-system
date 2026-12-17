@@ -1,10 +1,13 @@
 package com.auction.network;
 
+import com.auction.database.SessionDAO;
 import com.auction.enums.AuctionStatus;
+import com.auction.enums.ItemType;
 import com.auction.enums.Role;
 import com.auction.exceptions.AuctionClosedException;
 import com.auction.exceptions.AuthenticationException;
 import com.auction.exceptions.InvalidBidException;
+import com.auction.factory.ItemFactory;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
 import com.auction.model.Item;
@@ -17,6 +20,7 @@ import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -122,9 +126,52 @@ public class AuctionServiceGatewayImpl
   }
 
   @Override
+  public ItemSnapshot createItem(
+      long ownerId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath)
+      throws ServiceException {
+
+    if (ownerId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "ownerId must be positive");
+    }
+    if (name == null || name.isBlank()) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "itemName must not be blank");
+    }
+
+    ItemType itemType = parseItemType(category);
+    try {
+      Item item = ItemFactory.createItem(
+          null,
+          name.trim(),
+          ownerId,
+          normalizeOptional(description),
+          itemType,
+          Instant.now(),
+          true,
+          normalizeOptional(location),
+          normalizeOptional(imagePath));
+      Item created = auctionService.createItem(item);
+      return toItemSnapshot(created);
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
+    }
+  }
+
+  @Override
   public AuctionSnapshot createAuction(
       long sellerId,
       long itemId,
+      Long sessionId,
       long startingPrice,
       String startTimeUtc,
       String endTimeUtc)
@@ -133,7 +180,12 @@ public class AuctionServiceGatewayImpl
     if (sellerId <= 0 || itemId <= 0) {
       throw new ServiceException(
           AuctionMessage.ERR_INVALID_REQUEST,
-          "sellerId, and itemId must be positive");
+          "sellerId and itemId must be positive");
+    }
+    if (sessionId != null && sessionId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "sessionId must be positive");
     }
     if (startingPrice < 0) {
       throw new ServiceException(
@@ -166,11 +218,12 @@ public class AuctionServiceGatewayImpl
               startingPrice,
               startTime,
               endTime,
-              AuctionStatus.OPEN);
+              AuctionStatus.OPEN,
+              sessionId);
       auctionService.createAuction(auction);
       syncIfSchedulerPresent(auction);
 
-      return toSnapshot(auction);
+      return toAuctionSnapshot(auction);
 
     } catch (SecurityException e) {
       throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, e.getMessage());
@@ -192,7 +245,7 @@ public class AuctionServiceGatewayImpl
 
     Auction auction = requireAuction(auctionId);
     syncIfSchedulerPresent(auction);
-    return toSnapshot(auction);
+    return toAuctionSnapshot(auction);
   }
 
   @Override
@@ -212,6 +265,82 @@ public class AuctionServiceGatewayImpl
       return result;
 
     } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
+    }
+  }
+
+  @Override
+  public List<AuctionSessionSnapshot> listAuctionSessions() throws ServiceException {
+    try {
+      List<SessionDAO.AuctionSession> sessions = auctionService.getAllSessions();
+      if (sessions == null || sessions.isEmpty()) {
+        return List.of();
+      }
+
+      Map<Long, Integer> lotCounts = auctionService.getSessionLotCounts();
+      List<AuctionSessionSnapshot> result = new ArrayList<>(sessions.size());
+      for (SessionDAO.AuctionSession session : sessions) {
+        if (session == null || session.id() == null) {
+          continue;
+        }
+        int maxLots = (session.maxLots() == null) ? 15 : session.maxLots();
+        int currentLots = (lotCounts == null)
+            ? 0
+            : lotCounts.getOrDefault(session.id(), 0);
+        result.add(new AuctionSessionSnapshot(
+            session.id(),
+            session.name(),
+            session.description(),
+            session.category(),
+            session.startTimeUtc().toString(),
+            session.endTimeUtc().toString(),
+            session.submissionDeadlineUtc().toString(),
+            maxLots,
+            currentLots,
+            session.status()));
+      }
+      return result;
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
+    }
+  }
+
+  @Override
+  public UserProfile getCurrentUserProfile(long userId) throws ServiceException {
+    if (userId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "userId must be positive");
+    }
+    if (authService == null) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "AuthService is not configured");
+    }
+
+    try {
+      User user = authService.findById(userId)
+          .orElseThrow(() -> new ServiceException(
+              AuctionMessage.ERR_NOT_FOUND, "User not found: " + userId));
+
+      String displayName = (user.getDisplayName() != null && !user.getDisplayName().isBlank())
+          ? user.getDisplayName()
+          : user.getUsername();
+      List<String> roles = (user.getRoles() == null)
+          ? List.of()
+          : user.getRoles().stream()
+          .map(Role::name)
+          .sorted()
+          .toList();
+
+      return new UserProfile(
+          user.getId(),
+          user.getUsername(),
+          displayName,
+          user.getEmail(),
+          user.getPhone(),
+          roles);
+    } catch (ServiceException e) {
+      throw e;
+    } catch (SQLException | RuntimeException e) {
       throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
     }
   }
@@ -361,7 +490,44 @@ public class AuctionServiceGatewayImpl
     }
   }
 
-  private AuctionSnapshot toSnapshot(Auction auction) {
+  private static ItemType parseItemType(String category) throws ServiceException {
+    if (category == null || category.isBlank()) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "category must not be blank");
+    }
+
+    String normalized = category.trim().toUpperCase(Locale.ROOT);
+    try {
+      return ItemType.valueOf(normalized);
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "Unsupported item category: " + category);
+    }
+  }
+
+  private static String normalizeOptional(String value) {
+    if (value == null || value.isBlank()) {
+      return null;
+    }
+    return value.trim();
+  }
+
+  private static ItemSnapshot toItemSnapshot(Item item) {
+    return new ItemSnapshot(
+        item.getId(),
+        item.getOwnerId(),
+        item.getName(),
+        item.getDescription(),
+        item.getCategory().name(),
+        item.getLocation(),
+        item.getImagePath(),
+        item.getCreatedAtUtc().toString(),
+        item.isActive());
+  }
+
+  private AuctionSnapshot toAuctionSnapshot(Auction auction) {
     Bid highestBid = auctionService.getHighestBid(auction);
     long currentPrice =
         highestBid == null ? auction.getStartingPrice() : highestBid.getAmount();
@@ -377,7 +543,8 @@ public class AuctionServiceGatewayImpl
         auction.getStartTimeUtc().toString(),
         auction.getEndTimeUtc().toString(),
         auction.getBids().size(),
-        highestBidderId);
+        highestBidderId,
+        auction.getSessionId());
   }
 
   private AuctionListItem toListItem(Auction auction) {
@@ -442,11 +609,21 @@ public class AuctionServiceGatewayImpl
   }
 
   private static String mapCreateAuctionStateError(IllegalStateException e) {
-    String message = e.getMessage() == null ? "" : e.getMessage().toLowerCase();
-    if (message.contains("inactive")) {
-      return AuctionMessage.ERR_INVALID_REQUEST;
+    String message = e.getMessage() == null
+        ? ""
+        : e.getMessage().toLowerCase(Locale.ROOT);
+    if (message.contains("not open")
+        || message.contains("deadline")
+        || message.contains("is full")
+        || message.contains("not accepting submissions")
+        || message.contains("capacity exceeded")) {
+      return AuctionMessage.ERR_AUCTION_NOT_OPEN;
     }
-    if (message.contains("unique") || message.contains("active auction")) {
+    if (message.contains("inactive")
+        || message.contains("unique")
+        || message.contains("active auction")
+        || message.contains("category")
+        || message.contains("schedule")) {
       return AuctionMessage.ERR_INVALID_REQUEST;
     }
     return AuctionMessage.ERR_INTERNAL_ERROR;

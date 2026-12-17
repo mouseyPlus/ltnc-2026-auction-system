@@ -2,6 +2,7 @@ package com.auction.service;
 
 import com.auction.model.User;
 import java.sql.SQLException;
+import java.util.Optional;
 
 /** Service for user authentication and account registration. */
 public interface AuthenticationService {
@@ -27,4 +28,13 @@ public interface AuthenticationService {
    */
   User register(String username, String phone, String email, String password)
       throws SQLException;
+
+  /**
+   * Finds a user account by its unique identifier.
+   *
+   * @param userId positive user identifier
+   * @return the matching {@link User}, or empty if not found
+   * @throws SQLException if a database error occurs
+   */
+  Optional<User> findById(long userId) throws SQLException;
 }

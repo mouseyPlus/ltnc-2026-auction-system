@@ -108,14 +108,16 @@ public class ClientHandler implements Runnable, AutoCloseable {
         handleRegister(requestId, payload);
         return;
       }
-
       if (type == MessageType.AUTHENTICATE) {
         handleAuthenticate(requestId, payload);
         return;
       }
-
       if (type == MessageType.LIST_AUCTIONS) {
         handleListAuctions(requestId);
+        return;
+      }
+      if (type == MessageType.LIST_AUCTION_SESSIONS) {
+        handleListAuctionSessions(requestId);
         return;
       }
 
@@ -129,6 +131,12 @@ public class ClientHandler implements Runnable, AutoCloseable {
       }
 
       switch (type) {
+        case GET_CURRENT_USER_PROFILE:
+          handleGetCurrentUserProfile(requestId);
+          break;
+        case CREATE_ITEM:
+          handleCreateItem(requestId, payload);
+          break;
         case CREATE_AUCTION:
           handleCreateAuction(requestId, payload);
           break;
@@ -190,6 +198,54 @@ public class ClientHandler implements Runnable, AutoCloseable {
     sendSafe(AuctionMessage.response(MessageType.AUTH_RESULT, requestId, result.toJson()));
   }
 
+  private void handleGetCurrentUserProfile(String requestId)
+      throws AuctionServiceGateway.ServiceException {
+    AuctionServiceGateway.UserProfile profile
+        = gateway.getCurrentUserProfile(session.getUserId());
+    if (profile == null) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_NOT_FOUND,
+          "User profile not found."));
+      return;
+    }
+
+    sendSafe(AuctionMessage.response(MessageType.USER_PROFILE, requestId, profile.toJson()));
+  }
+
+  private void handleCreateItem(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    String role = session.getRole();
+    if (!"SELLER".equalsIgnoreCase(role) && !"ADMIN".equalsIgnoreCase(role)) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_FORBIDDEN,
+          "Only SELLER or ADMIN can create items."));
+      return;
+    }
+
+    String name = requireNonBlankString(payload, "name");
+    String category = requireNonBlankString(payload, "category");
+    String description = optionalString(payload, "description");
+    String location = optionalString(payload, "location");
+    String imagePath = optionalString(payload, "imagePath");
+    String ownerName = requireNonBlankString(payload, "ownerName");
+    String ownerEmail = requireNonBlankString(payload, "ownerEmail");
+    String ownerPhone = requireNonBlankString(payload, "ownerPhone");
+
+    AuctionServiceGateway.ItemSnapshot snapshot = gateway.createItem(
+        session.getUserId(),
+        name,
+        description,
+        category,
+        location,
+        imagePath,
+        ownerName,
+        ownerEmail,
+        ownerPhone);
+    sendSafe(AuctionMessage.response(MessageType.ITEM_CREATED, requestId, snapshot.toJson()));
+  }
+
   private void handleCreateAuction(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
     // Chặn tài khoản không có quyền SELLER hoặc ADMIN tạo phiên đấu giá
@@ -203,6 +259,7 @@ public class ClientHandler implements Runnable, AutoCloseable {
     }
 
     long itemId = requireLong(payload, "itemId");
+    Long sessionId = optionalLong(payload, "sessionId");
     long startingPrice = requireLong(payload, "startingPrice");
     String startTimeUtc = requireNonBlankString(payload, "startTimeUtc");
     String endTimeUtc = requireNonBlankString(payload, "endTimeUtc");
@@ -210,6 +267,7 @@ public class ClientHandler implements Runnable, AutoCloseable {
     AuctionServiceGateway.AuctionSnapshot snapshot = gateway.createAuction(
         session.getUserId(),
         itemId,
+        sessionId,
         startingPrice,
         startTimeUtc,
         endTimeUtc);
@@ -239,6 +297,25 @@ public class ClientHandler implements Runnable, AutoCloseable {
     respondPayload.add("auctions", auctionsArray);
 
     sendSafe(AuctionMessage.response(MessageType.AUCTION_LIST, requestId, respondPayload));
+  }
+
+  private void handleListAuctionSessions(String requestId)
+      throws AuctionServiceGateway.ServiceException {
+    List<AuctionServiceGateway.AuctionSessionSnapshot> sessions
+        = gateway.listAuctionSessions();
+
+    JsonArray sessionsArray = new JsonArray();
+    if (sessions != null) {
+      for (AuctionServiceGateway.AuctionSessionSnapshot item : sessions) {
+        sessionsArray.add(item.toJson());
+      }
+    }
+
+    JsonObject responsePayload = new JsonObject();
+    responsePayload.add("sessions", sessionsArray);
+
+    sendSafe(AuctionMessage.response(
+        MessageType.AUCTION_SESSION_LIST, requestId, responsePayload));
   }
 
   private void handleJoinAuction(String requestId, JsonObject payload)
@@ -302,6 +379,44 @@ public class ClientHandler implements Runnable, AutoCloseable {
     } catch (IOException e) {
       close();
       return false;
+    }
+  }
+
+  private String optionalString(JsonObject payload, String field)
+      throws MessageCodec.ProtocolException {
+    if (payload == null) {
+      return null;
+    }
+    JsonElement el = payload.get(field);
+    if (el == null || el.isJsonNull()) {
+      return null;
+    }
+    if (!el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Field " + field + " must be a String.");
+    }
+
+    return el.getAsString();
+  }
+
+  private Long optionalLong(JsonObject payload, String field)
+      throws MessageCodec.ProtocolException {
+    if (payload == null) {
+      return null;
+    }
+    JsonElement el = payload.get(field);
+    if (el == null || el.isJsonNull()) {
+      return null;
+    }
+    if (!el.isJsonPrimitive() || !el.getAsJsonPrimitive().isNumber()) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Field " + field + " must be an INTEGER.");
+    }
+    try {
+      return el.getAsJsonPrimitive().getAsBigDecimal().longValueExact();
+    } catch (ArithmeticException | NumberFormatException e) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Field " + field + " must be an EXACT integer.");
     }
   }
 
