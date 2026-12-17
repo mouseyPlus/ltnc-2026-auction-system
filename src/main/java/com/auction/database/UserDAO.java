@@ -7,6 +7,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.Objects;
@@ -61,8 +62,8 @@ public class UserDAO {
                 """
                 INSERT INTO USERS
                     (username, email, phone, password_hash,
-                    display_name, created_at_utc, is_active)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                    display_name, created_at_utc, is_active, avatar_media_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 Statement.RETURN_GENERATED_KEYS)) {
           statement.setString(1, user.getUsername());
@@ -72,6 +73,11 @@ public class UserDAO {
           statement.setString(5, user.getDisplayName());
           statement.setString(6, user.getCreatedAtUtc().toString());
           statement.setInt(7, user.isActive() ? 1 : 0);
+          if (user.getAvatarMediaId() == null) {
+            statement.setNull(8, Types.INTEGER);
+          } else {
+            statement.setLong(8, user.getAvatarMediaId());
+          }
           statement.executeUpdate();
 
           generatedId = readGeneratedId(connection, statement);
@@ -116,7 +122,7 @@ public class UserDAO {
           connection.prepareStatement(
               """
               SELECT user_id, username, email, phone, password_hash,
-                     display_name, created_at_utc, is_active
+                     display_name, created_at_utc, is_active, avatar_media_id
               FROM USERS
               WHERE user_id = ?
               """)) {
@@ -136,6 +142,7 @@ public class UserDAO {
                   Instant.parse(resultSet.getString("created_at_utc")),
                   resultSet.getInt("is_active") == 1,
                   readRoles(connection, id));
+          user.setAvatarMediaId(readOptionalLong(resultSet, "avatar_media_id"));
         }
       }
       return Optional.of(user);
@@ -158,7 +165,7 @@ public class UserDAO {
       try (PreparedStatement statement = connection.prepareStatement(
           """
               SELECT user_id, username, email, phone, password_hash,
-              display_name, created_at_utc, is_active
+              display_name, created_at_utc, is_active, avatar_media_id
               FROM USERS
               WHERE username = ?
           """)) {
@@ -180,6 +187,7 @@ public class UserDAO {
               Instant.parse(resultSet.getString("created_at_utc")),
               resultSet.getInt("is_active") == 1,
               readRoles(connection, userId));
+          user.setAvatarMediaId(readOptionalLong(resultSet, "avatar_media_id"));
           return Optional.of(user);
         }
       }
@@ -206,7 +214,7 @@ public class UserDAO {
                    connection.prepareStatement(
                            """
                            SELECT user_id, username, email, phone, password_hash,
-                                  display_name, created_at_utc, is_active
+                                  display_name, created_at_utc, is_active, avatar_media_id
                            FROM USERS
                            WHERE username = ? OR email = ? OR phone = ?
                            LIMIT 2
@@ -229,6 +237,7 @@ public class UserDAO {
           Instant createdAtUtc =
                   Instant.parse(resultSet.getString("created_at_utc"));
           boolean active = resultSet.getInt("is_active") == 1;
+          Long avatarMediaId = readOptionalLong(resultSet, "avatar_media_id");
 
           // Không chọn ngẫu nhiên nếu identifier trùng ở hai tài khoản khác nhau.
           if (resultSet.next()) {
@@ -246,6 +255,7 @@ public class UserDAO {
                           createdAtUtc,
                           active,
                           readRoles(connection, userId));
+          user.setAvatarMediaId(avatarMediaId);
 
           return Optional.of(user);
         }
@@ -283,6 +293,42 @@ public class UserDAO {
       statement.setString(3, expectedPasswordValue);
       return statement.executeUpdate() == 1;
     }
+  }
+
+  /**
+   * Updates a user's display name without modifying any other profile field.
+   *
+   * @param userId positive user ID
+   * @param displayName non-blank display name of at most 100 characters
+   * @return {@code true} if a user row was updated
+   * @throws SQLException if the update fails
+   */
+  public boolean updateProfile(long userId, String displayName) throws SQLException {
+    if (userId <= 0) {
+      throw new IllegalArgumentException("User id must be positive");
+    }
+    if (displayName == null || displayName.isBlank() || displayName.length() > 100) {
+      throw new IllegalArgumentException("Display name must contain 1 to 100 characters");
+    }
+
+    try (Connection connection = connectionProvider.getConnection();
+        PreparedStatement statement =
+            connection.prepareStatement(
+                """
+                UPDATE USERS
+                SET display_name = ?
+                WHERE user_id = ?
+                """)) {
+      statement.setString(1, displayName);
+      statement.setLong(2, userId);
+      return statement.executeUpdate() == 1;
+    }
+  }
+
+  private static Long readOptionalLong(ResultSet resultSet, String column)
+      throws SQLException {
+    long value = resultSet.getLong(column);
+    return resultSet.wasNull() ? null : value;
   }
 
   private long readGeneratedId(

@@ -12,6 +12,8 @@ public enum MessageType {
   REGISTER,                 // đăng ký
   AUTHENTICATE,             // đăng nhập
   GET_CURRENT_USER_PROFILE, // lấy thông tin tài khoản đang đăng nhập
+  UPDATE_CURRENT_USER_PROFILE, // cập nhật hồ sơ người dùng đang đăng nhập
+  CHANGE_PASSWORD,          // đổi mật khẩu tài khoản đang đăng nhập
   CREATE_ITEM,              // tạo vật phẩm đấu giá
   CREATE_AUCTION,           // tạo phiên đấu giá
   GET_AUCTION,              // xem thông tin phiên đấu giá
@@ -25,6 +27,7 @@ public enum MessageType {
   REGISTER_RESULT,          // báo đăng ký thành công, hay không đúng format
   AUTH_RESULT,              // báo đăng nhập thành công, hay sai mật khẩu/ tài khoản
   USER_PROFILE,     // trả về thông tin hồ sơ người dùng hiện tại
+  CHANGE_PASSWORD_RESULT,   // báo đổi mật khẩu thành công
   ITEM_CREATED,             // trả về vật phẩm vừa tạo kèm thông tin owner
   AUCTION_CREATED,          // trả về phiên đấu giá vừa tạo
   AUCTION_STATE,            // trả về trạng thái, thông tin đấu giá

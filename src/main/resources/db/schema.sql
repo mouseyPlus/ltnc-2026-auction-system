@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS USERS (
     password_hash TEXT NOT NULL,
     display_name TEXT NOT NULL,
     created_at_utc TEXT NOT NULL,
-    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
+    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    avatar_media_id INTEGER
 );
 
 -- Assigns one or more roles to each user.

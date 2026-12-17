@@ -13,6 +13,7 @@ public final class AuctionMessage {
   public static final String ERR_UNSUPPORTED_VERSION = "UNSUPPORTED_VERSION";
   public static final String ERR_UNAUTHENTICATED = "UNAUTHENTICATED";
   public static final String ERR_FORBIDDEN = "FORBIDDEN";
+  public static final String ERR_CONFLICT = "CONFLICT";
   public static final String ERR_NOT_FOUND = "NOT_FOUND";
   public static final String ERR_AUCTION_NOT_OPEN = "AUCTION_NOT_OPEN";
   public static final String ERR_AUCTION_NOT_RUNNING = "AUCTION_NOT_RUNNING";
@@ -341,6 +342,35 @@ public final class AuctionMessage {
    */
   public static AuctionMessage getCurrentUserProfile(String requestId) {
     return request(MessageType.GET_CURRENT_USER_PROFILE, requestId, new JsonObject());
+  }
+
+  /**
+   * Creates an {@code UPDATE_CURRENT_USER_PROFILE} request.
+   *
+   * @param requestId unique request identifier
+   * @param displayName new display name
+   * @return the profile update request
+   */
+  public static AuctionMessage updateCurrentUserProfile(String requestId, String displayName) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("displayName", displayName);
+    return request(MessageType.UPDATE_CURRENT_USER_PROFILE, requestId, payload);
+  }
+
+  /**
+   * Creates a {@code CHANGE_PASSWORD} request.
+   *
+   * @param requestId unique request identifier
+   * @param currentPassword current raw password
+   * @param newPassword replacement raw password
+   * @return the password change request
+   */
+  public static AuctionMessage changePassword(
+      String requestId, String currentPassword, String newPassword) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("currentPassword", currentPassword);
+    payload.addProperty("newPassword", newPassword);
+    return request(MessageType.CHANGE_PASSWORD, requestId, payload);
   }
 
   /**

@@ -154,6 +154,37 @@ public interface AuctionServiceGateway {
         "getCurrentUserProfile is not supported by this gateway.");
   }
 
+  /**
+   * Updates profile fields for the authenticated user.
+   *
+   * @param userId authenticated user ID from the active session
+   * @param displayName new display name
+   * @return updated profile snapshot
+   * @throws ServiceException if validation or persistence fails
+   */
+  default UserProfile updateCurrentUserProfile(long userId, String displayName)
+      throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR,
+        "updateCurrentUserProfile is not supported by this gateway.");
+  }
+
+  /**
+   * Changes the authenticated user's password.
+   *
+   * @param userId authenticated user ID from the active session
+   * @param currentPassword current raw password
+   * @param newPassword replacement raw password
+   * @return {@code true} if changed, {@code false} if a concurrent update won
+   * @throws ServiceException if credentials are invalid or persistence fails
+   */
+  default boolean changePassword(
+      long userId, String currentPassword, String newPassword) throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR,
+        "changePassword is not supported by this gateway.");
+  }
+
   // [SỬA] Khôi phục 2 phương thức đăng ký/hủy listener bị mất khỏi interface
   /**
    * Đăng ký listener lắng nghe sự kiện realtime của một phiên đấu giá.
@@ -790,6 +821,7 @@ public interface AuctionServiceGateway {
    * @param displayName user display name
    * @param email registered email address
    * @param phone registered phone number
+   * @param avatarMediaId nullable uploaded avatar media ID
    * @param roles list of roles assigned to the user
    */
   record UserProfile(
@@ -798,7 +830,19 @@ public interface AuctionServiceGateway {
       String displayName,
       String email,
       String phone,
+      Long avatarMediaId,
       List<String> roles) {
+
+    /** Retains source compatibility for profile snapshots created before avatar support. */
+    public UserProfile(
+        long userId,
+        String username,
+        String displayName,
+        String email,
+        String phone,
+        List<String> roles) {
+      this(userId, username, displayName, email, phone, null, roles);
+    }
 
     /** Normalizes the roles list to an unmodifiable copy. */
     public UserProfile {
@@ -808,7 +852,7 @@ public interface AuctionServiceGateway {
     /**
      * Converts this profile into a JSON payload for {@code USER_PROFILE}.
      *
-     * @return JSON representation containing all six profile fields
+     * @return JSON representation of the profile, including a nullable avatar media ID
      */
     public JsonObject toJson() {
       JsonObject obj = new JsonObject();
@@ -817,6 +861,7 @@ public interface AuctionServiceGateway {
       obj.addProperty("displayName", displayName);
       obj.addProperty("email", email);
       obj.addProperty("phone", phone);
+      obj.addProperty("avatarMediaId", avatarMediaId);
       JsonArray rolesArray = new JsonArray();
       for (String role : roles) {
         if (role != null && !role.isBlank()) {

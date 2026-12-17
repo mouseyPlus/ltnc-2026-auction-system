@@ -80,10 +80,30 @@ class SchemaTest {
                 while (resultSet.next()) {
                     if ("phone".equals(resultSet.getString("name"))) {
                         phoneColumnFound = true;
-                        break;
                     }
                 }
                 assertTrue(phoneColumnFound);
+            }
+        }
+    }
+
+    @Test
+    void usersAvatarMediaIdIsNullableInteger() throws Exception {
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+            executeSchema(connection);
+
+            try (Statement statement = connection.createStatement();
+                 ResultSet resultSet = statement.executeQuery("PRAGMA table_info(USERS)")) {
+                boolean avatarColumnFound = false;
+                while (resultSet.next()) {
+                    if ("avatar_media_id".equals(resultSet.getString("name"))) {
+                        avatarColumnFound = true;
+                        assertEquals("INTEGER", resultSet.getString("type"));
+                        assertEquals(0, resultSet.getInt("notnull"));
+                        assertNull(resultSet.getString("dflt_value"));
+                    }
+                }
+                assertTrue(avatarColumnFound);
             }
         }
     }

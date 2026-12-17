@@ -253,6 +253,9 @@ Mọi message dùng chung cấu trúc:
 | Type | Payload tối thiểu | Yêu cầu |
 |---|---|---|
 | `AUTHENTICATE` | `username`, `password` | Xác thực và tạo session cho connection |
+| `GET_CURRENT_USER_PROFILE` | Có thể rỗng | Lấy hồ sơ của user trong session |
+| `UPDATE_CURRENT_USER_PROFILE` | `displayName` | Cập nhật tên hiển thị user trong session; avatar hiện chỉ đọc |
+| `CHANGE_PASSWORD` | `currentPassword`, `newPassword` | Xác minh mật khẩu hiện tại và đổi mật khẩu |
 | `CREATE_AUCTION` | `itemId`, `startingPrice`, `startTimeUtc`, `endTimeUtc` | Tạo auction; seller ID lấy từ session, Backend phải kiểm tra quyền sở hữu item |
 | `GET_AUCTION` | `auctionId` | Lấy trạng thái auction |
 | `JOIN_AUCTION` | `auctionId` | Subscribe nhận event và trả snapshot hiện tại |
@@ -262,11 +265,15 @@ Mọi message dùng chung cấu trúc:
 
 `PLACE_BID` **không được có `bidderId`, `sellerId` hoặc `role`**. Nếu Client gửi các trường này, Server phải bỏ qua hoặc từ chối request; tuyệt đối không dùng chúng làm danh tính.
 
+`UPDATE_CURRENT_USER_PROFILE` lấy `userId` duy nhất từ session và chỉ cho phép sửa `displayName` (1–100 ký tự sau khi trim); không cho phép sửa username, roles, password hoặc avatar. Các trường thừa như `userId` hay `avatarMediaId` trong payload không thay đổi danh tính hoặc avatar. Password payloads và hashes không được ghi log.
+
 ### 3.4. Server → Client message types
 
 | Type | Ý nghĩa |
 |---|---|
 | `AUTH_RESULT` | Kết quả xác thực; thành công có `userId`, `role`, `displayName` |
+| `USER_PROFILE` | Hồ sơ hiện tại/đã cập nhật gồm `userId`, `username`, `displayName`, `email`, `phone`, nullable `avatarMediaId`, và `roles` |
+| `CHANGE_PASSWORD_RESULT` | Xác nhận đổi mật khẩu thành công; concurrent update trả `ERROR` code `CONFLICT` |
 | `AUCTION_CREATED` | Snapshot của auction vừa tạo; echo `requestId` |
 | `AUCTION_STATE` | Snapshot auction trả lời `GET_AUCTION` |
 | `JOIN_RESULT` | Xác nhận join và gửi snapshot hiện tại |
@@ -375,6 +382,7 @@ Dùng mã ổn định để UI xử lý; message text chỉ để hiển thị/
 - `UNSUPPORTED_VERSION`
 - `UNAUTHENTICATED`
 - `FORBIDDEN`
+- `CONFLICT`
 - `NOT_FOUND`
 - `AUCTION_NOT_OPEN`
 - `AUCTION_NOT_RUNNING`

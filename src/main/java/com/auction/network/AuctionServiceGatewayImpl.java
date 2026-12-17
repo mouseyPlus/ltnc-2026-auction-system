@@ -321,28 +321,82 @@ public class AuctionServiceGatewayImpl
           .orElseThrow(() -> new ServiceException(
               AuctionMessage.ERR_NOT_FOUND, "User not found: " + userId));
 
-      String displayName = (user.getDisplayName() != null && !user.getDisplayName().isBlank())
-          ? user.getDisplayName()
-          : user.getUsername();
-      List<String> roles = (user.getRoles() == null)
-          ? List.of()
-          : user.getRoles().stream()
-          .map(Role::name)
-          .sorted()
-          .toList();
-
-      return new UserProfile(
-          user.getId(),
-          user.getUsername(),
-          displayName,
-          user.getEmail(),
-          user.getPhone(),
-          roles);
+      return toUserProfile(user);
     } catch (ServiceException e) {
       throw e;
     } catch (SQLException | RuntimeException e) {
       throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
     }
+  }
+
+  @Override
+  public UserProfile updateCurrentUserProfile(long userId, String displayName)
+      throws ServiceException {
+    if (userId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "userId must be positive");
+    }
+    if (authService == null) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "AuthService is not configured");
+    }
+
+    try {
+      return toUserProfile(authService.updateCurrentUserProfile(userId, displayName));
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
+    } catch (SQLException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Profile update failed");
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Profile update failed");
+    }
+  }
+
+  @Override
+  public boolean changePassword(long userId, String currentPassword, String newPassword)
+      throws ServiceException {
+    if (userId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "userId must be positive");
+    }
+    if (authService == null) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "AuthService is not configured");
+    }
+
+    try {
+      return authService.changePassword(userId, currentPassword, newPassword);
+    } catch (AuthenticationException e) {
+      throw new ServiceException(AuctionMessage.ERR_UNAUTHENTICATED, e.getMessage());
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
+    } catch (SQLException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Password change failed");
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Password change failed");
+    }
+  }
+
+  private static UserProfile toUserProfile(User user) {
+    String displayName = (user.getDisplayName() != null && !user.getDisplayName().isBlank())
+        ? user.getDisplayName()
+        : user.getUsername();
+    List<String> roles = (user.getRoles() == null)
+        ? List.of()
+        : user.getRoles().stream()
+        .map(Role::name)
+        .sorted()
+        .toList();
+    return new UserProfile(
+        user.getId(),
+        user.getUsername(),
+        displayName,
+        user.getEmail(),
+        user.getPhone(),
+        user.getAvatarMediaId(),
+        roles);
   }
 
   @Override

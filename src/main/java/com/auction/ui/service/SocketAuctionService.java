@@ -296,6 +296,81 @@ public class SocketAuctionService {
     return parseUserProfile(response.getPayload());
   }
 
+  /**
+   * Updates the authenticated user's display name.
+   *
+   * @param displayName new display name
+   * @return the updated profile snapshot
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static AuctionServiceGateway.UserProfile updateCurrentUserProfile(String displayName)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    return updateCurrentUserProfile(SocketClientManager.getClient(), displayName);
+  }
+
+  /**
+   * Updates the authenticated user's display name.
+   *
+   * @param client connected and authenticated auction client
+   * @param displayName new display name
+   * @return the updated profile snapshot
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static AuctionServiceGateway.UserProfile updateCurrentUserProfile(
+      AuctionClient client, String displayName)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    Objects.requireNonNull(client, "client");
+    AuctionMessage request =
+        AuctionMessage.updateCurrentUserProfile(client.nextRequestId(), displayName);
+    AuctionMessage response =
+        client.sendAndAwait(request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    validateResponse(response, MessageType.USER_PROFILE, "UPDATE_CURRENT_USER_PROFILE");
+    return parseUserProfile(response.getPayload());
+  }
+
+  /**
+   * Changes the authenticated user's password.
+   *
+   * @param currentPassword current raw password
+   * @param newPassword replacement raw password
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static void changePassword(String currentPassword, String newPassword)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    changePassword(SocketClientManager.getClient(), currentPassword, newPassword);
+  }
+
+  /**
+   * Changes the authenticated user's password through a specific socket client.
+   *
+   * @param client connected and authenticated auction client
+   * @param currentPassword current raw password
+   * @param newPassword replacement raw password
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static void changePassword(
+      AuctionClient client, String currentPassword, String newPassword)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    Objects.requireNonNull(client, "client");
+    AuctionMessage request =
+        AuctionMessage.changePassword(client.nextRequestId(), currentPassword, newPassword);
+    AuctionMessage response =
+        client.sendAndAwait(request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    validateResponse(response, MessageType.CHANGE_PASSWORD_RESULT, "CHANGE_PASSWORD");
+  }
+
   // --- HELPERS ---
   static List<Auction> parseAuctionList(JsonObject payload) throws IOException {
     if (payload == null || !payload.has("auctions") || payload.get("auctions").isJsonNull()) {
@@ -522,6 +597,7 @@ public class SocketAuctionService {
           readRequiredString(payload, "displayName"),
           readRequiredString(payload, "email"),
           readRequiredString(payload, "phone"),
+          readOptionalLong(payload, "avatarMediaId"),
           readStringList(payload, "roles"));
     } catch (RuntimeException e) {
       throw new IOException("Invalid USER_PROFILE payload: " + payload, e);

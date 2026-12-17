@@ -15,7 +15,8 @@ public final class DatabaseInitializer {
 
   private static final String SCHEMA_RESOURCE = "/db/schema.sql";
   private static final int VERSION_FOUR = 4;
-  private static final int CURRENT_SCHEMA_VERSION = 5;
+  private static final int VERSION_FIVE = 5;
+  private static final int CURRENT_SCHEMA_VERSION = 6;
   private static final String SESSION_TABLE_SQL =
       """
       CREATE TABLE AUCTION_SESSIONS (
@@ -299,6 +300,7 @@ public final class DatabaseInitializer {
       migrateVersionTwoToThree(connection);
       migrateVersionThreeToFour(connection);
       migrateVersionFourToFive(connection);
+      migrateVersionFiveToSix(connection);
     } else if (version == 0) {
       boolean hasLegacyPaidStatus = hasLegacyPaidStatusConstraint(connection);
       boolean hasLegacyItemCategories =
@@ -313,6 +315,7 @@ public final class DatabaseInitializer {
       migrateVersionTwoToThree(connection);
       migrateVersionThreeToFour(connection);
       migrateVersionFourToFive(connection);
+      migrateVersionFiveToSix(connection);
     } else if (version == 2) {
       boolean hasLegacyItemCategories =
           hasLegacyItemsCategoryConstraint(connection);
@@ -323,17 +326,26 @@ public final class DatabaseInitializer {
       migrateVersionTwoToThree(connection);
       migrateVersionThreeToFour(connection);
       migrateVersionFourToFive(connection);
+      migrateVersionFiveToSix(connection);
     } else if (version == 3) {
       migrateVersionThreeToFour(connection);
       migrateVersionFourToFive(connection);
+      migrateVersionFiveToSix(connection);
     } else if (version == VERSION_FOUR) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
       migrateVersionFourToFive(connection);
+      migrateVersionFiveToSix(connection);
+    } else if (version == VERSION_FIVE) {
+      validateCurrentSchema(connection, false, false);
+      validateVersionFourColumns(connection);
+      validateVersionFiveSchema(connection);
+      migrateVersionFiveToSix(connection);
     } else if (version == CURRENT_SCHEMA_VERSION) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
       validateVersionFiveSchema(connection);
+      validateVersionSixSchema(connection);
     } else {
       throw incompatibleDatabase(
           "unsupported schema version " + version);
@@ -352,6 +364,7 @@ public final class DatabaseInitializer {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
       validateVersionFiveSchema(connection);
+      validateVersionSixSchema(connection);
       setUserVersion(connection, CURRENT_SCHEMA_VERSION);
       connection.commit();
     } catch (SQLException exception) {
@@ -583,6 +596,25 @@ public final class DatabaseInitializer {
         "session_id");
     validateSessionLookupIndex(connection);
     validateSessionTriggers(connection);
+  }
+
+  private static void validateVersionSixSchema(Connection connection)
+      throws SQLException {
+    try (Statement statement = connection.createStatement();
+         var columns = statement.executeQuery("PRAGMA table_info(USERS)")) {
+      while (columns.next()) {
+        if ("avatar_media_id".equals(columns.getString("name"))) {
+          if (!"INTEGER".equalsIgnoreCase(columns.getString("type"))
+              || columns.getInt("notnull") != 0
+              || columns.getString("dflt_value") != null) {
+            throw incompatibleDatabase(
+                "USERS.avatar_media_id must be nullable INTEGER without a default value");
+          }
+          return;
+        }
+      }
+    }
+    throw incompatibleDatabase("USERS.avatar_media_id column is missing");
   }
 
   private static void validateSessionLookupIndex(Connection connection)
@@ -1010,6 +1042,41 @@ public final class DatabaseInitializer {
         validateCurrentSchema(connection, false, false);
         validateVersionFourColumns(connection);
         validateVersionFiveSchema(connection);
+        validateForeignKeyIntegrity(connection);
+        setUserVersion(connection, VERSION_FIVE);
+        connection.commit();
+      } catch (SQLException failure) {
+        rollback(connection, failure);
+        throw failure;
+      }
+    } finally {
+      connection.setAutoCommit(originalAutoCommit);
+    }
+  }
+
+  private static void migrateVersionFiveToSix(Connection connection)
+      throws SQLException {
+    boolean originalAutoCommit = connection.getAutoCommit();
+    if (!originalAutoCommit) {
+      throw new SQLException("Schema migration requires an auto-commit connection");
+    }
+
+    try {
+      connection.setAutoCommit(false);
+      try {
+        validateCurrentSchema(connection, false, false);
+        validateVersionFourColumns(connection);
+        validateVersionFiveSchema(connection);
+        if (!findColumns(connection, "USERS").contains("avatar_media_id")) {
+          try (Statement statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE USERS ADD COLUMN avatar_media_id INTEGER");
+          }
+        }
+
+        validateCurrentSchema(connection, false, false);
+        validateVersionFourColumns(connection);
+        validateVersionFiveSchema(connection);
+        validateVersionSixSchema(connection);
         validateForeignKeyIntegrity(connection);
         setUserVersion(connection, CURRENT_SCHEMA_VERSION);
         connection.commit();

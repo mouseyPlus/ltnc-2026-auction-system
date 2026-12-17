@@ -134,6 +134,12 @@ public class ClientHandler implements Runnable, AutoCloseable {
         case GET_CURRENT_USER_PROFILE:
           handleGetCurrentUserProfile(requestId);
           break;
+        case UPDATE_CURRENT_USER_PROFILE:
+          handleUpdateCurrentUserProfile(requestId, payload);
+          break;
+        case CHANGE_PASSWORD:
+          handleChangePassword(requestId, payload);
+          break;
         case CREATE_ITEM:
           handleCreateItem(requestId, payload);
           break;
@@ -211,6 +217,31 @@ public class ClientHandler implements Runnable, AutoCloseable {
     }
 
     sendSafe(AuctionMessage.response(MessageType.USER_PROFILE, requestId, profile.toJson()));
+  }
+
+  private void handleUpdateCurrentUserProfile(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    String displayName = requireNonBlankString(payload, "displayName");
+    AuctionServiceGateway.UserProfile profile =
+        gateway.updateCurrentUserProfile(session.getUserId(), displayName);
+    sendSafe(AuctionMessage.response(MessageType.USER_PROFILE, requestId, profile.toJson()));
+  }
+
+  private void handleChangePassword(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    String currentPassword = requireNonBlankString(payload, "currentPassword");
+    String newPassword = requireNonBlankString(payload, "newPassword");
+    boolean changed =
+        gateway.changePassword(session.getUserId(), currentPassword, newPassword);
+    if (!changed) {
+      throw new AuctionServiceGateway.ServiceException(
+          AuctionMessage.ERR_CONFLICT, "Password was changed by another request.");
+    }
+
+    JsonObject responsePayload = new JsonObject();
+    responsePayload.addProperty("changed", true);
+    sendSafe(AuctionMessage.response(
+        MessageType.CHANGE_PASSWORD_RESULT, requestId, responsePayload));
   }
 
   private void handleCreateItem(String requestId, JsonObject payload)
