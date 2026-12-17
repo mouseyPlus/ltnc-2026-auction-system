@@ -93,12 +93,12 @@ class DatabaseInitializerVersionTest {
          ResultSet version =
              statement.executeQuery("PRAGMA user_version")) {
       assertTrue(version.next());
-      assertEquals(5, version.getInt(1));
+      assertEquals(6, version.getInt(1));
     }
   }
 
   @Test
-  void freshDatabaseInitializesAtVersionFive(@TempDir Path temporaryDirectory)
+  void freshDatabaseInitializesAtVersionSix(@TempDir Path temporaryDirectory)
       throws Exception {
     DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
 
@@ -107,23 +107,39 @@ class DatabaseInitializerVersionTest {
          ResultSet resultSet =
              statement.executeQuery("PRAGMA user_version")) {
       assertTrue(resultSet.next());
-      assertEquals(5, resultSet.getInt(1));
+      assertEquals(6, resultSet.getInt(1));
+      assertTrue(columnExists(statement, "ITEMS", "owner_name"));
+      assertTrue(columnExists(statement, "ITEMS", "owner_email"));
+      assertTrue(columnExists(statement, "ITEMS", "owner_phone"));
     }
 
     try (Connection connection = support.openConnection();
          Statement statement = connection.createStatement();
          ResultSet columns = statement.executeQuery("PRAGMA table_info(ITEMS)")) {
-      Set<String> newColumns = new LinkedHashSet<>();
+
+      Set<String> optionalTextColumns =
+              new LinkedHashSet<>();
+
+      Set<String> expectedColumns =
+              Set.of(
+                      "location",
+                      "image_path",
+                      "owner_name",
+                      "owner_email",
+                      "owner_phone");
+
       while (columns.next()) {
         String name = columns.getString("name");
-        if ("location".equals(name) || "image_path".equals(name)) {
-          newColumns.add(name);
+
+        if (expectedColumns.contains(name)) {
+          optionalTextColumns.add(name);
+
           assertEquals("TEXT", columns.getString("type"));
           assertEquals(0, columns.getInt("notnull"));
           assertNull(columns.getString("dflt_value"));
         }
       }
-      assertEquals(Set.of("location", "image_path"), newColumns);
+      assertEquals(expectedColumns, optionalTextColumns);
     }
   }
 
@@ -142,10 +158,116 @@ class DatabaseInitializerVersionTest {
          ResultSet resultSet =
              statement.executeQuery("PRAGMA user_version")) {
       assertTrue(resultSet.next());
-      assertEquals(5, resultSet.getInt(1));
+      assertEquals(6, resultSet.getInt(1));
     }
   }
 
+  @Test
+  void versionFiveMigrationBackfillsOwnerContactAndPreservesAuctionData(
+          @TempDir Path temporaryDirectory) throws Exception {
+
+    try (Connection connection =
+                 java.sql.DriverManager.getConnection(
+                         "jdbc:sqlite:"
+                                 + temporaryDirectory.resolve("version-five.db").toAbsolutePath());
+         Statement statement = connection.createStatement()) {
+
+      // Create a genuine V5 schema without the three V6 columns.
+      statement.executeUpdate(loadVersionFiveSchema());
+
+      // Insert the authenticated account.
+      statement.executeUpdate(
+              "INSERT INTO USERS (user_id, username, email, phone, password_hash, "
+                      + "display_name, created_at_utc) VALUES "
+                      + "(1, 'user1', 'user1@example.com', '0900000001', 'hash', "
+                      + "'User 1', '2026-01-01T00:00:00Z')");
+
+      // Insert an item without owner contact columns.
+      statement.executeUpdate(
+              "INSERT INTO ITEMS (item_id, owner_id, name, description, "
+                      + "location, image_path, category, created_at_utc, is_active) "
+                      + "VALUES "
+                      + "(10, 1, 'Item 10', 'Item description', 'Hanoi', "
+                      + "'item10.jpg', 'ART', '2026-01-01T00:00:00Z', 1)");
+
+      // Insert an existing auction.
+      statement.executeUpdate(
+              "INSERT INTO AUCTIONS (auction_id, item_id, seller_id, "
+                      + "starting_price_vnd, start_time_utc, end_time_utc, status) "
+                      + "VALUES "
+                      + "(20, 10, 1, 100, '2026-01-01T00:00:00Z', "
+                      + "'2026-01-02T00:00:00Z', 'FINISHED')");
+
+      // Insert an existing bid.
+      statement.executeUpdate(
+              "INSERT INTO BIDS (bid_id, auction_id, bidder_id, amount_vnd, "
+                      + "bid_time_utc) VALUES "
+                      + "(30, 20, 1, 300, '2026-01-01T12:00:00Z')");
+
+      statement.execute("PRAGMA user_version = 5");
+
+      // Run V5 -> V6 migration.
+      DatabaseInitializer.initialize(connection);
+
+      // Verify that owner_id is unchanged and contact information
+      // was backfilled from USERS.
+      try (ResultSet item =
+                   statement.executeQuery(
+                           "SELECT owner_id, owner_name, owner_email, owner_phone "
+                                   + "FROM ITEMS WHERE item_id = 10")) {
+
+        assertTrue(item.next());
+
+        assertEquals(1, item.getLong("owner_id"));
+        assertEquals("User 1", item.getString("owner_name"));
+        assertEquals("user1@example.com", item.getString("owner_email"));
+        assertEquals("0900000001", item.getString("owner_phone"));
+      }
+
+      // Verify that the existing auction is preserved.
+      try (ResultSet auction =
+                   statement.executeQuery(
+                           "SELECT auction_id, item_id, seller_id, status "
+                                   + "FROM AUCTIONS WHERE auction_id = 20")) {
+
+        assertTrue(auction.next());
+
+        assertEquals(20, auction.getLong("auction_id"));
+        assertEquals(10, auction.getLong("item_id"));
+        assertEquals(1, auction.getLong("seller_id"));
+        assertEquals("FINISHED", auction.getString("status"));
+      }
+
+      // Verify that the existing bid is preserved.
+      try (ResultSet bid =
+                   statement.executeQuery(
+                           "SELECT bid_id, auction_id, bidder_id, amount_vnd "
+                                   + "FROM BIDS WHERE bid_id = 30")) {
+
+        assertTrue(bid.next());
+
+        assertEquals(30, bid.getLong("bid_id"));
+        assertEquals(20, bid.getLong("auction_id"));
+        assertEquals(1, bid.getLong("bidder_id"));
+        assertEquals(300, bid.getLong("amount_vnd"));
+      }
+
+      // Verify that the database is now V6.
+      try (ResultSet version =
+                   statement.executeQuery("PRAGMA user_version")) {
+
+        assertTrue(version.next());
+        assertEquals(6, version.getInt(1));
+      }
+
+      // Verify foreign-key integrity.
+      try (ResultSet violations =
+                   statement.executeQuery("PRAGMA foreign_key_check")) {
+
+        assertFalse(violations.next());
+      }
+    }
+  }
   @Test
   void versionFourMigrationPreservesAuctionsAndBids(
       @TempDir Path temporaryDirectory) throws Exception {
@@ -199,7 +321,7 @@ class DatabaseInitializerVersionTest {
       }
       try (ResultSet version = statement.executeQuery("PRAGMA user_version")) {
         assertTrue(version.next());
-        assertEquals(5, version.getInt(1));
+        assertEquals(6, version.getInt(1));
       }
       try (ResultSet violations = statement.executeQuery("PRAGMA foreign_key_check")) {
         assertFalse(violations.next());
@@ -274,13 +396,13 @@ class DatabaseInitializerVersionTest {
 
       try (ResultSet version = statement.executeQuery("PRAGMA user_version")) {
         assertTrue(version.next());
-        assertEquals(5, version.getInt(1));
+        assertEquals(6, version.getInt(1));
       }
 
       DatabaseInitializer.initialize(connection);
       try (ResultSet version = statement.executeQuery("PRAGMA user_version")) {
         assertTrue(version.next());
-        assertEquals(5, version.getInt(1));
+        assertEquals(6, version.getInt(1));
       }
     }
   }
@@ -348,7 +470,7 @@ class DatabaseInitializerVersionTest {
       try (ResultSet versionResult =
                statement.executeQuery("PRAGMA user_version")) {
         assertTrue(versionResult.next());
-        assertEquals(5, versionResult.getInt(1));
+        assertEquals(6, versionResult.getInt(1));
       }
     }
   }
@@ -438,7 +560,7 @@ class DatabaseInitializerVersionTest {
       try (ResultSet version =
                statement.executeQuery("PRAGMA user_version")) {
         assertTrue(version.next());
-        assertEquals(5, version.getInt(1));
+        assertEquals(6, version.getInt(1));
       }
     }
   }
@@ -556,7 +678,7 @@ class DatabaseInitializerVersionTest {
       try (ResultSet version =
                statement.executeQuery("PRAGMA user_version")) {
         assertTrue(version.next());
-        assertEquals(5, version.getInt(1));
+        assertEquals(6, version.getInt(1));
       }
       try (ResultSet ownerIndex =
                statement.executeQuery(
@@ -766,7 +888,7 @@ class DatabaseInitializerVersionTest {
 
     try (Connection connection = support.openConnection();
          Statement statement = connection.createStatement()) {
-      statement.execute("PRAGMA user_version = 6");
+      statement.execute("PRAGMA user_version = 7");
 
       SQLException failure =
           assertThrows(
@@ -776,7 +898,7 @@ class DatabaseInitializerVersionTest {
       try (ResultSet resultSet =
                statement.executeQuery("PRAGMA user_version")) {
         assertTrue(resultSet.next());
-        assertEquals(6, resultSet.getInt(1));
+        assertEquals(7, resultSet.getInt(1));
       }
     }
   }
@@ -1018,43 +1140,72 @@ class DatabaseInitializerVersionTest {
     }
   }
 
-  private String loadSchema() throws IOException {
+  private String readSchemaResource() throws IOException {
     try (InputStream input =
-             getClass().getResourceAsStream("/db/schema.sql")) {
+                 getClass().getResourceAsStream("/db/schema.sql")) {
       if (input == null) {
         throw new IOException("Schema resource not found");
       }
-      String schema =
-          new String(input.readAllBytes(), StandardCharsets.UTF_8)
+
+      return new String(input.readAllBytes(), StandardCharsets.UTF_8)
               .replace("\r\n", "\n");
-      schema = removeMarkedSection(schema, "SESSION TABLE");
-      schema = removeMarkedSection(schema, "SESSION COLUMN");
-      schema = removeMarkedSection(schema, "SESSION FK");
-      schema = removeMarkedSection(schema, "SESSION OBJECTS");
-      return schema.replace(
-          "FOREIGN KEY (seller_id) REFERENCES USERS (user_id) ON DELETE RESTRICT,\n    );",
-          "FOREIGN KEY (seller_id) REFERENCES USERS (user_id) ON DELETE RESTRICT\n    );");
     }
   }
 
+  private String loadSchema() throws IOException {
+    String schema = readSchemaResource();
+
+    // Remove V5 additions to simulate schemas from versions 1-4.
+    schema = removeMarkedSection(schema, "SESSION TABLE");
+    schema = removeMarkedSection(schema, "SESSION COLUMN");
+    schema = removeMarkedSection(schema, "SESSION FK");
+    schema = removeMarkedSection(schema, "SESSION OBJECTS");
+
+    // Remove V6 additions to simulate schemas from versions 1-4.
+    schema =
+            removeMarkedSection(schema, "V6", "OWNER CONTACT COLUMNS");
+
+    return schema.replace(
+            "FOREIGN KEY (seller_id) REFERENCES USERS (user_id) ON DELETE RESTRICT,\n    );",
+            "FOREIGN KEY (seller_id) REFERENCES USERS (user_id) ON DELETE RESTRICT\n    );");
+  }
+
+  /**
+   * Loads the version 5 schema:
+   * keeps all V5 additions but removes V6 owner contact columns.
+   */
+  private String loadVersionFiveSchema() throws IOException {
+    return removeMarkedSection(
+            readSchemaResource(), "V6", "OWNER CONTACT COLUMNS");
+  }
+
   private String removeMarkedSection(String schema, String section)
-      throws IOException {
-    String startMarker = "-- V5 " + section + " START";
-    String endMarker = "-- V5 " + section + " END";
+          throws IOException {
+    return removeMarkedSection(schema, "V5", section);
+  }
+
+  private String removeMarkedSection(
+          String schema, String version, String section) throws IOException {
+    String startMarker = "-- " + version + " " + section + " START";
+    String endMarker = "-- " + version + " " + section + " END";
+
     int start = schema.indexOf(startMarker);
     int end = schema.indexOf(endMarker);
+
     if (start < 0 || end < start) {
-      throw new IOException("Version 5 schema markers missing for " + section);
+      throw new IOException(
+              version + " schema markers missing for " + section);
     }
+
     int afterEnd = schema.indexOf('\n', end);
     if (afterEnd < 0) {
       afterEnd = schema.length();
     } else {
       afterEnd++;
     }
+
     return schema.substring(0, start) + schema.substring(afterEnd);
   }
-
   private boolean tableExists(Statement statement, String tableName)
       throws SQLException {
     try (ResultSet resultSet =

@@ -15,7 +15,8 @@ public final class DatabaseInitializer {
 
   private static final String SCHEMA_RESOURCE = "/db/schema.sql";
   private static final int VERSION_FOUR = 4;
-  private static final int CURRENT_SCHEMA_VERSION = 5;
+  private static final int VERSION_FIVE = 5;
+  private static final int CURRENT_SCHEMA_VERSION = 6;
   private static final String SESSION_TABLE_SQL =
       """
       CREATE TABLE AUCTION_SESSIONS (
@@ -299,6 +300,7 @@ public final class DatabaseInitializer {
       migrateVersionTwoToThree(connection);
       migrateVersionThreeToFour(connection);
       migrateVersionFourToFive(connection);
+      migrateVersionFiveToSix(connection);
     } else if (version == 0) {
       boolean hasLegacyPaidStatus = hasLegacyPaidStatusConstraint(connection);
       boolean hasLegacyItemCategories =
@@ -313,6 +315,7 @@ public final class DatabaseInitializer {
       migrateVersionTwoToThree(connection);
       migrateVersionThreeToFour(connection);
       migrateVersionFourToFive(connection);
+      migrateVersionFiveToSix(connection);
     } else if (version == 2) {
       boolean hasLegacyItemCategories =
           hasLegacyItemsCategoryConstraint(connection);
@@ -323,17 +326,26 @@ public final class DatabaseInitializer {
       migrateVersionTwoToThree(connection);
       migrateVersionThreeToFour(connection);
       migrateVersionFourToFive(connection);
+      migrateVersionFiveToSix(connection);
     } else if (version == 3) {
       migrateVersionThreeToFour(connection);
       migrateVersionFourToFive(connection);
+      migrateVersionFiveToSix(connection);
     } else if (version == VERSION_FOUR) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
       migrateVersionFourToFive(connection);
+      migrateVersionFiveToSix(connection);
+    } else if (version == VERSION_FIVE) {
+      validateCurrentSchema(connection, false, false);
+      validateVersionFourColumns(connection);
+      validateVersionFiveSchema(connection);
+      migrateVersionFiveToSix(connection);
     } else if (version == CURRENT_SCHEMA_VERSION) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
       validateVersionFiveSchema(connection);
+      validateVersionSixSchema(connection);
     } else {
       throw incompatibleDatabase(
           "unsupported schema version " + version);
@@ -352,6 +364,7 @@ public final class DatabaseInitializer {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
       validateVersionFiveSchema(connection);
+      validateVersionSixSchema(connection);
       setUserVersion(connection, CURRENT_SCHEMA_VERSION);
       connection.commit();
     } catch (SQLException exception) {
@@ -583,6 +596,46 @@ public final class DatabaseInitializer {
         "session_id");
     validateSessionLookupIndex(connection);
     validateSessionTriggers(connection);
+  }
+  private static void validateVersionSixSchema(Connection connection)
+          throws SQLException {
+
+    Set<String> expectedColumns =
+            Set.of("owner_name", "owner_email", "owner_phone");
+
+    Set<String> validatedColumns = new LinkedHashSet<>();
+
+    try (Statement statement = connection.createStatement();
+         var resultSet = statement.executeQuery("PRAGMA table_info(ITEMS)")) {
+
+      while (resultSet.next()) {
+        String name = resultSet.getString("name");
+
+        if (expectedColumns.contains(name)) {
+          String type = resultSet.getString("type");
+
+          if (!"TEXT".equalsIgnoreCase(type)
+                  || resultSet.getInt("notnull") != 0
+                  || resultSet.getString("dflt_value") != null) {
+
+            throw incompatibleDatabase(
+                    "ITEMS."
+                            + name
+                            + " must be nullable TEXT without a default value");
+          }
+
+          validatedColumns.add(name);
+        }
+      }
+    }
+
+    Set<String> missingColumns = new LinkedHashSet<>(expectedColumns);
+    missingColumns.removeAll(validatedColumns);
+
+    if (!missingColumns.isEmpty()) {
+      throw incompatibleDatabase(
+              "ITEMS is missing required version 6 columns: " + missingColumns);
+    }
   }
 
   private static void validateSessionLookupIndex(Connection connection)
@@ -1011,12 +1064,101 @@ public final class DatabaseInitializer {
         validateVersionFourColumns(connection);
         validateVersionFiveSchema(connection);
         validateForeignKeyIntegrity(connection);
-        setUserVersion(connection, CURRENT_SCHEMA_VERSION);
+        setUserVersion(connection, VERSION_FIVE);
         connection.commit();
       } catch (SQLException failure) {
         rollback(connection, failure);
         throw failure;
       }
+    } finally {
+      connection.setAutoCommit(originalAutoCommit);
+    }
+  }
+  private static void migrateVersionFiveToSix(Connection connection)
+          throws SQLException {
+
+    boolean originalAutoCommit = connection.getAutoCommit();
+
+    if (!originalAutoCommit) {
+      throw new SQLException(
+              "Schema migration requires an auto-commit connection");
+    }
+
+    try {
+      connection.setAutoCommit(false);
+
+      try {
+        // Ensure that the existing database really has a valid V5 schema.
+        validateCurrentSchema(connection, false, false);
+        validateVersionFourColumns(connection);
+        validateVersionFiveSchema(connection);
+
+        Set<String> itemColumns = findColumns(connection, "ITEMS");
+
+        try (Statement statement = connection.createStatement()) {
+
+          // Add V6 columns only when they do not already exist.
+          if (!itemColumns.contains("owner_name")) {
+            statement.execute(
+                    "ALTER TABLE ITEMS ADD COLUMN owner_name TEXT");
+          }
+
+          if (!itemColumns.contains("owner_email")) {
+            statement.execute(
+                    "ALTER TABLE ITEMS ADD COLUMN owner_email TEXT");
+          }
+
+          if (!itemColumns.contains("owner_phone")) {
+            statement.execute(
+                    "ALTER TABLE ITEMS ADD COLUMN owner_phone TEXT");
+          }
+
+          // Backfill contact information for existing items.
+          // owner_id remains the authenticated account that created the item.
+          statement.executeUpdate(
+                  """
+                  UPDATE ITEMS
+                  SET
+                      owner_name = COALESCE(
+                          owner_name,
+                          (
+                              SELECT display_name
+                              FROM USERS
+                              WHERE USERS.user_id = ITEMS.owner_id
+                          )
+                      ),
+                      owner_email = COALESCE(
+                          owner_email,
+                          (
+                              SELECT email
+                              FROM USERS
+                              WHERE USERS.user_id = ITEMS.owner_id
+                          )
+                      ),
+                      owner_phone = COALESCE(
+                          owner_phone,
+                          (
+                              SELECT phone
+                              FROM USERS
+                              WHERE USERS.user_id = ITEMS.owner_id
+                          )
+                      )
+                  """);
+        }
+
+        // Validate the new schema and preserve foreign-key integrity.
+        validateVersionSixSchema(connection);
+        validateForeignKeyIntegrity(connection);
+
+        setUserVersion(connection, CURRENT_SCHEMA_VERSION);
+
+        connection.commit();
+
+      } catch (SQLException failure) {
+        rollback(connection, failure);
+        throw failure;
+      }
+
     } finally {
       connection.setAutoCommit(originalAutoCommit);
     }

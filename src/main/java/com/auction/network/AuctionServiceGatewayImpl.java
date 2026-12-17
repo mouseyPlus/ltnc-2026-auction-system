@@ -127,43 +127,83 @@ public class AuctionServiceGatewayImpl
 
   @Override
   public ItemSnapshot createItem(
-      long ownerId,
-      String name,
-      String description,
-      String category,
-      String location,
-      String imagePath)
-      throws ServiceException {
+          long ownerId,
+          String name,
+          String description,
+          String category,
+          String location,
+          String imagePath)
+          throws ServiceException {
+
+    // Backward-compatible: các luồng cũ không truyền thông tin liên hệ.
+    return createItem(
+            ownerId,
+            name,
+            description,
+            category,
+            location,
+            imagePath,
+            null,
+            null,
+            null);
+  }
+
+  @Override
+  public ItemSnapshot createItem(
+          long ownerId,
+          String name,
+          String description,
+          String category,
+          String location,
+          String imagePath,
+          String ownerName,
+          String ownerEmail,
+          String ownerPhone)
+          throws ServiceException {
 
     if (ownerId <= 0) {
       throw new ServiceException(
-          AuctionMessage.ERR_INVALID_REQUEST,
-          "ownerId must be positive");
+              AuctionMessage.ERR_INVALID_REQUEST,
+              "ownerId must be positive");
     }
+
     if (name == null || name.isBlank()) {
       throw new ServiceException(
-          AuctionMessage.ERR_INVALID_REQUEST,
-          "itemName must not be blank");
+              AuctionMessage.ERR_INVALID_REQUEST,
+              "itemName must not be blank");
     }
 
     ItemType itemType = parseItemType(category);
+
     try {
       Item item = ItemFactory.createItem(
-          null,
-          name.trim(),
-          ownerId,
-          normalizeOptional(description),
-          itemType,
-          Instant.now(),
-          true,
-          normalizeOptional(location),
-          normalizeOptional(imagePath));
+              null,
+              name.trim(),
+              ownerId,
+              normalizeOptional(description),
+              itemType,
+              Instant.now(),
+              true,
+              normalizeOptional(location),
+              normalizeOptional(imagePath));
+
+      // Lưu thông tin liên hệ trước khi gọi service và DAO.
+      item.setOwnerName(normalizeOptional(ownerName));
+      item.setOwnerEmail(normalizeOptional(ownerEmail));
+      item.setOwnerPhone(normalizeOptional(ownerPhone));
+
       Item created = auctionService.createItem(item);
+
       return toItemSnapshot(created);
+
     } catch (IllegalArgumentException e) {
-      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
+      throw new ServiceException(
+              AuctionMessage.ERR_INVALID_REQUEST,
+              e.getMessage());
     } catch (RuntimeException e) {
-      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
+      throw new ServiceException(
+              AuctionMessage.ERR_INTERNAL_ERROR,
+              e.getMessage());
     }
   }
 
@@ -516,15 +556,18 @@ public class AuctionServiceGatewayImpl
 
   private static ItemSnapshot toItemSnapshot(Item item) {
     return new ItemSnapshot(
-        item.getId(),
-        item.getOwnerId(),
-        item.getName(),
-        item.getDescription(),
-        item.getCategory().name(),
-        item.getLocation(),
-        item.getImagePath(),
-        item.getCreatedAtUtc().toString(),
-        item.isActive());
+            item.getId(),
+            item.getOwnerId(),
+            item.getName(),
+            item.getDescription(),
+            item.getCategory().name(),
+            item.getLocation(),
+            item.getImagePath(),
+            item.getOwnerName(),
+            item.getOwnerEmail(),
+            item.getOwnerPhone(),
+            item.getCreatedAtUtc().toString(),
+            item.isActive());
   }
 
   private AuctionSnapshot toAuctionSnapshot(Auction auction) {

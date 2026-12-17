@@ -1,5 +1,6 @@
 package com.auction.controller;
 
+import com.auction.network.AuctionServiceGateway;
 import javafx.fxml.FXML;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
@@ -78,6 +79,13 @@ public class SellReviewController {
   @FXML private TextField reviewEmailField;
   @FXML private ComboBox<String> reviewCountryCodeComboBox;
   @FXML private TextField reviewPhoneField;
+  @FXML private CheckBox reviewNotOwnerCheckBox;
+  @FXML private Label reviewStatusLabel;
+
+  private String accountFullName = "";
+  private String accountEmail = "";
+  private String accountPhone = "";
+  private boolean accountProfileLoaded;
 
   // Confirmation
   @FXML private CheckBox reviewConfirmationCheckBox;
@@ -88,9 +96,21 @@ public class SellReviewController {
     setupPhoneField();
 
     reviewConfirmationCheckBox.setSelected(false);
+    reviewNotOwnerCheckBox.setSelected(false);
 
     reviewPhoneField.setPromptText(
-        "Phone number without leading 0");
+            "Phone number without leading 0");
+
+    setContactFieldsEditable(false);
+
+    reviewNotOwnerCheckBox.selectedProperty().addListener(
+            (observable, oldValue, isNotOwner) -> {
+              setContactFieldsEditable(isNotOwner);
+
+              if (!isNotOwner && accountProfileLoaded) {
+                restoreAccountProfile();
+              }
+            });
   }
 
   private void setupCountryCodes() {
@@ -121,6 +141,148 @@ public class SellReviewController {
 
           return null;
         }));
+  }
+  /**
+   * Applies the authenticated user's profile as default contact details.
+   */
+  public void setAccountProfile(
+          AuctionServiceGateway.UserProfile profile) {
+
+    if (profile == null) {
+      throw new IllegalArgumentException("Profile must not be null.");
+    }
+
+    accountFullName = profile.displayName() == null
+            || profile.displayName().isBlank()
+            ? profile.username()
+            : profile.displayName();
+
+    accountEmail = profile.email();
+    accountPhone = profile.phone();
+
+    accountProfileLoaded = true;
+
+    if (!reviewNotOwnerCheckBox.isSelected()) {
+      restoreAccountProfile();
+    }
+  }
+
+  /** Restores the contact details from the authenticated user's profile. */
+  private void restoreAccountProfile() {
+    reviewFullNameField.setText(accountFullName);
+    reviewEmailField.setText(accountEmail);
+
+    populatePhoneFields(accountPhone);
+
+    setContactFieldsEditable(false);
+  }
+
+  /**
+   * Enables or locks the contact fields.
+   *
+   * @param editable whether the user may edit contact information
+   */
+  private void setContactFieldsEditable(boolean editable) {
+    reviewFullNameField.setEditable(editable);
+    reviewEmailField.setEditable(editable);
+    reviewPhoneField.setEditable(editable);
+
+    reviewCountryCodeComboBox.setDisable(!editable);
+  }
+
+  /**
+   * Splits a stored phone number into country code and national number.
+   * Domestic Vietnamese numbers beginning with 0 are converted to +84 format.
+   */
+  private void populatePhoneFields(String rawPhone) {
+    String normalized = rawPhone == null
+            ? ""
+            : rawPhone.trim().replaceAll("[\\s().-]", "");
+
+    if (normalized.startsWith("00")) {
+      normalized = "+" + normalized.substring(2);
+    }
+
+    String selectedCode = null;
+    String nationalNumber;
+
+    if (normalized.startsWith("+")) {
+      // Match the longest supported country code.
+      for (String code : reviewCountryCodeComboBox.getItems()) {
+        if (normalized.startsWith(code)
+                && (selectedCode == null
+                || code.length() > selectedCode.length())) {
+          selectedCode = code;
+        }
+      }
+
+      if (selectedCode == null) {
+        reviewCountryCodeComboBox.setValue(null);
+        reviewPhoneField.clear();
+        return;
+      }
+
+      nationalNumber = normalized.substring(selectedCode.length());
+
+    } else {
+      selectedCode = "+84";
+      nationalNumber = normalized.replaceAll("[^0-9]", "");
+
+      // Also accept phone numbers stored as 8490...
+      if (nationalNumber.startsWith("84")
+              && nationalNumber.length() > 9) {
+        nationalNumber = nationalNumber.substring(2);
+      }
+
+      // Convert 090... to 90...
+      if (nationalNumber.startsWith("0")) {
+        nationalNumber = nationalNumber.substring(1);
+      }
+    }
+
+    nationalNumber = nationalNumber.replaceAll("[^0-9]", "");
+
+    // Remove a domestic trunk prefix if stored after +84.
+    if ("+84".equals(selectedCode)
+            && nationalNumber.startsWith("0")) {
+      nationalNumber = nationalNumber.substring(1);
+    }
+
+    reviewCountryCodeComboBox.setValue(selectedCode);
+    reviewPhoneField.setText(nationalNumber);
+  }
+
+  public boolean hasAccountProfile() {
+    return accountProfileLoaded;
+  }
+
+  public boolean isNotOwnerSelected() {
+    return reviewNotOwnerCheckBox.isSelected();
+  }
+
+  /**
+   * Displays a status message below the contact information.
+   */
+  public void setStatusMessage(String message) {
+    if (message == null || message.isBlank()) {
+      reviewStatusLabel.setText("");
+      reviewStatusLabel.setVisible(false);
+      reviewStatusLabel.setManaged(false);
+      return;
+    }
+
+    reviewStatusLabel.setText(message);
+    reviewStatusLabel.setVisible(true);
+    reviewStatusLabel.setManaged(true);
+  }
+
+  /** Returns the contact phone in international format. */
+  public String getContactPhone() {
+    if (getCountryCode() == null) {
+      return "";
+    }
+
+    return getCountryCode() + getPhone();
   }
 
   /**
@@ -312,6 +474,9 @@ public class SellReviewController {
   }
 
   public String getValidationError() {
+    if (!accountProfileLoaded && !isNotOwnerSelected()) {
+      return "Unable to load your account profile. Please try again.";
+    }
     if (getFullName().isBlank()) {
       return "Please enter your full name.";
     }

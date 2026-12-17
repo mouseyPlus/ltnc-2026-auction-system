@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS ITEMS (
     description TEXT,
     location TEXT,
     image_path TEXT,
+    -- V6 OWNER CONTACT COLUMNS START
+    owner_name TEXT,
+    owner_email TEXT,
+    owner_phone TEXT,
+    -- V6 OWNER CONTACT COLUMNS END
     category TEXT NOT NULL CHECK (category IN ('JEWELRY', 'ART', 'VEHICLE')),
     created_at_utc TEXT NOT NULL,
     is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
