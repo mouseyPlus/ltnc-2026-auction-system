@@ -78,7 +78,6 @@ public class SellReviewController {
   @FXML private TextField reviewEmailField;
   @FXML private ComboBox<String> reviewCountryCodeComboBox;
   @FXML private TextField reviewPhoneField;
-  @FXML private CheckBox reviewNotOwnerCheckBox;
   @FXML private Label reviewStatusLabel;
 
   private String accountFullName = "";
@@ -95,21 +94,14 @@ public class SellReviewController {
     setupPhoneField();
 
     reviewConfirmationCheckBox.setSelected(false);
-    reviewNotOwnerCheckBox.setSelected(false);
 
     reviewPhoneField.setPromptText(
             "Phone number without leading 0");
 
-    setContactFieldsEditable(false);
-
-    reviewNotOwnerCheckBox.selectedProperty().addListener(
-            (observable, oldValue, isNotOwner) -> {
-              setContactFieldsEditable(isNotOwner);
-
-              if (!isNotOwner && accountProfileLoaded) {
-                restoreAccountProfile();
-              }
-            });
+    reviewFullNameField.setEditable(true);
+    reviewEmailField.setEditable(true);
+    reviewPhoneField.setEditable(true);
+    reviewCountryCodeComboBox.setDisable(false);
   }
 
   private void setupCountryCodes() {
@@ -162,9 +154,7 @@ public class SellReviewController {
 
     accountProfileLoaded = true;
 
-    if (!reviewNotOwnerCheckBox.isSelected()) {
-      restoreAccountProfile();
-    }
+    restoreAccountProfile();
   }
 
   /** Restores the contact details from the authenticated user's profile. */
@@ -173,21 +163,6 @@ public class SellReviewController {
     reviewEmailField.setText(accountEmail);
 
     populatePhoneFields(accountPhone);
-
-    setContactFieldsEditable(false);
-  }
-
-  /**
-   * Enables or locks the contact fields.
-   *
-   * @param editable whether the user may edit contact information
-   */
-  private void setContactFieldsEditable(boolean editable) {
-    reviewFullNameField.setEditable(editable);
-    reviewEmailField.setEditable(editable);
-    reviewPhoneField.setEditable(editable);
-
-    reviewCountryCodeComboBox.setDisable(!editable);
   }
 
   /**
@@ -259,10 +234,6 @@ public class SellReviewController {
    */
   public boolean hasAccountProfile() {
     return accountProfileLoaded;
-  }
-
-  public boolean isNotOwnerSelected() {
-    return reviewNotOwnerCheckBox.isSelected();
   }
 
   /**
@@ -491,28 +462,35 @@ public class SellReviewController {
    * @return the validation error message, or null if all fields are valid
    */
   public String getValidationError() {
-    if (!accountProfileLoaded && !isNotOwnerSelected()) {
-      return "Unable to load your account profile. Please try again.";
-    }
-    if (getFullName().isBlank()) {
+    return validateContactAndConfirmation(
+        getFullName(), getEmail(), getCountryCode(), getPhone(), isConfirmed());
+  }
+
+  static String validateContactAndConfirmation(
+      String fullName,
+      String email,
+      String countryCode,
+      String phone,
+      boolean confirmed) {
+    if (fullName.isBlank()) {
       return "Please enter your full name.";
     }
 
-    if (!getEmail().matches(
+    if (!email.matches(
         "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
       return "Please enter a valid email address.";
     }
 
-    if (getCountryCode() == null) {
+    if (countryCode == null) {
       return "Please select your country code.";
     }
 
-    if (!isPhoneValid()) {
+    if (!isPhoneValid(countryCode, phone)) {
       return "Please enter a valid phone number "
           + "for the selected country code.";
     }
 
-    if (!isConfirmed()) {
+    if (!confirmed) {
       return "Please confirm your submission.";
     }
 
@@ -523,11 +501,8 @@ public class SellReviewController {
     return getValidationError() == null;
   }
 
-  private boolean isPhoneValid() {
-    String countryCode = getCountryCode();
-    String phone = getPhone();
-
-    if (countryCode == null || phone.isBlank()) {
+  private static boolean isPhoneValid(String countryCode, String phone) {
+    if (countryCode == null || phone == null || phone.isBlank()) {
       return false;
     }
 

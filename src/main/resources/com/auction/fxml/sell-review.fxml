@@ -261,17 +261,6 @@
             <Font name="Inter 18pt Regular" size="14.0" />
          </font>
       </Label>
-      <CheckBox fx:id="reviewNotOwnerCheckBox"
-                mnemonicParsing="false"
-                style="-fx-label-padding: 0 0 0 8;"
-                styleClass="sell-confirmation-checkbox"
-                text="Tôi không phải chủ sở hữu"
-                textFill="#171717">
-         <cursor>
-            <Cursor fx:constant="HAND" />
-         </cursor>
-      </CheckBox>
-
       <Label fx:id="reviewStatusLabel"
              text=""
              textFill="#666666"
