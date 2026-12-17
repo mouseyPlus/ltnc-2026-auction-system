@@ -14,6 +14,11 @@ public enum MessageType {
   GET_CURRENT_USER_PROFILE, // lấy thông tin tài khoản đang đăng nhập
   UPDATE_CURRENT_USER_PROFILE, // cập nhật hồ sơ người dùng đang đăng nhập
   CHANGE_PASSWORD,          // đổi mật khẩu tài khoản đang đăng nhập
+  START_MEDIA_UPLOAD,       // bắt đầu tải ảnh lên
+  APPEND_MEDIA_CHUNK,       // tải một phần dữ liệu ảnh lên
+  COMPLETE_MEDIA_UPLOAD,    // hoàn tất tải ảnh lên
+  GET_ITEM_MEDIA_GALLERY,   // lấy thư viện ảnh của vật phẩm
+  DOWNLOAD_MEDIA_CHUNK,     // tải một phần dữ liệu ảnh
   CREATE_ITEM,              // tạo vật phẩm đấu giá
   CREATE_AUCTION,           // tạo phiên đấu giá
   GET_AUCTION,              // xem thông tin phiên đấu giá
@@ -28,6 +33,11 @@ public enum MessageType {
   AUTH_RESULT,              // báo đăng nhập thành công, hay sai mật khẩu/ tài khoản
   USER_PROFILE,     // trả về thông tin hồ sơ người dùng hiện tại
   CHANGE_PASSWORD_RESULT,   // báo đổi mật khẩu thành công
+  MEDIA_UPLOAD_STARTED,     // trả về thông tin upload mới
+  MEDIA_CHUNK_APPENDED,     // xác nhận offset đã lưu
+  MEDIA_UPLOAD_COMPLETED,   // trả về metadata ảnh đã xác minh
+  ITEM_MEDIA_GALLERY,       // trả về metadata ảnh theo thứ tự thư viện
+  MEDIA_CHUNK_DOWNLOADED,   // trả về một phần dữ liệu ảnh đã mã hóa Base64
   ITEM_CREATED,             // trả về vật phẩm vừa tạo kèm thông tin owner
   AUCTION_CREATED,          // trả về phiên đấu giá vừa tạo
   AUCTION_STATE,            // trả về trạng thái, thông tin đấu giá

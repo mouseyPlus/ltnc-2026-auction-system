@@ -8,6 +8,7 @@ import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Socket;
+import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -120,6 +121,14 @@ public class ClientHandler implements Runnable, AutoCloseable {
         handleListAuctionSessions(requestId);
         return;
       }
+      if (type == MessageType.GET_ITEM_MEDIA_GALLERY) {
+        handleGetItemMediaGallery(requestId, payload);
+        return;
+      }
+      if (type == MessageType.DOWNLOAD_MEDIA_CHUNK) {
+        handleDownloadMediaChunk(requestId, payload);
+        return;
+      }
 
       // Chặn toàn bộ thao tác cần xác thực bên dưới
       if (!session.isAuthenticated()) {
@@ -139,6 +148,15 @@ public class ClientHandler implements Runnable, AutoCloseable {
           break;
         case CHANGE_PASSWORD:
           handleChangePassword(requestId, payload);
+          break;
+        case START_MEDIA_UPLOAD:
+          handleStartMediaUpload(requestId, payload);
+          break;
+        case APPEND_MEDIA_CHUNK:
+          handleAppendMediaChunk(requestId, payload);
+          break;
+        case COMPLETE_MEDIA_UPLOAD:
+          handleCompleteMediaUpload(requestId, payload);
           break;
         case CREATE_ITEM:
           handleCreateItem(requestId, payload);
@@ -244,6 +262,118 @@ public class ClientHandler implements Runnable, AutoCloseable {
         MessageType.CHANGE_PASSWORD_RESULT, requestId, responsePayload));
   }
 
+  private void handleStartMediaUpload(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    if (!requireMediaUploadRole(requestId)) {
+      return;
+    }
+    long expectedSizeBytes = requireLong(payload, "expectedSizeBytes");
+    AuctionServiceGateway.MediaUploadSession upload =
+        gateway.startMediaUpload(session.getUserId(), expectedSizeBytes);
+    sendSafe(AuctionMessage.mediaUploadStarted(
+        requestId,
+        upload.mediaId(),
+        upload.uploadId(),
+        upload.expectedSizeBytes(),
+        upload.nextOffset()));
+  }
+
+  private void handleAppendMediaChunk(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    if (!requireMediaUploadRole(requestId)) {
+      return;
+    }
+    String uploadId = requireNonBlankString(payload, "uploadId");
+    long byteOffset = requireLong(payload, "byteOffset");
+    String dataBase64 = requireNonBlankString(payload, "dataBase64");
+    int maxEncodedLength = ((24 * 1024 + 2) / 3) * 4;
+    if (dataBase64.length() > maxEncodedLength) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Encoded media chunk is too large.");
+    }
+    byte[] bytes;
+    try {
+      bytes = Base64.getDecoder().decode(dataBase64);
+    } catch (IllegalArgumentException malformedBase64) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Media chunk Base64 is invalid.");
+    }
+    if (bytes.length == 0 || bytes.length > 24 * 1024
+        || !Base64.getEncoder().encodeToString(bytes).equals(dataBase64)) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Media chunk size or Base64 encoding is invalid.");
+    }
+    AuctionServiceGateway.MediaChunkProgress progress =
+        gateway.appendMediaChunk(session.getUserId(), uploadId, byteOffset, bytes);
+    sendSafe(AuctionMessage.mediaChunkAppended(
+        requestId, progress.uploadId(), progress.nextOffset()));
+  }
+
+  private void handleCompleteMediaUpload(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    if (!requireMediaUploadRole(requestId)) {
+      return;
+    }
+    String uploadId = requireNonBlankString(payload, "uploadId");
+    AuctionServiceGateway.CompletedMedia completed =
+        gateway.completeMediaUpload(session.getUserId(), uploadId);
+    sendSafe(AuctionMessage.mediaUploadCompleted(
+        requestId,
+        completed.mediaId(),
+        completed.uploadId(),
+        completed.sizeBytes(),
+        completed.contentType(),
+        completed.sha256()));
+  }
+
+  private void handleGetItemMediaGallery(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    long itemId = requireLong(payload, "itemId");
+    Long userId = session.isAuthenticated() ? session.getUserId() : null;
+    String role = session.isAuthenticated() ? session.getRole() : null;
+    List<AuctionServiceGateway.GalleryMedia> gallery =
+        gateway.getItemMediaGallery(itemId, userId, role);
+    JsonArray media = new JsonArray();
+    for (AuctionServiceGateway.GalleryMedia entry : gallery) {
+      JsonObject item = new JsonObject();
+      item.addProperty("mediaId", entry.mediaId());
+      item.addProperty("position", entry.position());
+      item.addProperty("isCover", entry.isCover());
+      item.addProperty("contentType", entry.contentType());
+      item.addProperty("sizeBytes", entry.sizeBytes());
+      item.addProperty("sha256", entry.sha256());
+      media.add(item);
+    }
+    sendSafe(AuctionMessage.itemMediaGallery(requestId, media));
+  }
+
+  private void handleDownloadMediaChunk(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    long mediaId = requireLong(payload, "mediaId");
+    long offset = requireLong(payload, "offset");
+    Long userId = session.isAuthenticated() ? session.getUserId() : null;
+    String role = session.isAuthenticated() ? session.getRole() : null;
+    AuctionServiceGateway.MediaDownloadChunk chunk =
+        gateway.downloadMediaChunk(mediaId, offset, userId, role);
+    AuctionMessage response = AuctionMessage.mediaChunkDownloaded(
+        requestId, chunk.mediaId(), chunk.offset(), chunk.nextOffset(), chunk.data());
+    // Encoding here applies the same actual UTF-8 envelope limit as all other responses.
+    codec.encode(response);
+    sendSafe(response);
+  }
+
+  private boolean requireMediaUploadRole(String requestId) {
+    String role = session.getRole();
+    if ("SELLER".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role)) {
+      return true;
+    }
+    sendSafe(AuctionMessage.error(
+        requestId,
+        AuctionMessage.ERR_FORBIDDEN,
+        "Only SELLER or ADMIN can upload media."));
+    return false;
+  }
+
   private void handleCreateItem(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
     String role = session.getRole();
@@ -254,7 +384,6 @@ public class ClientHandler implements Runnable, AutoCloseable {
           "Only SELLER or ADMIN can create items."));
       return;
     }
-
     String name = requireNonBlankString(payload, "name");
     String category = requireNonBlankString(payload, "category");
     String description = optionalString(payload, "description");

@@ -1,0 +1,631 @@
+package com.auction.network;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.auction.database.AuctionDAO;
+import com.auction.database.BidDAO;
+import com.auction.database.ConnectionProvider;
+import com.auction.database.DatabaseInitializer;
+import com.auction.database.ItemDAO;
+import com.auction.database.ItemMediaDAO;
+import com.auction.database.MediaDAO;
+import com.auction.database.UserDAO;
+import com.auction.enums.Role;
+import com.auction.model.User;
+import com.auction.service.AuctionScheduler;
+import com.auction.service.AuctionService;
+import com.auction.service.AuctionServiceImplement;
+import com.auction.service.AuthenticationService;
+import com.auction.service.AuthenticationServiceImpl;
+import com.auction.service.MediaStorageService;
+import com.auction.service.PasswordHasher;
+import com.google.gson.JsonObject;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+@Timeout(value = 30, unit = TimeUnit.SECONDS)
+class MediaUploadNetworkTest {
+  private static final String PASSWORD = "MediaTest@2026";
+
+  @TempDir
+  Path temporaryDirectory;
+
+  private final List<AuctionClient> clients = new ArrayList<>();
+  private ConnectionProvider provider;
+  private MediaDAO mediaDao;
+  private ItemMediaDAO itemMediaDao;
+  private Path storageRoot;
+  private AuctionServer server;
+  private AuctionScheduler scheduler;
+  private long sellerOneId;
+  private long sellerTwoId;
+
+  @BeforeEach
+  void setUp() throws Exception {
+    Path databaseFile = temporaryDirectory.resolve("media-upload-network.db");
+    String jdbcUrl = "jdbc:sqlite:" + databaseFile.toAbsolutePath();
+    provider = () -> {
+      Connection connection = DriverManager.getConnection(jdbcUrl);
+      try (Statement statement = connection.createStatement()) {
+        statement.execute("PRAGMA foreign_keys = ON");
+      }
+      return connection;
+    };
+    try (Connection connection = provider.getConnection()) {
+      DatabaseInitializer.initialize(connection);
+    }
+
+    UserDAO userDao = new UserDAO(provider);
+    mediaDao = new MediaDAO(provider);
+    sellerOneId = seedUser(userDao, "seller-one", "seller-one@example.test", "0901000001");
+    sellerTwoId = seedUser(userDao, "seller-two", "seller-two@example.test", "0901000002");
+    seedUser(userDao, "bidder", "bidder@example.test", "0901000003", Set.of(Role.BIDDER));
+
+    AuctionDAO auctionDao = new AuctionDAO(provider);
+    BidDAO bidDao = new BidDAO(provider);
+    ItemDAO itemDao = new ItemDAO(provider);
+    itemMediaDao = new ItemMediaDAO(provider);
+    AuthenticationService authService = new AuthenticationServiceImpl(userDao);
+    AuctionService auctionService = new AuctionServiceImplement(auctionDao, bidDao, itemDao);
+    scheduler = new AuctionScheduler(auctionService, auctionDao);
+    storageRoot = temporaryDirectory.resolve("isolated-media");
+    MediaStorageService storage = new MediaStorageService(mediaDao, provider, storageRoot);
+    storage.recover();
+    AuctionServiceGateway gateway =
+        new AuctionServiceGatewayImpl(auctionService, authService, scheduler, storage);
+    server = new AuctionServer(0, gateway);
+    server.start();
+  }
+
+  @AfterEach
+  void tearDown() {
+    clients.forEach(AuctionClient::close);
+    if (server != null) {
+      server.stop();
+    }
+    if (scheduler != null) {
+      scheduler.close();
+    }
+  }
+
+  @Test
+  void clientUploadsImageThroughTcpAndServerPersistsReadyObject() throws Exception {
+    AuctionClient seller = newClient();
+    authenticate(seller, "seller-one");
+    byte[] image = pngImage();
+
+    AuctionClient.CompletedMedia completed = seller.uploadMedia(image);
+
+    MediaDAO.MediaRecord stored = mediaDao.findById(completed.mediaId()).orElseThrow();
+    Path finalObject = storageRoot.resolve("objects").resolve(stored.storageKey() + ".media");
+    assertEquals("READY", stored.state());
+    assertEquals("image/png", completed.contentType());
+    assertEquals(image.length, completed.sizeBytes());
+    assertTrue(Files.isRegularFile(finalObject));
+    assertTrue(java.util.Arrays.equals(image, Files.readAllBytes(finalObject)));
+    assertFalse(Files.exists(
+        storageRoot.resolve("staging").resolve(completed.uploadId() + ".part")));
+  }
+
+  @Test
+  void unauthenticatedAndOtherOwnersCannotUseUploads() throws Exception {
+    AuctionClient unauthenticated = newClient();
+    AuctionClient.MediaUploadException unauthenticatedFailure =
+        assertThrows(
+            AuctionClient.MediaUploadException.class,
+            () -> unauthenticated.startMediaUpload(64));
+    assertEquals(AuctionMessage.ERR_UNAUTHENTICATED, unauthenticatedFailure.getErrorCode());
+    AuctionClient.MediaUploadException unauthenticatedAppend = assertThrows(
+        AuctionClient.MediaUploadException.class,
+        () -> unauthenticated.appendMediaChunk(
+            "123e4567-e89b-12d3-a456-426614174000", 0, new byte[] {1}));
+    AuctionClient.MediaUploadException unauthenticatedComplete = assertThrows(
+        AuctionClient.MediaUploadException.class,
+        () -> unauthenticated.completeMediaUpload("123e4567-e89b-12d3-a456-426614174000"));
+    assertEquals(AuctionMessage.ERR_UNAUTHENTICATED, unauthenticatedAppend.getErrorCode());
+    assertEquals(AuctionMessage.ERR_UNAUTHENTICATED, unauthenticatedComplete.getErrorCode());
+
+    AuctionClient owner = newClient();
+    AuctionClient otherSeller = newClient();
+    authenticate(owner, "seller-one");
+    authenticate(otherSeller, "seller-two");
+    JsonObject spoofedOwnerPayload = new JsonObject();
+    spoofedOwnerPayload.addProperty("expectedSizeBytes", 4);
+    spoofedOwnerPayload.addProperty("uploadedByUserId", sellerTwoId);
+    AuctionMessage started = owner.sendAndAwait(
+        AuctionMessage.request(
+            MessageType.START_MEDIA_UPLOAD, owner.nextRequestId(), spoofedOwnerPayload),
+        5,
+        TimeUnit.SECONDS);
+    AuctionClient.MediaUploadSession upload = new AuctionClient.MediaUploadSession(
+        started.getPayload().get("mediaId").getAsLong(),
+        started.getPayload().get("uploadId").getAsString(),
+        started.getPayload().get("expectedSizeBytes").getAsLong(),
+        started.getPayload().get("nextOffset").getAsLong());
+    assertEquals(
+        sellerOneId,
+        mediaDao.findByUploadId(upload.uploadId()).orElseThrow().uploadedByUserId());
+
+    AuctionClient.MediaUploadException appendFailure =
+        assertThrows(
+            AuctionClient.MediaUploadException.class,
+            () -> otherSeller.appendMediaChunk(
+                upload.uploadId(), 0, new byte[] {1, 2, 3, 4}));
+    AuctionClient.MediaUploadException completeFailure =
+        assertThrows(
+            AuctionClient.MediaUploadException.class,
+            () -> otherSeller.completeMediaUpload(upload.uploadId()));
+    assertEquals(AuctionMessage.ERR_FORBIDDEN, appendFailure.getErrorCode());
+    assertEquals(AuctionMessage.ERR_FORBIDDEN, completeFailure.getErrorCode());
+    assertEquals(
+        "PENDING",
+        mediaDao.findByUploadId(upload.uploadId()).orElseThrow().state());
+  }
+
+  @Test
+  void authenticatedBidderCannotStartMediaUploads() throws Exception {
+    AuctionClient bidder = newClient();
+    authenticate(bidder, "bidder");
+
+    AuctionClient.MediaUploadException failure = assertThrows(
+        AuctionClient.MediaUploadException.class,
+        () -> bidder.startMediaUpload(16));
+
+    assertEquals(AuctionMessage.ERR_FORBIDDEN, failure.getErrorCode());
+  }
+
+  @Test
+  void clientSplitsChunksAndServerAcknowledgesOnlyCommittedProgress() throws Exception {
+    AuctionClient seller = newClient();
+    authenticate(seller, "seller-one");
+    byte[] image = pngImage(256, 256);
+
+    AuctionClient.CompletedMedia completed = seller.uploadMedia(image);
+
+    MediaDAO.MediaRecord stored = mediaDao.findById(completed.mediaId()).orElseThrow();
+    assertEquals("READY", stored.state());
+    try (Connection connection = provider.getConnection();
+         var query = connection.prepareStatement(
+             "SELECT byte_offset, byte_length FROM MEDIA_UPLOAD_CHUNKS "
+                 + "WHERE media_id = ? ORDER BY byte_offset")) {
+      query.setLong(1, stored.mediaId());
+      try (var chunks = query.executeQuery()) {
+        long expectedOffset = 0;
+        int chunkCount = 0;
+        while (chunks.next()) {
+          assertEquals(expectedOffset, chunks.getLong("byte_offset"));
+          int length = chunks.getInt("byte_length");
+          assertTrue(length > 0 && length <= MediaDAO.MAX_CHUNK_BYTES);
+          expectedOffset += length;
+          chunkCount++;
+        }
+        assertTrue(chunkCount > 1);
+        assertEquals(image.length, expectedOffset);
+      }
+    }
+  }
+
+  @Test
+  void exactChunkRetryReturnsProgressButConflictingAndInvalidOffsetsFail() throws Exception {
+    AuctionClient seller = newClient();
+    authenticate(seller, "seller-one");
+    AuctionClient.MediaUploadSession upload = seller.startMediaUpload(8);
+    byte[] chunk = new byte[] {1, 2, 3, 4};
+
+    assertEquals(4, seller.appendMediaChunk(upload.uploadId(), 0, chunk).nextOffset());
+    assertEquals(4, seller.appendMediaChunk(upload.uploadId(), 0, chunk).nextOffset());
+    AuctionClient.MediaUploadException conflict = assertThrows(
+        AuctionClient.MediaUploadException.class,
+        () -> seller.appendMediaChunk(upload.uploadId(), 0, new byte[] {4, 3, 2, 1}));
+    assertEquals(AuctionMessage.ERR_CONFLICT, conflict.getErrorCode());
+    AuctionClient.MediaUploadException gap = assertThrows(
+        AuctionClient.MediaUploadException.class,
+        () -> seller.appendMediaChunk(upload.uploadId(), 6, chunk));
+    assertEquals(AuctionMessage.ERR_INVALID_REQUEST, gap.getErrorCode());
+    assertEquals(
+        4,
+        mediaDao.findByUploadId(upload.uploadId()).orElseThrow().nextOffset());
+  }
+
+  @Test
+  void invalidImageCompletionReturnsSanitizedErrorAndKeepsUploadPending() throws Exception {
+    AuctionClient seller = newClient();
+    authenticate(seller, "seller-one");
+    byte[] invalidImage = new byte[] {1, 2, 3, 4};
+    AuctionClient.MediaUploadSession upload = seller.startMediaUpload(invalidImage.length);
+    seller.appendMediaChunk(upload.uploadId(), 0, invalidImage);
+
+    AuctionClient.MediaUploadException failure = assertThrows(
+        AuctionClient.MediaUploadException.class,
+        () -> seller.completeMediaUpload(upload.uploadId()));
+
+    assertEquals(AuctionMessage.ERR_INVALID_REQUEST, failure.getErrorCode());
+    assertFalse(failure.getMessage().contains(storageRoot.toString()));
+    assertFalse(failure.getMessage().toLowerCase().contains("sql"));
+    assertEquals(
+        "PENDING",
+        mediaDao.findByUploadId(upload.uploadId()).orElseThrow().state());
+    assertTrue(Files.isRegularFile(
+        storageRoot.resolve("staging").resolve(upload.uploadId() + ".part")));
+  }
+
+  @Test
+  void tcpCompletionRetryReturnsTheSameReadyMetadataWithCorrelation() throws Exception {
+    AuctionClient seller = newClient();
+    authenticate(seller, "seller-one");
+    byte[] image = pngImage();
+    AuctionClient.MediaUploadSession upload = seller.startMediaUpload(image.length);
+    seller.appendMediaChunk(upload.uploadId(), 0, image);
+    AuctionClient.CompletedMedia completed = seller.completeMediaUpload(upload.uploadId());
+    String retryRequestId = seller.nextRequestId();
+
+    AuctionMessage retry = seller.sendAndAwait(
+        AuctionMessage.completeMediaUpload(retryRequestId, upload.uploadId()),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.MEDIA_UPLOAD_COMPLETED, retry.getType());
+    assertEquals(retryRequestId, retry.getRequestId());
+    assertEquals(completed.mediaId(), retry.getPayload().get("mediaId").getAsLong());
+    assertEquals(upload.uploadId(), retry.getPayload().get("uploadId").getAsString());
+    assertEquals(completed.sizeBytes(), retry.getPayload().get("sizeBytes").getAsLong());
+    assertEquals(completed.contentType(), retry.getPayload().get("contentType").getAsString());
+    assertEquals(completed.sha256(), retry.getPayload().get("sha256").getAsString());
+
+    AuctionClient otherSeller = newClient();
+    authenticate(otherSeller, "seller-two");
+    AuctionClient.MediaUploadException forbidden = assertThrows(
+        AuctionClient.MediaUploadException.class,
+        () -> otherSeller.completeMediaUpload(upload.uploadId()));
+    assertEquals(AuctionMessage.ERR_FORBIDDEN, forbidden.getErrorCode());
+  }
+
+  @Test
+  void malformedBase64IsRejectedWithoutClosingTheConnection() throws Exception {
+    AuctionClient seller = newClient();
+    authenticate(seller, "seller-one");
+    JsonObject payload = new JsonObject();
+    payload.addProperty("uploadId", "123e4567-e89b-12d3-a456-426614174000");
+    payload.addProperty("byteOffset", 0);
+    payload.addProperty("dataBase64", "%%%");
+
+    AuctionMessage response = seller.sendAndAwait(
+        AuctionMessage.request(MessageType.APPEND_MEDIA_CHUNK, seller.nextRequestId(), payload),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, response.getType());
+    assertEquals(AuctionMessage.ERR_INVALID_REQUEST,
+        response.getPayload().get("code").getAsString());
+    assertTrue(seller.startMediaUpload(4).nextOffset() == 0);
+  }
+
+  @Test
+  void publicAuctionGalleryCanBeDownloadedByUnauthenticatedClientInOrder() throws Exception {
+    AuctionClient seller = newClient();
+    authenticate(seller, "seller-one");
+    byte[] coverBytes = pngImage(48, 48);
+    byte[] secondBytes = pngImage(256, 256);
+    byte[] thirdBytes = pngImage(32, 24);
+    AuctionClient.CompletedMedia cover = seller.uploadMedia(coverBytes);
+    AuctionClient.CompletedMedia second = seller.uploadMedia(secondBytes);
+    AuctionClient.CompletedMedia third = seller.uploadMedia(thirdBytes);
+    long itemId = createItemWithGallery(
+        sellerOneId, List.of(cover, second, third), cover.mediaId(), true);
+
+    AuctionClient publicClient = newClient();
+    List<AuctionClient.MediaMetadata> gallery =
+        publicClient.getItemMediaGallery(itemId);
+
+    assertEquals(3, gallery.size());
+    assertEquals(List.of(cover.mediaId(), second.mediaId(), third.mediaId()),
+        gallery.stream().map(AuctionClient.MediaMetadata::mediaId).toList());
+    assertTrue(gallery.get(0).isCover());
+    assertFalse(gallery.get(1).isCover());
+    assertTrue(gallery.get(1).sizeBytes() > 24 * 1024);
+    assertTrue(gallery.get(0).sha256().equals(cover.sha256()));
+
+    AuctionClient.DownloadedMedia downloadedCover = publicClient.downloadMedia(gallery.get(0));
+    AuctionClient.DownloadedMedia downloadedSecond = publicClient.downloadMedia(gallery.get(1));
+    AuctionClient.DownloadedMedia downloadedThird = publicClient.downloadMedia(gallery.get(2));
+    assertTrue(java.util.Arrays.equals(coverBytes, downloadedCover.bytes()));
+    assertTrue(java.util.Arrays.equals(secondBytes, downloadedSecond.bytes()));
+    assertTrue(java.util.Arrays.equals(thirdBytes, downloadedThird.bytes()));
+    assertEquals(second.sha256(), downloadedSecond.metadata().sha256());
+  }
+
+  @Test
+  void galleryAccessIsAuthorizedForTheRequestedItem() throws Exception {
+    AuctionClient owner = newClient();
+    AuctionClient otherSeller = newClient();
+    AuctionClient publicClient = newClient();
+    authenticate(owner, "seller-one");
+    authenticate(otherSeller, "seller-two");
+
+    AuctionClient.CompletedMedia shared = owner.uploadMedia(pngImage(48, 48));
+    AuctionClient.CompletedMedia publicSecond = owner.uploadMedia(pngImage(49, 49));
+    AuctionClient.CompletedMedia publicThird = owner.uploadMedia(pngImage(50, 50));
+    AuctionClient.CompletedMedia privateSecond = owner.uploadMedia(pngImage(51, 51));
+    AuctionClient.CompletedMedia privateThird = owner.uploadMedia(pngImage(52, 52));
+    long publicItemId = createItemWithGallery(
+        sellerTwoId, List.of(shared, publicSecond, publicThird), shared.mediaId(), true);
+    long privateItemId = createItemWithGallery(
+        sellerOneId, List.of(shared, privateSecond, privateThird), shared.mediaId(), false);
+
+    List<AuctionClient.MediaMetadata> publicGallery =
+        publicClient.getItemMediaGallery(publicItemId);
+    assertEquals(3, publicGallery.size());
+    AuctionClient.MediaMetadata sharedMetadata = publicGallery.get(0);
+    assertTrue(java.util.Arrays.equals(
+        owner.downloadMedia(metadata(shared)).bytes(),
+        publicClient.downloadMedia(sharedMetadata).bytes()));
+
+    AuctionClient.MediaUploadException publicPrivateGalleryFailure = assertThrows(
+        AuctionClient.MediaUploadException.class,
+        () -> publicClient.getItemMediaGallery(privateItemId));
+    assertEquals(AuctionMessage.ERR_NOT_FOUND,
+        publicPrivateGalleryFailure.getErrorCode());
+    assertEquals(3, owner.getItemMediaGallery(privateItemId).size());
+    AuctionClient.MediaUploadException otherSellerFailure = assertThrows(
+        AuctionClient.MediaUploadException.class,
+        () -> otherSeller.getItemMediaGallery(privateItemId));
+    assertEquals(AuctionMessage.ERR_NOT_FOUND, otherSellerFailure.getErrorCode());
+  }
+
+  @Test
+  void privateMediaIsReadableOnlyByOwnerAndPublicAccessRequiresPublicAttachment()
+      throws Exception {
+    AuctionClient owner = newClient();
+    AuctionClient otherSeller = newClient();
+    AuctionClient publicClient = newClient();
+    authenticate(owner, "seller-one");
+    authenticate(otherSeller, "seller-two");
+
+    byte[] ownBytes = pngImage(80, 80);
+    AuctionClient.CompletedMedia ownMedia = owner.uploadMedia(ownBytes);
+    AuctionClient.MediaMetadata ownMetadata = metadata(ownMedia);
+    assertTrue(java.util.Arrays.equals(ownBytes, owner.downloadMedia(ownMetadata).bytes()));
+    assertEquals(AuctionMessage.ERR_NOT_FOUND,
+        assertThrows(AuctionClient.MediaUploadException.class,
+            () -> publicClient.downloadMediaChunk(ownMedia.mediaId(), 0)).getErrorCode());
+    assertEquals(AuctionMessage.ERR_NOT_FOUND,
+        assertThrows(AuctionClient.MediaUploadException.class,
+            () -> otherSeller.downloadMediaChunk(ownMedia.mediaId(), 0)).getErrorCode());
+
+    byte[] hiddenOneBytes = pngImage(30, 30);
+    AuctionClient.CompletedMedia hiddenOne = owner.uploadMedia(hiddenOneBytes);
+    AuctionClient.CompletedMedia hiddenTwo = owner.uploadMedia(pngImage(31, 31));
+    AuctionClient.CompletedMedia hiddenThree = owner.uploadMedia(pngImage(32, 32));
+    long hiddenItemId = createItemWithGallery(
+        sellerOneId, List.of(hiddenOne, hiddenTwo, hiddenThree), hiddenTwo.mediaId(), false);
+    AuctionClient.MediaUploadException privateGalleryFailure = assertThrows(
+        AuctionClient.MediaUploadException.class,
+        () -> publicClient.getItemMediaGallery(hiddenItemId));
+    assertEquals(AuctionMessage.ERR_NOT_FOUND, privateGalleryFailure.getErrorCode());
+    assertEquals(AuctionMessage.ERR_NOT_FOUND,
+        assertThrows(AuctionClient.MediaUploadException.class,
+            () -> publicClient.downloadMediaChunk(hiddenOne.mediaId(), 0)).getErrorCode());
+    assertTrue(java.util.Arrays.equals(
+        hiddenOneBytes, owner.downloadMedia(metadata(hiddenOne)).bytes()));
+
+    AuctionClient.MediaUploadSession pending = owner.startMediaUpload(8);
+    long publicItemId = createItemWithGallery(
+        sellerOneId,
+        List.of(hiddenOne, hiddenTwo, hiddenThree),
+        hiddenTwo.mediaId(),
+        true);
+    attachPendingReference(publicItemId, pending.mediaId(), 3);
+    List<AuctionClient.MediaMetadata> publicGallery =
+        publicClient.getItemMediaGallery(publicItemId);
+    assertEquals(3, publicGallery.size());
+    assertFalse(publicGallery.stream()
+        .anyMatch(entry -> entry.mediaId() == pending.mediaId()));
+    assertEquals(AuctionMessage.ERR_NOT_FOUND,
+        assertThrows(AuctionClient.MediaUploadException.class,
+            () -> publicClient.downloadMediaChunk(pending.mediaId(), 0)).getErrorCode());
+  }
+
+  @Test
+  void invalidDownloadOffsetsAreRejectedAndConnectionRemainsUsable() throws Exception {
+    AuctionClient seller = newClient();
+    authenticate(seller, "seller-one");
+    AuctionClient.CompletedMedia completed = seller.uploadMedia(pngImage());
+    AuctionClient guest = newClient();
+    long publicItemId = createItemWithGallery(
+        sellerOneId,
+        List.of(completed,
+            seller.uploadMedia(pngImage(33, 25)),
+            seller.uploadMedia(pngImage(34, 26))),
+        completed.mediaId(),
+        true);
+    assertEquals(3, guest.getItemMediaGallery(publicItemId).size());
+
+    AuctionMessage negative = guest.sendAndAwait(
+        AuctionMessage.downloadMediaChunk(guest.nextRequestId(), completed.mediaId(), -1),
+        5,
+        TimeUnit.SECONDS);
+    assertEquals(MessageType.ERROR, negative.getType());
+    assertEquals(AuctionMessage.ERR_INVALID_REQUEST,
+        negative.getPayload().get("code").getAsString());
+    AuctionMessage outside = guest.sendAndAwait(
+        AuctionMessage.downloadMediaChunk(
+            guest.nextRequestId(), completed.mediaId(), completed.sizeBytes()),
+        5,
+        TimeUnit.SECONDS);
+    assertEquals(MessageType.ERROR, outside.getType());
+    assertEquals(AuctionMessage.ERR_INVALID_REQUEST,
+        outside.getPayload().get("code").getAsString());
+    assertEquals(3, guest.getItemMediaGallery(publicItemId).size());
+  }
+
+  @Test
+  void clientDetectsCorruptedDownloadAndSerializedChunksStayWithinProtocolLimit()
+      throws Exception {
+    AuctionClient seller = newClient();
+    authenticate(seller, "seller-one");
+    byte[] original = pngImage(256, 256);
+    AuctionClient.CompletedMedia completed = seller.uploadMedia(original);
+    long itemId = createItemWithGallery(
+        sellerOneId,
+        List.of(completed, seller.uploadMedia(pngImage(40, 40)),
+            seller.uploadMedia(pngImage(41, 41))),
+        completed.mediaId(),
+        true);
+    AuctionClient guest = newClient();
+    AuctionClient.MediaMetadata metadata = guest.getItemMediaGallery(itemId).get(0);
+
+    MediaDAO.MediaRecord stored = mediaDao.findById(completed.mediaId()).orElseThrow();
+    Path finalObject = storageRoot.resolve("objects").resolve(stored.storageKey() + ".media");
+    byte[] corrupted = Files.readAllBytes(finalObject);
+    corrupted[corrupted.length - 1] ^= 0x01;
+    Files.write(finalObject, corrupted);
+    assertThrows(IOException.class, () -> guest.downloadMedia(metadata));
+
+    AuctionMessage chunkResponse = AuctionMessage.mediaChunkDownloaded(
+        "response-size-test", completed.mediaId(), 0, 24 * 1024, new byte[24 * 1024]);
+    String serialized = new MessageCodec().encode(chunkResponse);
+    assertTrue(serialized.getBytes(java.nio.charset.StandardCharsets.UTF_8).length
+        < MessageCodec.MAX_MESSAGE_BYTES);
+  }
+
+  private long createItemWithGallery(
+      long ownerId,
+      List<AuctionClient.CompletedMedia> media,
+      long coverMediaId,
+      boolean publicAuction) throws Exception {
+    try (Connection connection = provider.getConnection()) {
+      connection.setAutoCommit(false);
+      long itemId;
+      try (PreparedStatement insert = connection.prepareStatement(
+          "INSERT INTO ITEMS (owner_id, name, description, location, category, "
+              + "created_at_utc, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)")) {
+        insert.setLong(1, ownerId);
+        insert.setString(2, "Media gallery test item");
+        insert.setString(3, "Isolated network fixture");
+        insert.setString(4, "Test location");
+        insert.setString(5, "ART");
+        insert.setString(6, Instant.now().toString());
+        insert.executeUpdate();
+      }
+      try (Statement statement = connection.createStatement();
+           var id = statement.executeQuery("SELECT last_insert_rowid()")) {
+        assertTrue(id.next());
+        itemId = id.getLong(1);
+      }
+      if (publicAuction) {
+        Instant now = Instant.now();
+        try (PreparedStatement insert = connection.prepareStatement(
+            "INSERT INTO AUCTIONS (item_id, seller_id, starting_price_vnd, "
+                + "start_time_utc, end_time_utc, status) VALUES (?, ?, ?, ?, ?, 'OPEN')")) {
+          insert.setLong(1, itemId);
+          insert.setLong(2, ownerId);
+          insert.setLong(3, 100);
+          insert.setString(4, now.minusSeconds(60).toString());
+          insert.setString(5, now.plusSeconds(86400).toString());
+          insert.executeUpdate();
+        }
+      }
+      itemMediaDao.insertOrderedGallery(
+          connection,
+          itemId,
+          media.stream().map(AuctionClient.CompletedMedia::mediaId).toList(),
+          coverMediaId);
+      connection.commit();
+      return itemId;
+    }
+  }
+
+  private void attachPendingReference(long itemId, long mediaId, int position)
+      throws Exception {
+    try (Connection connection = provider.getConnection();
+         PreparedStatement statement = connection.prepareStatement(
+             "INSERT INTO ITEM_MEDIA (item_id, media_id, position, is_cover) "
+                 + "VALUES (?, ?, ?, 0)")) {
+      statement.setLong(1, itemId);
+      statement.setLong(2, mediaId);
+      statement.setInt(3, position);
+      statement.executeUpdate();
+    }
+  }
+
+  private static AuctionClient.MediaMetadata metadata(AuctionClient.CompletedMedia media) {
+    return new AuctionClient.MediaMetadata(
+        media.mediaId(), 0, false, media.contentType(), media.sizeBytes(), media.sha256());
+  }
+
+  private AuctionClient newClient() throws IOException {
+    AuctionClient client = new AuctionClient();
+    clients.add(client);
+    client.connect("127.0.0.1", server.getLocalPort(), null);
+    return client;
+  }
+
+  private void authenticate(AuctionClient client, String username) throws Exception {
+    AuctionMessage response = client.sendAndAwait(
+        AuctionMessage.authenticate(client.nextRequestId(), username, PASSWORD),
+        5,
+        TimeUnit.SECONDS);
+    assertEquals(MessageType.AUTH_RESULT, response.getType());
+    assertTrue(response.getPayload().get("authenticated").getAsBoolean());
+  }
+
+  private static long seedUser(UserDAO userDao, String username, String email, String phone)
+      throws Exception {
+    return seedUser(userDao, username, email, phone, Set.of(Role.SELLER));
+  }
+
+  private static long seedUser(
+      UserDAO userDao, String username, String email, String phone, Set<Role> roles)
+      throws Exception {
+    User user = new User(
+        username,
+        email,
+        phone,
+        PasswordHasher.hash(PASSWORD),
+        username,
+        Instant.now(),
+        true,
+        roles);
+    return userDao.createUser(user);
+  }
+
+  private static byte[] pngImage() throws Exception {
+    return pngImage(32, 24);
+  }
+
+  private static byte[] pngImage(int width, int height) throws Exception {
+    BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+    Random random = new Random(42);
+    for (int y = 0; y < height; y++) {
+      for (int x = 0; x < width; x++) {
+        image.setRGB(x, y, random.nextInt(0x1000000));
+      }
+    }
+    try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+      assertTrue(ImageIO.write(image, "png", output));
+      return output.toByteArray();
+    }
+  }
+}

@@ -36,7 +36,10 @@ class SchemaTest {
                     "ITEMS",
                     "AUCTION_SESSIONS",
                     "AUCTIONS",
-                    "BIDS"),
+                    "BIDS",
+                    "MEDIA",
+                    "MEDIA_UPLOAD_CHUNKS",
+                    "ITEM_MEDIA"),
                 objectNames(connection, "table")
             );
 
@@ -48,7 +51,11 @@ class SchemaTest {
                 "idx_auctions_session_id",
                 "idx_bids_auction_time",
                 "idx_bids_bidder_time",
-                "idx_bids_auction_amount"
+                "idx_bids_auction_amount",
+                "ux_item_media_position",
+                "ux_item_media_cover",
+                "idx_item_media_media_id",
+                "idx_media_owner_state_expiry"
             )));
 
             try (Statement statement = connection.createStatement();
@@ -105,6 +112,37 @@ class SchemaTest {
                 }
                 assertTrue(avatarColumnFound);
             }
+        }
+    }
+
+    @Test
+    void avatarMediaIdRemainsWithoutForeignKeyForLegacyValues() throws Exception {
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+            executeSchema(connection);
+
+            try (Statement statement = connection.createStatement();
+                 ResultSet resultSet =
+                     statement.executeQuery("PRAGMA foreign_key_list(USERS)")) {
+                while (resultSet.next()) {
+                    assertFalse("avatar_media_id".equals(resultSet.getString("from")));
+                }
+            }
+        }
+    }
+
+    @Test
+    void mediaForeignKeysUseExpectedDeleteActions() throws Exception {
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+            executeSchema(connection);
+
+            assertForeignKeyAction(
+                connection, "MEDIA", "uploaded_by_user_id", "USERS", "user_id", "RESTRICT");
+            assertForeignKeyAction(
+                connection, "MEDIA_UPLOAD_CHUNKS", "media_id", "MEDIA", "media_id", "CASCADE");
+            assertForeignKeyAction(
+                connection, "ITEM_MEDIA", "item_id", "ITEMS", "item_id", "RESTRICT");
+            assertForeignKeyAction(
+                connection, "ITEM_MEDIA", "media_id", "MEDIA", "media_id", "RESTRICT");
         }
     }
 
@@ -238,6 +276,36 @@ class SchemaTest {
         try (Statement statement = connection.createStatement()) {
             statement.executeUpdate(sql);
         }
+    }
+
+    private void assertForeignKeyAction(
+        Connection connection,
+        String table,
+        String sourceColumn,
+        String referencedTable,
+        String referencedColumn,
+        String expectedAction) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             ResultSet foreignKeys =
+                 statement.executeQuery("PRAGMA foreign_key_list(" + table + ")")) {
+            while (foreignKeys.next()) {
+                if (sourceColumn.equalsIgnoreCase(foreignKeys.getString("from"))
+                    && referencedTable.equalsIgnoreCase(foreignKeys.getString("table"))
+                    && referencedColumn.equalsIgnoreCase(foreignKeys.getString("to"))) {
+                    assertEquals(expectedAction, foreignKeys.getString("on_delete"));
+                    return;
+                }
+            }
+        }
+        throw new AssertionError(
+            "Missing foreign key "
+                + table
+                + "."
+                + sourceColumn
+                + " -> "
+                + referencedTable
+                + "."
+                + referencedColumn);
     }
 
     private void executeSchema(Connection connection) throws IOException, SQLException {

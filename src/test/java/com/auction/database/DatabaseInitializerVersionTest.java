@@ -15,7 +15,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -93,12 +95,12 @@ class DatabaseInitializerVersionTest {
          ResultSet version =
              statement.executeQuery("PRAGMA user_version")) {
       assertTrue(version.next());
-      assertEquals(6, version.getInt(1));
+      assertEquals(7, version.getInt(1));
     }
   }
 
   @Test
-  void freshDatabaseInitializesAtVersionSix(@TempDir Path temporaryDirectory)
+  void freshDatabaseInitializesAtVersionSeven(@TempDir Path temporaryDirectory)
       throws Exception {
     DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
 
@@ -107,7 +109,7 @@ class DatabaseInitializerVersionTest {
          ResultSet resultSet =
              statement.executeQuery("PRAGMA user_version")) {
       assertTrue(resultSet.next());
-      assertEquals(6, resultSet.getInt(1));
+      assertEquals(7, resultSet.getInt(1));
     }
 
     try (Connection connection = support.openConnection();
@@ -142,7 +144,166 @@ class DatabaseInitializerVersionTest {
          ResultSet resultSet =
              statement.executeQuery("PRAGMA user_version")) {
       assertTrue(resultSet.next());
-      assertEquals(6, resultSet.getInt(1));
+      assertEquals(7, resultSet.getInt(1));
+    }
+  }
+
+  @Test
+  void versionSixMigrationPreservesAvatarAndLegacyImagePath(
+      @TempDir Path temporaryDirectory) throws Exception {
+    DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
+    try (Connection connection = support.openConnection();
+         Statement statement = connection.createStatement()) {
+      statement.executeUpdate(
+          """
+          INSERT INTO USERS (
+              user_id, username, email, phone, password_hash, display_name,
+              created_at_utc, avatar_media_id
+          ) VALUES (
+              1, 'profile', 'profile@example.com', '0900000001', 'hash', 'Profile',
+              '2026-01-01T00:00:00Z', 987654
+          )
+          """);
+      statement.executeUpdate(
+          """
+          INSERT INTO ITEMS (
+              item_id, owner_id, name, category, created_at_utc, image_path
+          ) VALUES (10, 1, 'Legacy item', 'ART', '2026-01-01T00:00:00Z',
+                    'legacy/images/item.jpg')
+          """);
+      statement.execute("DROP TABLE MEDIA_UPLOAD_CHUNKS");
+      statement.execute("DROP TABLE ITEM_MEDIA");
+      statement.execute("DROP TABLE MEDIA");
+      statement.execute("PRAGMA user_version = 6");
+
+      DatabaseInitializer.initialize(connection);
+      DatabaseInitializer.initialize(connection);
+
+      try (ResultSet version = statement.executeQuery("PRAGMA user_version")) {
+        assertTrue(version.next());
+        assertEquals(7, version.getInt(1));
+      }
+      try (ResultSet user =
+               statement.executeQuery(
+                   "SELECT password_hash, display_name, avatar_media_id "
+                       + "FROM USERS WHERE user_id = 1")) {
+        assertTrue(user.next());
+        assertEquals("hash", user.getString("password_hash"));
+        assertEquals("Profile", user.getString("display_name"));
+        assertEquals(987654L, user.getLong("avatar_media_id"));
+      }
+      try (ResultSet item =
+               statement.executeQuery(
+                   "SELECT image_path FROM ITEMS WHERE item_id = 10")) {
+        assertTrue(item.next());
+        assertEquals("legacy/images/item.jpg", item.getString("image_path"));
+      }
+      try (ResultSet avatarForeignKeys =
+               statement.executeQuery("PRAGMA foreign_key_list(USERS)")) {
+        while (avatarForeignKeys.next()) {
+          assertFalse("avatar_media_id".equals(avatarForeignKeys.getString("from")));
+        }
+      }
+    }
+  }
+
+  @Test
+  void freshSchemaAndVersionSixMigrationHaveIdenticalVersionSevenMediaConstraints(
+      @TempDir Path temporaryDirectory) throws Exception {
+    DatabaseTestSupport freshSupport =
+        new DatabaseTestSupport(temporaryDirectory.resolve("fresh"));
+    DatabaseTestSupport migratedSupport =
+        new DatabaseTestSupport(temporaryDirectory.resolve("migrated"));
+
+    try (Connection connection = migratedSupport.openConnection();
+         Statement statement = connection.createStatement()) {
+      statement.execute("DROP TABLE ITEM_MEDIA");
+      statement.execute("DROP TABLE MEDIA_UPLOAD_CHUNKS");
+      statement.execute("DROP TABLE MEDIA");
+      statement.execute("PRAGMA user_version = 6");
+      DatabaseInitializer.initialize(connection);
+    }
+
+    Map<String, String> freshDefinitions;
+    try (Connection connection = freshSupport.openConnection()) {
+      freshDefinitions = mediaSchemaDefinitions(connection);
+    }
+    Map<String, String> migratedDefinitions;
+    try (Connection connection = migratedSupport.openConnection()) {
+      migratedDefinitions = mediaSchemaDefinitions(connection);
+    }
+
+    assertEquals(freshDefinitions, migratedDefinitions);
+  }
+
+  @Test
+  void failedVersionSixMigrationRollsBackTablesAndVersion(
+      @TempDir Path temporaryDirectory) throws Exception {
+    DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
+    try (Connection connection = support.openConnection();
+         Statement statement = connection.createStatement()) {
+      statement.execute("DROP TABLE MEDIA_UPLOAD_CHUNKS");
+      statement.execute("DROP TABLE ITEM_MEDIA");
+      statement.execute("DROP TABLE MEDIA");
+      statement.execute("CREATE TABLE MEDIA (media_id INTEGER PRIMARY KEY, upload_id TEXT)");
+      statement.execute("PRAGMA user_version = 6");
+
+      assertThrows(SQLException.class, () -> DatabaseInitializer.initialize(connection));
+
+      assertFalse(tableExists(statement, "MEDIA_UPLOAD_CHUNKS"));
+      assertFalse(tableExists(statement, "ITEM_MEDIA"));
+      assertTrue(columnExists(statement, "MEDIA", "upload_id"));
+      assertFalse(columnExists(statement, "MEDIA", "state"));
+      try (ResultSet version = statement.executeQuery("PRAGMA user_version")) {
+        assertTrue(version.next());
+        assertEquals(6, version.getInt(1));
+      }
+      assertTrue(connection.getAutoCommit());
+    }
+  }
+
+  @Test
+  void incompatibleVersionSevenSchemaIsRejected(@TempDir Path temporaryDirectory)
+      throws Exception {
+    DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
+    try (Connection connection = support.openConnection();
+         Statement statement = connection.createStatement()) {
+      statement.execute("DROP INDEX ux_item_media_cover");
+
+      SQLException failure =
+          assertThrows(
+              SQLException.class,
+              () -> DatabaseInitializer.initialize(connection));
+      assertTrue(failure.getMessage().contains("ux_item_media_cover"));
+    }
+  }
+
+  @Test
+  void versionSevenSchemaWithIncorrectForeignKeyDeleteActionIsRejected(
+      @TempDir Path temporaryDirectory) throws Exception {
+    String schema = loadUnmodifiedSchema();
+    String expectedForeignKey =
+        "FOREIGN KEY (uploaded_by_user_id) REFERENCES USERS (user_id) ON DELETE RESTRICT";
+    assertTrue(schema.contains(expectedForeignKey));
+    String incompatibleSchema =
+        schema.replace(
+            expectedForeignKey,
+            "FOREIGN KEY (uploaded_by_user_id) REFERENCES USERS (user_id) ON DELETE CASCADE");
+
+    try (Connection connection =
+             java.sql.DriverManager.getConnection(
+                 "jdbc:sqlite:"
+                     + temporaryDirectory.resolve("incorrect-fk-action.db").toAbsolutePath());
+         Statement statement = connection.createStatement()) {
+      statement.executeUpdate(incompatibleSchema);
+      statement.execute("PRAGMA user_version = 7");
+
+      SQLException failure =
+          assertThrows(
+              SQLException.class,
+              () -> DatabaseInitializer.initialize(connection));
+      assertTrue(failure.getMessage().contains("ON DELETE RESTRICT"));
+      assertTrue(failure.getMessage().contains("MEDIA.uploaded_by_user_id"));
     }
   }
 
@@ -164,7 +325,7 @@ class DatabaseInitializerVersionTest {
 
       try (ResultSet version = statement.executeQuery("PRAGMA user_version")) {
         assertTrue(version.next());
-        assertEquals(6, version.getInt(1));
+        assertEquals(7, version.getInt(1));
       }
       try (ResultSet user =
                statement.executeQuery(
@@ -230,7 +391,7 @@ class DatabaseInitializerVersionTest {
       }
       try (ResultSet version = statement.executeQuery("PRAGMA user_version")) {
         assertTrue(version.next());
-        assertEquals(6, version.getInt(1));
+        assertEquals(7, version.getInt(1));
       }
       try (ResultSet violations = statement.executeQuery("PRAGMA foreign_key_check")) {
         assertFalse(violations.next());
@@ -305,13 +466,13 @@ class DatabaseInitializerVersionTest {
 
       try (ResultSet version = statement.executeQuery("PRAGMA user_version")) {
         assertTrue(version.next());
-        assertEquals(6, version.getInt(1));
+        assertEquals(7, version.getInt(1));
       }
 
       DatabaseInitializer.initialize(connection);
       try (ResultSet version = statement.executeQuery("PRAGMA user_version")) {
         assertTrue(version.next());
-        assertEquals(6, version.getInt(1));
+        assertEquals(7, version.getInt(1));
       }
     }
   }
@@ -379,7 +540,7 @@ class DatabaseInitializerVersionTest {
       try (ResultSet versionResult =
                statement.executeQuery("PRAGMA user_version")) {
         assertTrue(versionResult.next());
-        assertEquals(6, versionResult.getInt(1));
+        assertEquals(7, versionResult.getInt(1));
       }
     }
   }
@@ -469,7 +630,7 @@ class DatabaseInitializerVersionTest {
       try (ResultSet version =
                statement.executeQuery("PRAGMA user_version")) {
         assertTrue(version.next());
-        assertEquals(6, version.getInt(1));
+        assertEquals(7, version.getInt(1));
       }
     }
   }
@@ -587,7 +748,7 @@ class DatabaseInitializerVersionTest {
       try (ResultSet version =
                statement.executeQuery("PRAGMA user_version")) {
         assertTrue(version.next());
-        assertEquals(6, version.getInt(1));
+        assertEquals(7, version.getInt(1));
       }
       try (ResultSet ownerIndex =
                statement.executeQuery(
@@ -797,7 +958,7 @@ class DatabaseInitializerVersionTest {
 
     try (Connection connection = support.openConnection();
          Statement statement = connection.createStatement()) {
-      statement.execute("PRAGMA user_version = 7");
+      statement.execute("PRAGMA user_version = 8");
 
       SQLException failure =
           assertThrows(
@@ -807,7 +968,7 @@ class DatabaseInitializerVersionTest {
       try (ResultSet resultSet =
                statement.executeQuery("PRAGMA user_version")) {
         assertTrue(resultSet.next());
-        assertEquals(7, resultSet.getInt(1));
+        assertEquals(8, resultSet.getInt(1));
       }
     }
   }
@@ -1066,6 +1227,52 @@ class DatabaseInitializerVersionTest {
           "FOREIGN KEY (seller_id) REFERENCES USERS (user_id) ON DELETE RESTRICT,\n    );",
           "FOREIGN KEY (seller_id) REFERENCES USERS (user_id) ON DELETE RESTRICT\n    );");
     }
+  }
+
+  private String loadUnmodifiedSchema() throws IOException {
+    try (InputStream input = getClass().getResourceAsStream("/db/schema.sql")) {
+      if (input == null) {
+        throw new IOException("Schema resource not found");
+      }
+      return new String(input.readAllBytes(), StandardCharsets.UTF_8)
+          .replace("\r\n", "\n");
+    }
+  }
+
+  private static Map<String, String> mediaSchemaDefinitions(Connection connection)
+      throws SQLException {
+    Map<String, String> definitions = new TreeMap<>();
+    try (Statement statement = connection.createStatement();
+         ResultSet resultSet =
+             statement.executeQuery(
+                 """
+                 SELECT name, sql
+                 FROM sqlite_master
+                 WHERE name IN (
+                     'MEDIA',
+                     'MEDIA_UPLOAD_CHUNKS',
+                     'ITEM_MEDIA',
+                     'idx_media_owner_state_expiry',
+                     'idx_item_media_media_id',
+                     'ux_item_media_position',
+                     'ux_item_media_cover'
+                 )
+                 ORDER BY name
+                 """)) {
+      while (resultSet.next()) {
+        definitions.put(
+            resultSet.getString("name"),
+            normalizeDefinition(resultSet.getString("sql")));
+      }
+    }
+    return definitions;
+  }
+
+  private static String normalizeDefinition(String sql) {
+    return sql.replaceAll("\\s+", "")
+        .replace("IFNOTEXISTS", "")
+        .replace("ifnotexists", "")
+        .toLowerCase(java.util.Locale.ROOT);
   }
 
   private String removeMarkedSection(String schema, String section)

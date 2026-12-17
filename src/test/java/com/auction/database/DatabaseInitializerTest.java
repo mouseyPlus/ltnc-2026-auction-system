@@ -25,7 +25,10 @@ class DatabaseInitializerTest {
                     "ITEMS",
                     "AUCTION_SESSIONS",
                     "AUCTIONS",
-                    "BIDS"),
+                    "BIDS",
+                    "MEDIA",
+                    "MEDIA_UPLOAD_CHUNKS",
+                    "ITEM_MEDIA"),
                 objectNames(connection)
             );
         }

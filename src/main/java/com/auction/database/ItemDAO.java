@@ -40,40 +40,12 @@ public class ItemDAO {
    * @throws IllegalArgumentException if item is null or has a preassigned ID
    */
   public Long createItem(Item item) throws SQLException {
-    if (item == null) {
-      throw new IllegalArgumentException("Item must not be null");
-    }
-    if (item.getId() != null) {
-      throw new IllegalArgumentException(
-          "New items must not have a preassigned id");
-    }
+    validateNewItem(item);
 
     try (Connection connection = connectionProvider.getConnection()) {
       try {
         connection.setAutoCommit(false);
-
-        long generatedId;
-        try (PreparedStatement statement =
-            connection.prepareStatement(
-                """
-                INSERT INTO ITEMS (
-                    owner_id, name, description, location, image_path, category,
-                    created_at_utc, is_active
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                Statement.RETURN_GENERATED_KEYS)) {
-          statement.setLong(1, item.getOwnerId());
-          statement.setString(2, item.getName());
-          statement.setString(3, item.getDescription());
-          statement.setString(4, item.getLocation());
-          statement.setString(5, item.getImagePath());
-          statement.setString(6, item.getCategory().name());
-          statement.setString(7, item.getCreatedAtUtc().toString());
-          statement.setInt(8, item.isActive() ? 1 : 0);
-          statement.executeUpdate();
-          generatedId = readGeneratedId(connection, statement);
-        }
-
+        long generatedId = insert(connection, item);
         connection.commit();
         item.setItemId(generatedId);
         return generatedId;
@@ -81,6 +53,48 @@ public class ItemDAO {
         rollback(connection, failure);
         throw failure;
       }
+    }
+  }
+
+  /**
+   * Inserts a new item using a caller-owned connection and transaction.
+   *
+   * <p>This method does not open, commit, roll back, or close the supplied connection,
+   * and it does not mutate the item. The caller should assign the returned ID to the item
+   * only after successfully committing its transaction.</p>
+   *
+   * @param connection connection participating in the caller's transaction
+   * @param item new item with a null ID
+   * @return generated positive item ID
+   * @throws SQLException if insertion or generated-ID retrieval fails
+   * @throws IllegalArgumentException if item is null or has a preassigned ID
+   */
+  public long insert(Connection connection, Item item) throws SQLException {
+    Objects.requireNonNull(connection, "connection");
+    if (connection.getAutoCommit()) {
+      throw new SQLException("Caller-owned transaction is required");
+    }
+    validateNewItem(item);
+
+    try (PreparedStatement statement =
+        connection.prepareStatement(
+            """
+            INSERT INTO ITEMS (
+                owner_id, name, description, location, image_path, category,
+                created_at_utc, is_active
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            Statement.RETURN_GENERATED_KEYS)) {
+      statement.setLong(1, item.getOwnerId());
+      statement.setString(2, item.getName());
+      statement.setString(3, item.getDescription());
+      statement.setString(4, item.getLocation());
+      statement.setString(5, item.getImagePath());
+      statement.setString(6, item.getCategory().name());
+      statement.setString(7, item.getCreatedAtUtc().toString());
+      statement.setInt(8, item.isActive() ? 1 : 0);
+      statement.executeUpdate();
+      return readGeneratedId(connection, statement);
     }
   }
 
@@ -271,6 +285,16 @@ public class ItemDAO {
   private static void validateId(Long id, String label) {
     if (id == null || id <= 0) {
       throw new IllegalArgumentException(label + " must be positive");
+    }
+  }
+
+  private static void validateNewItem(Item item) {
+    if (item == null) {
+      throw new IllegalArgumentException("Item must not be null");
+    }
+    if (item.getId() != null) {
+      throw new IllegalArgumentException(
+          "New items must not have a preassigned id");
     }
   }
 

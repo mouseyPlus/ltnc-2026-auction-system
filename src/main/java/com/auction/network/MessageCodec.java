@@ -57,7 +57,11 @@ public final class MessageCodec {
     }
     root.add("payload", message.getPayload());
 
-    return gson.toJson(root);
+    String json = gson.toJson(root);
+    if (json.getBytes(StandardCharsets.UTF_8).length > MAX_MESSAGE_BYTES) {
+      throw new IllegalArgumentException("Serialized message exceeds maximum size.");
+    }
+    return json;
   }
 
   /**
@@ -148,6 +152,9 @@ public final class MessageCodec {
       throw new ProtocolException(
           AuctionMessage.ERR_INVALID_REQUEST,
           "Empty JSON message.");
+    }
+    if (jsonLine.getBytes(StandardCharsets.UTF_8).length > MAX_MESSAGE_BYTES) {
+      throw new MessageTooLargeException("Message exceeds maximum size.");
     }
 
     JsonElement parsed;

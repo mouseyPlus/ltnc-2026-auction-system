@@ -185,6 +185,110 @@ public interface AuctionServiceGateway {
         "changePassword is not supported by this gateway.");
   }
 
+  /**
+   * Starts image storage for the authenticated seller.
+   *
+   * @param userId authenticated session user ID
+   * @param expectedSizeBytes declared image size
+   * @return upload identifiers and initial offset
+   * @throws ServiceException if authorization or storage initialization fails
+   */
+  default MediaUploadSession startMediaUpload(long userId, long expectedSizeBytes)
+      throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "Media uploads are not configured.");
+  }
+
+  /**
+   * Appends a raw upload chunk for the authenticated seller.
+   *
+   * @param userId authenticated session user ID
+   * @param uploadId opaque server-generated upload ID
+   * @param byteOffset required byte offset
+   * @param bytes raw uploaded bytes
+   * @return committed upload progress
+   * @throws ServiceException if ownership, offset, or storage validation fails
+   */
+  default MediaChunkProgress appendMediaChunk(
+      long userId, String uploadId, long byteOffset, byte[] bytes) throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "Media uploads are not configured.");
+  }
+
+  /**
+   * Completes and verifies an uploaded image.
+   *
+   * @param userId authenticated session user ID
+   * @param uploadId opaque server-generated upload ID
+   * @return verified media metadata
+   * @throws ServiceException if ownership, image validation, or storage fails
+   */
+  default CompletedMedia completeMediaUpload(long userId, String uploadId)
+      throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "Media uploads are not configured.");
+  }
+
+  /**
+   * Retrieves authorized READY media metadata for an item.
+   *
+   * @param itemId item identifier
+   * @param requestingUserId authenticated session ID, or null for a public request
+   * @param requestingRole authenticated role, or null for a public request
+   * @return gallery entries ordered by position
+   * @throws ServiceException if the item is invalid, missing, or storage metadata fails
+   */
+  default List<GalleryMedia> getItemMediaGallery(
+      long itemId, Long requestingUserId, String requestingRole) throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "Media retrieval is not configured.");
+  }
+
+  /**
+   * Retrieves one authorized fixed-size chunk from managed media storage.
+   *
+   * @param mediaId media identifier
+   * @param offset byte offset
+   * @param requestingUserId authenticated session ID, or null for a public request
+   * @param requestingRole authenticated role, or null for a public request
+   * @return media chunk
+   * @throws ServiceException if access or storage validation fails
+   */
+  default MediaDownloadChunk downloadMediaChunk(
+      long mediaId, long offset, Long requestingUserId, String requestingRole)
+      throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "Media retrieval is not configured.");
+  }
+
+  /** Upload initialization DTO returned by the service gateway. */
+  record MediaUploadSession(
+      long mediaId, String uploadId, long expectedSizeBytes, long nextOffset) {
+  }
+
+  /** Committed chunk progress DTO returned by the service gateway. */
+  record MediaChunkProgress(String uploadId, long nextOffset) {
+  }
+
+  /** Verified media metadata DTO returned by the service gateway. */
+  record CompletedMedia(
+      long mediaId, String uploadId, long sizeBytes, String contentType, String sha256) {
+  }
+
+  /** Authorized gallery metadata returned without internal storage identifiers. */
+  record GalleryMedia(
+      long mediaId,
+      int position,
+      boolean isCover,
+      String contentType,
+      long sizeBytes,
+      String sha256) {
+  }
+
+  /** One sequential media download chunk. */
+  record MediaDownloadChunk(long mediaId, long offset, long nextOffset, byte[] data) {
+  }
+
   // [SỬA] Khôi phục 2 phương thức đăng ký/hủy listener bị mất khỏi interface
   /**
    * Đăng ký listener lắng nghe sự kiện realtime của một phiên đấu giá.

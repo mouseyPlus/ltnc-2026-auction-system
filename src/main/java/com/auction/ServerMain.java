@@ -6,6 +6,7 @@ import com.auction.database.ConnectionProvider;
 import com.auction.database.DatabaseConnection;
 import com.auction.database.DatabaseInitializer;
 import com.auction.database.ItemDAO;
+import com.auction.database.MediaDAO;
 import com.auction.database.UserDAO;
 import com.auction.network.AuctionServer;
 import com.auction.network.AuctionServiceGateway;
@@ -15,8 +16,11 @@ import com.auction.service.AuctionService;
 import com.auction.service.AuctionServiceImplement;
 import com.auction.service.AuthenticationService;
 import com.auction.service.AuthenticationServiceImpl;
+import com.auction.service.MediaStorageService;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -43,13 +47,24 @@ public final class ServerMain {
       ItemDAO itemDao = new ItemDAO(provider);
       AuctionDAO auctionDao = new AuctionDAO(provider);
       BidDAO bidDao = new BidDAO(provider);
+      MediaDAO mediaDao = new MediaDAO(provider);
+      MediaStorageService mediaStorageService =
+          new MediaStorageService(mediaDao, provider, resolveMediaStorageRoot());
+      MediaStorageService.RecoveryReport mediaRecovery = mediaStorageService.recover();
+      if (!mediaRecovery.unresolvedUploads().isEmpty()) {
+        System.err.println(
+            "Media recovery left "
+                + mediaRecovery.unresolvedUploads().size()
+                + " upload(s) pending for conservative inspection.");
+      }
 
       // 3. Nối tầng Service, Scheduler và Gateway
       AuthenticationService authService = new AuthenticationServiceImpl(userDao);
       AuctionService auctionService = new AuctionServiceImplement(auctionDao, bidDao, itemDao);
       AuctionScheduler scheduler = new AuctionScheduler(auctionService, auctionDao);
       AuctionServiceGateway gateway
-          = new AuctionServiceGatewayImpl(auctionService, authService, scheduler);
+          = new AuctionServiceGatewayImpl(
+              auctionService, authService, scheduler, mediaStorageService);
 
       // 4. Khởi tạo AuctionServer và đăng ký shutdown hook giải phóng tài nguyên
       AuctionServer server = new AuctionServer(port, gateway);
@@ -64,10 +79,20 @@ public final class ServerMain {
         System.out.println("Shutting down AuctionServer...");
 
         try {
-          scheduler.close();
-        } finally {
           server.stop();
+        } catch (RuntimeException | Error stopFailure) {
           shutdownLatch.countDown();
+          throw stopFailure;
+        }
+
+        try {
+          mediaStorageService.close();
+        } finally {
+          try {
+            scheduler.close();
+          } finally {
+            shutdownLatch.countDown();
+          }
         }
 
         System.out.println("AuctionServer stopped cleanly!");
@@ -76,14 +101,19 @@ public final class ServerMain {
       Runtime.getRuntime().addShutdownHook(new Thread(shutdownTask, "auction-server-shutdown"));
 
       // 5. Khởi chạy bộ lập lịch và mở cổng TCP lắng nghe client
-      scheduler.start();
-      server.start();
+      try {
+        scheduler.start();
+        mediaStorageService.startPeriodicCleanup(Duration.ofMinutes(15));
+        server.start();
 
-      System.out.println("AuctionServer is listening on port "
-          + server.getLocalPort()
-          + " (SQLite: data/auction.db)");
+        System.out.println("AuctionServer is listening on port "
+            + server.getLocalPort()
+            + " (SQLite: data/auction.db)");
 
-      shutdownLatch.await();
+        shutdownLatch.await();
+      } finally {
+        shutdownTask.run();
+      }
     } catch (SQLException e) {
       System.err.println("Failed to initialize SQLite database: " + e.getMessage());
       System.exit(1);
@@ -118,5 +148,13 @@ public final class ServerMain {
           "Invalid port: " + rawPort + ". Falling back to default port " + DEFAULT_PORT);
       return DEFAULT_PORT;
     }
+  }
+
+  private static Path resolveMediaStorageRoot() {
+    String configuredRoot = System.getenv("AUCTION_MEDIA_STORAGE_ROOT");
+    if (configuredRoot == null || configuredRoot.isBlank()) {
+      return Path.of("data", "media");
+    }
+    return Path.of(configuredRoot.trim());
   }
 }

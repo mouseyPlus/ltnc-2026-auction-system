@@ -1,9 +1,20 @@
 package com.auction.network;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Socket;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Base64;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -17,6 +28,9 @@ import java.util.function.Consumer;
 
 /** Client kết nối TCP tới server đấu giá, hỗ trợ gửi tin và nhận sự kiện bất đồng bộ. */
 public class AuctionClient implements AutoCloseable {
+  private static final long MEDIA_REQUEST_TIMEOUT_SECONDS = 30;
+  private static final int MEDIA_CHUNK_BYTES = 24 * 1024;
+
   private final MessageCodec codec = new MessageCodec();
   private final AtomicLong requestCounter = new AtomicLong(0);
   private final Map<String, CompletableFuture<AuctionMessage>> pendingRequests
@@ -110,6 +124,373 @@ public class AuctionClient implements AutoCloseable {
       return future.get(timeout, unit);
     } finally {
       pendingRequests.remove(requestId);
+    }
+  }
+
+  /**
+   * Starts an image upload using this authenticated TCP connection.
+   *
+   * @param expectedSizeBytes image size in bytes
+   * @return server-generated media and upload identifiers with initial offset
+   * @throws IOException if the request fails or the server rejects it
+   * @throws InterruptedException if interrupted while waiting for the response
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public MediaUploadSession startMediaUpload(long expectedSizeBytes)
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response =
+        sendMediaRequest(
+            AuctionMessage.startMediaUpload(nextRequestId(), expectedSizeBytes),
+            MessageType.MEDIA_UPLOAD_STARTED);
+    try {
+      MediaUploadSession upload = new MediaUploadSession(
+          response.getPayload().get("mediaId").getAsLong(),
+          response.getPayload().get("uploadId").getAsString(),
+          response.getPayload().get("expectedSizeBytes").getAsLong(),
+          response.getPayload().get("nextOffset").getAsLong());
+      if (upload.expectedSizeBytes() != expectedSizeBytes
+          || upload.nextOffset() < 0
+          || upload.nextOffset() > upload.expectedSizeBytes()) {
+        throw new IOException("Server returned inconsistent media upload progress.");
+      }
+      return upload;
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid media upload response.", malformedResponse);
+    }
+  }
+
+  /**
+   * Sends one raw chunk and returns the server's committed next offset.
+   *
+   * @param uploadId opaque server-generated upload ID
+   * @param byteOffset exact byte offset
+   * @param bytes raw chunk data
+   * @return server-acknowledged progress
+   * @throws IOException if the request fails or is rejected
+   * @throws InterruptedException if interrupted while waiting for the response
+   * @throws TimeoutException if the acknowledgement is not received
+   */
+  public MediaChunkProgress appendMediaChunk(String uploadId, long byteOffset, byte[] bytes)
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response =
+        sendMediaRequest(
+            AuctionMessage.appendMediaChunk(
+                nextRequestId(), uploadId, byteOffset, bytes),
+            MessageType.MEDIA_CHUNK_APPENDED);
+    try {
+      return new MediaChunkProgress(
+          response.getPayload().get("uploadId").getAsString(),
+          response.getPayload().get("nextOffset").getAsLong());
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid media chunk acknowledgement.",
+          malformedResponse);
+    }
+  }
+
+  /**
+   * Completes an upload and returns metadata verified by the server.
+   *
+   * @param uploadId opaque server-generated upload ID
+   * @return verified media metadata
+   * @throws IOException if the request fails or is rejected
+   * @throws InterruptedException if interrupted while waiting for the response
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public CompletedMedia completeMediaUpload(String uploadId)
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response =
+        sendMediaRequest(
+            AuctionMessage.completeMediaUpload(nextRequestId(), uploadId),
+            MessageType.MEDIA_UPLOAD_COMPLETED);
+    try {
+      return new CompletedMedia(
+          response.getPayload().get("mediaId").getAsLong(),
+          response.getPayload().get("uploadId").getAsString(),
+          response.getPayload().get("sizeBytes").getAsLong(),
+          response.getPayload().get("contentType").getAsString(),
+          response.getPayload().get("sha256").getAsString());
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned invalid completed media metadata.",
+          malformedResponse);
+    }
+  }
+
+  /**
+   * Retrieves authorized gallery metadata for an item.
+   *
+   * @param itemId item identifier
+   * @return gallery metadata in position order
+   * @throws IOException if the request fails or the response is malformed
+   * @throws InterruptedException if interrupted while waiting
+   * @throws TimeoutException if the server does not respond
+   */
+  public List<MediaMetadata> getItemMediaGallery(long itemId)
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response = sendMediaRequest(
+        AuctionMessage.getItemMediaGallery(nextRequestId(), itemId),
+        MessageType.ITEM_MEDIA_GALLERY);
+    try {
+      JsonArray media = response.getPayload().getAsJsonArray("media");
+      List<MediaMetadata> result = new ArrayList<>(media.size());
+      int previousPosition = -1;
+      for (JsonElement element : media) {
+        JsonObject item = element.getAsJsonObject();
+        MediaMetadata metadata = new MediaMetadata(
+            item.get("mediaId").getAsLong(),
+            item.get("position").getAsInt(),
+            item.get("isCover").getAsBoolean(),
+            item.get("contentType").getAsString(),
+            item.get("sizeBytes").getAsLong(),
+            item.get("sha256").getAsString());
+        if (metadata.mediaId() <= 0
+            || metadata.position() <= previousPosition
+            || metadata.sizeBytes() < 1
+            || metadata.sizeBytes() > 10L * 1024 * 1024
+            || !isSupportedMediaType(metadata.contentType())
+            || !metadata.sha256().matches("[0-9a-f]{64}")) {
+          throw new IOException("Server returned inconsistent media gallery metadata.");
+        }
+        previousPosition = metadata.position();
+        result.add(metadata);
+      }
+      return List.copyOf(result);
+    } catch (IOException malformedMetadata) {
+      throw malformedMetadata;
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid media gallery response.",
+          malformedResponse);
+    }
+  }
+
+  /**
+   * Downloads and verifies one image sequentially using server-confirmed byte offsets.
+   *
+   * @param metadata READY media metadata obtained from the gallery API
+   * @return complete verified image bytes and metadata
+   * @throws IOException if a response is malformed, incomplete, or fails SHA-256 verification
+   * @throws InterruptedException if interrupted while waiting for a chunk
+   * @throws TimeoutException if a chunk request times out
+   */
+  public DownloadedMedia downloadMedia(MediaMetadata metadata)
+      throws IOException, InterruptedException, TimeoutException {
+    Objects.requireNonNull(metadata, "metadata");
+    if (metadata.mediaId() <= 0
+        || metadata.sizeBytes() < 1
+        || metadata.sizeBytes() > 10L * 1024 * 1024
+        || !metadata.sha256().matches("[0-9a-f]{64}")) {
+      throw new IllegalArgumentException("Invalid media metadata.");
+    }
+
+    ByteArrayOutputStream output = new ByteArrayOutputStream(
+        Math.toIntExact(metadata.sizeBytes()));
+    long offset = 0;
+    while (offset < metadata.sizeBytes()) {
+      MediaChunk chunk = downloadMediaChunk(metadata.mediaId(), offset);
+      byte[] chunkBytes = chunk.bytes();
+      if (chunkBytes.length == 0
+          || chunk.nextOffset() > metadata.sizeBytes()) {
+        throw new IOException("Server returned inconsistent media download progress.");
+      }
+      output.write(chunkBytes);
+      offset = chunk.nextOffset();
+    }
+
+    byte[] bytes = output.toByteArray();
+    if (bytes.length != metadata.sizeBytes()) {
+      throw new IOException("Media download ended before the declared size.");
+    }
+    if (!metadata.sha256().equals(sha256(bytes))) {
+      throw new IOException("Downloaded media failed SHA-256 verification.");
+    }
+    return new DownloadedMedia(metadata, bytes);
+  }
+
+  /**
+   * Retrieves one fixed-size chunk. Normally callers should use {@link #downloadMedia} to
+   * reassemble and verify the complete file.
+   *
+   * @param mediaId media identifier
+   * @param offset exact requested byte offset
+   * @return the correlated chunk and progress
+   * @throws IOException if the request fails or the response is malformed
+   * @throws InterruptedException if interrupted while waiting
+   * @throws TimeoutException if the server does not respond
+   */
+  public MediaChunk downloadMediaChunk(long mediaId, long offset)
+      throws IOException, InterruptedException, TimeoutException {
+    if (mediaId <= 0 || offset < 0) {
+      throw new IllegalArgumentException("Media ID and offset must be valid.");
+    }
+    AuctionMessage response = sendMediaRequest(
+        AuctionMessage.downloadMediaChunk(nextRequestId(), mediaId, offset),
+        MessageType.MEDIA_CHUNK_DOWNLOADED);
+    try {
+      JsonObject payload = response.getPayload();
+      long responseMediaId = payload.get("mediaId").getAsLong();
+      long responseOffset = payload.get("offset").getAsLong();
+      long nextOffset = payload.get("nextOffset").getAsLong();
+      String encoded = payload.get("dataBase64").getAsString();
+      byte[] bytes = Base64.getDecoder().decode(encoded);
+      long expectedNextOffset = Math.addExact(offset, bytes.length);
+      if (responseMediaId != mediaId
+          || responseOffset != offset
+          || bytes.length == 0
+          || bytes.length > MEDIA_CHUNK_BYTES
+          || !Base64.getEncoder().encodeToString(bytes).equals(encoded)
+          || nextOffset != expectedNextOffset) {
+        throw new IOException("Server returned inconsistent media download progress.");
+      }
+      return new MediaChunk(responseMediaId, responseOffset, nextOffset, bytes);
+    } catch (IOException malformedChunk) {
+      throw malformedChunk;
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid media chunk response.",
+          malformedResponse);
+    }
+  }
+
+  private static String sha256(byte[] bytes) throws IOException {
+    try {
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    } catch (NoSuchAlgorithmException impossible) {
+      throw new IOException("SHA-256 is unavailable.", impossible);
+    }
+  }
+
+  private static boolean isSupportedMediaType(String contentType) {
+    return "image/jpeg".equals(contentType) || "image/png".equals(contentType);
+  }
+
+  /**
+   * Uploads and completes an image sequentially, retrying one timed-out chunk with the same
+   * offset and bytes. Acknowledged offsets, not send completion, drive progress.
+   *
+   * @param imageBytes complete image contents, at most 10 MiB
+   * @return verified completed media metadata
+   * @throws IOException if an upload step fails or is rejected
+   * @throws InterruptedException if interrupted while waiting for a response
+   * @throws TimeoutException if the start, retry, or completion request times out
+   */
+  public CompletedMedia uploadMedia(byte[] imageBytes)
+      throws IOException, InterruptedException, TimeoutException {
+    Objects.requireNonNull(imageBytes, "imageBytes");
+    if (imageBytes.length == 0 || imageBytes.length > 10 * 1024 * 1024) {
+      throw new IllegalArgumentException("Image size must be between 1 byte and 10 MiB");
+    }
+    MediaUploadSession upload = startMediaUpload(imageBytes.length);
+    long acknowledgedOffset = upload.nextOffset();
+    while (acknowledgedOffset < upload.expectedSizeBytes()) {
+      int chunkLength =
+          (int) Math.min(MEDIA_CHUNK_BYTES, upload.expectedSizeBytes() - acknowledgedOffset);
+      byte[] chunk =
+          Arrays.copyOfRange(
+              imageBytes, Math.toIntExact(acknowledgedOffset),
+              Math.toIntExact(acknowledgedOffset) + chunkLength);
+      MediaChunkProgress progress;
+      try {
+        progress = appendMediaChunk(upload.uploadId(), acknowledgedOffset, chunk);
+      } catch (TimeoutException lostAcknowledgement) {
+        progress = appendMediaChunk(upload.uploadId(), acknowledgedOffset, chunk);
+      }
+
+      long expectedNextOffset = acknowledgedOffset + chunkLength;
+      if (!upload.uploadId().equals(progress.uploadId())
+          || progress.nextOffset() != expectedNextOffset) {
+        throw new IOException("Server acknowledged an unexpected media upload offset.");
+      }
+      acknowledgedOffset = progress.nextOffset();
+    }
+    return completeMediaUpload(upload.uploadId());
+  }
+
+  private AuctionMessage sendMediaRequest(AuctionMessage request, MessageType expectedType)
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response;
+    try {
+      response =
+          sendAndAwait(request, MEDIA_REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    } catch (ExecutionException failedRequest) {
+      Throwable cause = failedRequest.getCause();
+      if (cause instanceof IOException ioFailure) {
+        throw ioFailure;
+      }
+      throw new IOException("Media request failed.", cause);
+    }
+    if (response.getType() == MessageType.ERROR) {
+      String code = response.getPayload().has("code")
+          ? response.getPayload().get("code").getAsString()
+          : AuctionMessage.ERR_INTERNAL_ERROR;
+      String message = response.getPayload().has("message")
+          ? response.getPayload().get("message").getAsString()
+          : "Media request failed.";
+      throw new MediaUploadException(code, message);
+    }
+    if (response.getType() != expectedType) {
+      throw new IOException("Server returned an unexpected media response.");
+    }
+    return response;
+  }
+
+  /** Start-upload response returned by the TCP API. */
+  public record MediaUploadSession(
+      long mediaId, String uploadId, long expectedSizeBytes, long nextOffset) {
+  }
+
+  /** Chunk acknowledgement returned by the TCP API. */
+  public record MediaChunkProgress(String uploadId, long nextOffset) {
+  }
+
+  /** Verified metadata returned by the TCP API after completion. */
+  public record CompletedMedia(
+      long mediaId, String uploadId, long sizeBytes, String contentType, String sha256) {
+  }
+
+  /** Gallery metadata returned by the item-media API. */
+  public record MediaMetadata(
+      long mediaId,
+      int position,
+      boolean isCover,
+      String contentType,
+      long sizeBytes,
+      String sha256) {
+  }
+
+  /** Complete image bytes verified against their gallery metadata. */
+  public record DownloadedMedia(MediaMetadata metadata, byte[] bytes) {
+    public DownloadedMedia {
+      Objects.requireNonNull(metadata, "metadata");
+      bytes = bytes.clone();
+    }
+
+    @Override
+    public byte[] bytes() {
+      return bytes.clone();
+    }
+  }
+
+  /** One correlated download response chunk. */
+  public record MediaChunk(long mediaId, long offset, long nextOffset, byte[] bytes) {
+    public MediaChunk {
+      bytes = bytes.clone();
+    }
+
+    @Override
+    public byte[] bytes() {
+      return bytes.clone();
+    }
+  }
+
+  /** Server-side rejection of a media request, preserving its protocol error code. */
+  public static final class MediaUploadException extends IOException {
+    private final String errorCode;
+
+    public MediaUploadException(String errorCode, String message) {
+      super(message);
+      this.errorCode = errorCode;
+    }
+
+    public String getErrorCode() {
+      return errorCode;
     }
   }
 

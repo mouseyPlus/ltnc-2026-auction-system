@@ -15,6 +15,8 @@ import com.auction.model.User;
 import com.auction.service.AuctionScheduler;
 import com.auction.service.AuctionService;
 import com.auction.service.AuthenticationService;
+import com.auction.service.MediaStorageService;
+import java.io.IOException;
 import java.sql.SQLException;
 import java.time.DateTimeException;
 import java.time.Instant;
@@ -34,6 +36,7 @@ public class AuctionServiceGatewayImpl
   private final AuctionService auctionService;
   private final AuthenticationService authService;
   private final AuctionScheduler scheduler;
+  private final MediaStorageService mediaStorageService;
   private final boolean serviceDispatchesBidEvents;
   private final Map<Long, CopyOnWriteArrayList<AuctionEventListener>> listenersByAuction =
       new ConcurrentHashMap<>();
@@ -49,9 +52,26 @@ public class AuctionServiceGatewayImpl
       AuctionService auctionService,
       AuthenticationService authService,
       AuctionScheduler scheduler) {
+    this(auctionService, authService, scheduler, null);
+  }
+
+  /**
+   * Creates the gateway with the application-owned media storage service.
+   *
+   * @param auctionService auction business service
+   * @param authService authentication service
+   * @param scheduler auction lifecycle scheduler
+   * @param mediaStorageService already initialized media storage service
+   */
+  public AuctionServiceGatewayImpl(
+      AuctionService auctionService,
+      AuthenticationService authService,
+      AuctionScheduler scheduler,
+      MediaStorageService mediaStorageService) {
     this.auctionService = Objects.requireNonNull(auctionService, "auctionService");
     this.authService = authService;
     this.scheduler = scheduler;
+    this.mediaStorageService = mediaStorageService;
     this.serviceDispatchesBidEvents
         = auctionService.registerBidCommitListener(this::onBidCommitted);
     if (scheduler != null) {
@@ -377,6 +397,156 @@ public class AuctionServiceGatewayImpl
     } catch (RuntimeException e) {
       throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Password change failed");
     }
+  }
+
+  @Override
+  public MediaUploadSession startMediaUpload(long userId, long expectedSizeBytes)
+      throws ServiceException {
+    MediaStorageService storage = requireMediaStorageService();
+    try {
+      MediaStorageService.UploadSession upload = storage.startUpload(userId, expectedSizeBytes);
+      return new MediaUploadSession(
+          upload.mediaId(), upload.uploadId(), upload.expectedSizeBytes(), upload.nextOffset());
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Invalid media upload request.");
+    } catch (SecurityException e) {
+      throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, "Media upload is forbidden.");
+    } catch (SQLException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media metadata could not be stored.");
+    } catch (IOException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Media storage is unavailable.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media upload could not be started.");
+    }
+  }
+
+  @Override
+  public MediaChunkProgress appendMediaChunk(
+      long userId, String uploadId, long byteOffset, byte[] bytes) throws ServiceException {
+    MediaStorageService storage = requireMediaStorageService();
+    try {
+      MediaStorageService.ChunkProgress progress =
+          storage.appendChunk(userId, uploadId, byteOffset, bytes);
+      return new MediaChunkProgress(progress.uploadId(), progress.nextOffset());
+    } catch (MediaStorageService.UnknownMediaUploadException e) {
+      throw new ServiceException(AuctionMessage.ERR_NOT_FOUND, "Media upload was not found.");
+    } catch (MediaStorageService.MediaUploadConflictException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_CONFLICT, "Chunk conflicts with upload progress.");
+    } catch (SecurityException e) {
+      throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, "Media upload is forbidden.");
+    } catch (IllegalStateException e) {
+      throw new ServiceException(AuctionMessage.ERR_CONFLICT, "Media upload is not writable.");
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Invalid media chunk request.");
+    } catch (SQLException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media metadata could not be updated.");
+    } catch (IOException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Media storage is unavailable.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media chunk could not be stored.");
+    }
+  }
+
+  @Override
+  public CompletedMedia completeMediaUpload(long userId, String uploadId)
+      throws ServiceException {
+    MediaStorageService storage = requireMediaStorageService();
+    try {
+      MediaStorageService.CompletedMedia completed = storage.completeUpload(userId, uploadId);
+      return new CompletedMedia(
+          completed.mediaId(),
+          completed.uploadId(),
+          completed.sizeBytes(),
+          completed.contentType(),
+          completed.sha256());
+    } catch (MediaStorageService.UnknownMediaUploadException e) {
+      throw new ServiceException(AuctionMessage.ERR_NOT_FOUND, "Media upload was not found.");
+    } catch (SecurityException e) {
+      throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, "Media upload is forbidden.");
+    } catch (IllegalStateException e) {
+      throw new ServiceException(AuctionMessage.ERR_CONFLICT, "Media upload is not complete.");
+    } catch (MediaStorageService.InvalidImageException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, "Uploaded image is invalid.");
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Invalid media upload request.");
+    } catch (SQLException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media metadata could not be updated.");
+    } catch (IOException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Media storage is unavailable.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media upload could not be completed.");
+    }
+  }
+
+  @Override
+  public List<GalleryMedia> getItemMediaGallery(
+      long itemId, Long requestingUserId, String requestingRole) throws ServiceException {
+    MediaStorageService storage = requireMediaStorageService();
+    try {
+      return storage.getItemGallery(itemId, requestingUserId, requestingRole).stream()
+          .map(media -> new GalleryMedia(
+              media.mediaId(),
+              media.position(),
+              media.isCover(),
+              media.contentType(),
+              media.sizeBytes(),
+              media.sha256()))
+          .toList();
+    } catch (MediaStorageService.UnknownMediaException e) {
+      throw new ServiceException(AuctionMessage.ERR_NOT_FOUND, "Item was not found.");
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, "Invalid item ID.");
+    } catch (SQLException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media gallery metadata is unavailable.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media gallery could not be retrieved.");
+    }
+  }
+
+  @Override
+  public MediaDownloadChunk downloadMediaChunk(
+      long mediaId, long offset, Long requestingUserId, String requestingRole)
+      throws ServiceException {
+    MediaStorageService storage = requireMediaStorageService();
+    try {
+      MediaStorageService.MediaDownloadChunk chunk =
+          storage.readMediaChunk(mediaId, offset, requestingUserId, requestingRole);
+      return new MediaDownloadChunk(
+          chunk.mediaId(), chunk.offset(), chunk.nextOffset(), chunk.data());
+    } catch (MediaStorageService.UnknownMediaException e) {
+      throw new ServiceException(AuctionMessage.ERR_NOT_FOUND, "Media was not found.");
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, "Invalid media download.");
+    } catch (SQLException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media metadata is unavailable.");
+    } catch (IOException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media storage is unavailable.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media chunk could not be retrieved.");
+    }
+  }
+
+  private MediaStorageService requireMediaStorageService() throws ServiceException {
+    if (mediaStorageService == null) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media storage is not configured.");
+    }
+    return mediaStorageService;
   }
 
   private static UserProfile toUserProfile(User user) {

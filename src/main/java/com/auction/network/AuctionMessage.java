@@ -1,6 +1,8 @@
 package com.auction.network;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import java.util.Base64;
 
 /**
  * Đại diện cho khung Envelope trao đổi giữa client và server.
@@ -371,6 +373,125 @@ public final class AuctionMessage {
     payload.addProperty("currentPassword", currentPassword);
     payload.addProperty("newPassword", newPassword);
     return request(MessageType.CHANGE_PASSWORD, requestId, payload);
+  }
+
+  /**
+   * Creates a {@code START_MEDIA_UPLOAD} request.
+   *
+   * @param requestId request correlation ID
+   * @param expectedSizeBytes expected image size
+   * @return the start-upload request
+   */
+  public static AuctionMessage startMediaUpload(String requestId, long expectedSizeBytes) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("expectedSizeBytes", expectedSizeBytes);
+    return request(MessageType.START_MEDIA_UPLOAD, requestId, payload);
+  }
+
+  /**
+   * Creates an {@code APPEND_MEDIA_CHUNK} request with Base64-encoded bytes.
+   *
+   * @param requestId request correlation ID
+   * @param uploadId opaque server-generated upload ID
+   * @param byteOffset exact byte offset
+   * @param bytes raw chunk bytes
+   * @return the chunk request
+   */
+  public static AuctionMessage appendMediaChunk(
+      String requestId, String uploadId, long byteOffset, byte[] bytes) {
+    if (bytes == null || bytes.length == 0 || bytes.length > 24 * 1024) {
+      throw new IllegalArgumentException("Media chunk size must be between 1 and 24576 bytes");
+    }
+    JsonObject payload = new JsonObject();
+    payload.addProperty("uploadId", uploadId);
+    payload.addProperty("byteOffset", byteOffset);
+    payload.addProperty("dataBase64", Base64.getEncoder().encodeToString(bytes));
+    return request(MessageType.APPEND_MEDIA_CHUNK, requestId, payload);
+  }
+
+  /**
+   * Creates a {@code COMPLETE_MEDIA_UPLOAD} request.
+   *
+   * @param requestId request correlation ID
+   * @param uploadId opaque server-generated upload ID
+   * @return the completion request
+   */
+  public static AuctionMessage completeMediaUpload(String requestId, String uploadId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("uploadId", uploadId);
+    return request(MessageType.COMPLETE_MEDIA_UPLOAD, requestId, payload);
+  }
+
+  /** Creates a request for ordered metadata of an item's attached media. */
+  public static AuctionMessage getItemMediaGallery(String requestId, long itemId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("itemId", itemId);
+    return request(MessageType.GET_ITEM_MEDIA_GALLERY, requestId, payload);
+  }
+
+  /** Creates a request for the next fixed-size media download chunk. */
+  public static AuctionMessage downloadMediaChunk(
+      String requestId, long mediaId, long offset) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("mediaId", mediaId);
+    payload.addProperty("offset", offset);
+    return request(MessageType.DOWNLOAD_MEDIA_CHUNK, requestId, payload);
+  }
+
+  /** Creates a correlated start-upload response. */
+  public static AuctionMessage mediaUploadStarted(
+      String requestId, long mediaId, String uploadId, long expectedSizeBytes, long nextOffset) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("mediaId", mediaId);
+    payload.addProperty("uploadId", uploadId);
+    payload.addProperty("expectedSizeBytes", expectedSizeBytes);
+    payload.addProperty("nextOffset", nextOffset);
+    return response(MessageType.MEDIA_UPLOAD_STARTED, requestId, payload);
+  }
+
+  /** Creates a correlated chunk-acknowledgement response. */
+  public static AuctionMessage mediaChunkAppended(
+      String requestId, String uploadId, long nextOffset) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("uploadId", uploadId);
+    payload.addProperty("nextOffset", nextOffset);
+    return response(MessageType.MEDIA_CHUNK_APPENDED, requestId, payload);
+  }
+
+  /** Creates a correlated verified-upload response. */
+  public static AuctionMessage mediaUploadCompleted(
+      String requestId,
+      long mediaId,
+      String uploadId,
+      long sizeBytes,
+      String contentType,
+      String sha256) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("mediaId", mediaId);
+    payload.addProperty("uploadId", uploadId);
+    payload.addProperty("sizeBytes", sizeBytes);
+    payload.addProperty("contentType", contentType);
+    payload.addProperty("sha256", sha256);
+    return response(MessageType.MEDIA_UPLOAD_COMPLETED, requestId, payload);
+  }
+
+  /** Creates a correlated ordered gallery response. */
+  public static AuctionMessage itemMediaGallery(
+      String requestId, JsonArray media) {
+    JsonObject payload = new JsonObject();
+    payload.add("media", media);
+    return response(MessageType.ITEM_MEDIA_GALLERY, requestId, payload);
+  }
+
+  /** Creates a correlated media download chunk response. */
+  public static AuctionMessage mediaChunkDownloaded(
+      String requestId, long mediaId, long offset, long nextOffset, byte[] bytes) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("mediaId", mediaId);
+    payload.addProperty("offset", offset);
+    payload.addProperty("nextOffset", nextOffset);
+    payload.addProperty("dataBase64", Base64.getEncoder().encodeToString(bytes));
+    return response(MessageType.MEDIA_CHUNK_DOWNLOADED, requestId, payload);
   }
 
   /**

@@ -16,7 +16,119 @@ public final class DatabaseInitializer {
   private static final String SCHEMA_RESOURCE = "/db/schema.sql";
   private static final int VERSION_FOUR = 4;
   private static final int VERSION_FIVE = 5;
-  private static final int CURRENT_SCHEMA_VERSION = 6;
+  private static final int VERSION_SIX = 6;
+  private static final int CURRENT_SCHEMA_VERSION = 7;
+  private static final String MEDIA_TABLE_SQL =
+      """
+      CREATE TABLE IF NOT EXISTS MEDIA (
+          media_id INTEGER PRIMARY KEY,
+          upload_id TEXT NOT NULL UNIQUE
+              CHECK (
+                  length(upload_id) = 36
+                  AND substr(upload_id, 9, 1) = '-'
+                  AND substr(upload_id, 14, 1) = '-'
+                  AND substr(upload_id, 19, 1) = '-'
+                  AND substr(upload_id, 24, 1) = '-'
+                  AND length(replace(upload_id, '-', '')) = 32
+                  AND replace(upload_id, '-', '') NOT GLOB '*[^0-9a-f]*'
+              ),
+          uploaded_by_user_id INTEGER NOT NULL,
+          storage_key TEXT NOT NULL UNIQUE
+              CHECK (
+                  length(storage_key) = 36
+                  AND substr(storage_key, 9, 1) = '-'
+                  AND substr(storage_key, 14, 1) = '-'
+                  AND substr(storage_key, 19, 1) = '-'
+                  AND substr(storage_key, 24, 1) = '-'
+                  AND length(replace(storage_key, '-', '')) = 32
+                  AND replace(storage_key, '-', '') NOT GLOB '*[^0-9a-f]*'
+              ),
+          state TEXT NOT NULL CHECK (state IN ('PENDING', 'READY')),
+          expected_size_bytes INTEGER NOT NULL
+              CHECK (
+                  typeof(expected_size_bytes) = 'integer'
+                  AND expected_size_bytes BETWEEN 1 AND 10485760
+              ),
+          next_offset INTEGER NOT NULL DEFAULT 0
+              CHECK (
+                  typeof(next_offset) = 'integer'
+                  AND next_offset BETWEEN 0 AND expected_size_bytes
+              ),
+          size_bytes INTEGER,
+          content_type TEXT,
+          sha256 TEXT,
+          created_at_utc TEXT NOT NULL,
+          expires_at_utc TEXT NOT NULL,
+          completed_at_utc TEXT,
+          CHECK (
+              (
+                  state = 'PENDING'
+                  AND size_bytes IS NULL
+                  AND content_type IS NULL
+                  AND sha256 IS NULL
+                  AND completed_at_utc IS NULL
+              )
+              OR
+              (
+                  state = 'READY'
+                  AND next_offset = expected_size_bytes
+                  AND typeof(size_bytes) = 'integer'
+                  AND size_bytes = expected_size_bytes
+                  AND content_type IS NOT NULL
+                  AND content_type IN ('image/jpeg', 'image/png')
+                  AND sha256 IS NOT NULL
+                  AND length(sha256) = 64
+                  AND sha256 NOT GLOB '*[^0-9a-f]*'
+                  AND completed_at_utc IS NOT NULL
+              )
+          ),
+          FOREIGN KEY (uploaded_by_user_id)
+              REFERENCES USERS (user_id) ON DELETE RESTRICT
+      )
+      """;
+  private static final String MEDIA_UPLOAD_CHUNKS_TABLE_SQL =
+      """
+      CREATE TABLE IF NOT EXISTS MEDIA_UPLOAD_CHUNKS (
+          media_id INTEGER NOT NULL,
+          byte_offset INTEGER NOT NULL
+              CHECK (typeof(byte_offset) = 'integer' AND byte_offset >= 0),
+          byte_length INTEGER NOT NULL
+              CHECK (typeof(byte_length) = 'integer' AND byte_length BETWEEN 1 AND 24576),
+          sha256 TEXT NOT NULL
+              CHECK (
+                  length(sha256) = 64
+                  AND sha256 NOT GLOB '*[^0-9a-f]*'
+              ),
+          created_at_utc TEXT NOT NULL,
+          PRIMARY KEY (media_id, byte_offset),
+          FOREIGN KEY (media_id) REFERENCES MEDIA (media_id) ON DELETE CASCADE
+      )
+      """;
+  private static final String ITEM_MEDIA_TABLE_SQL =
+      """
+      CREATE TABLE IF NOT EXISTS ITEM_MEDIA (
+          item_id INTEGER NOT NULL,
+          media_id INTEGER NOT NULL,
+          position INTEGER NOT NULL
+              CHECK (typeof(position) = 'integer' AND position BETWEEN 0 AND 5),
+          is_cover INTEGER NOT NULL
+              CHECK (typeof(is_cover) = 'integer' AND is_cover IN (0, 1)),
+          UNIQUE (item_id, media_id),
+          FOREIGN KEY (item_id) REFERENCES ITEMS (item_id) ON DELETE RESTRICT,
+          FOREIGN KEY (media_id) REFERENCES MEDIA (media_id) ON DELETE RESTRICT
+      )
+      """;
+  private static final String ITEM_MEDIA_POSITION_INDEX_SQL =
+      "CREATE UNIQUE INDEX IF NOT EXISTS ux_item_media_position "
+          + "ON ITEM_MEDIA (item_id, position)";
+  private static final String ITEM_MEDIA_COVER_INDEX_SQL =
+      "CREATE UNIQUE INDEX IF NOT EXISTS ux_item_media_cover "
+          + "ON ITEM_MEDIA (item_id) WHERE is_cover = 1";
+  private static final String ITEM_MEDIA_MEDIA_INDEX_SQL =
+      "CREATE INDEX IF NOT EXISTS idx_item_media_media_id ON ITEM_MEDIA (media_id)";
+  private static final String MEDIA_OWNER_STATE_INDEX_SQL =
+      "CREATE INDEX IF NOT EXISTS idx_media_owner_state_expiry "
+          + "ON MEDIA (uploaded_by_user_id, state, expires_at_utc)";
   private static final String SESSION_TABLE_SQL =
       """
       CREATE TABLE AUCTION_SESSIONS (
@@ -301,6 +413,7 @@ public final class DatabaseInitializer {
       migrateVersionThreeToFour(connection);
       migrateVersionFourToFive(connection);
       migrateVersionFiveToSix(connection);
+      migrateVersionSixToSeven(connection);
     } else if (version == 0) {
       boolean hasLegacyPaidStatus = hasLegacyPaidStatusConstraint(connection);
       boolean hasLegacyItemCategories =
@@ -316,6 +429,7 @@ public final class DatabaseInitializer {
       migrateVersionThreeToFour(connection);
       migrateVersionFourToFive(connection);
       migrateVersionFiveToSix(connection);
+      migrateVersionSixToSeven(connection);
     } else if (version == 2) {
       boolean hasLegacyItemCategories =
           hasLegacyItemsCategoryConstraint(connection);
@@ -327,25 +441,36 @@ public final class DatabaseInitializer {
       migrateVersionThreeToFour(connection);
       migrateVersionFourToFive(connection);
       migrateVersionFiveToSix(connection);
+      migrateVersionSixToSeven(connection);
     } else if (version == 3) {
       migrateVersionThreeToFour(connection);
       migrateVersionFourToFive(connection);
       migrateVersionFiveToSix(connection);
+      migrateVersionSixToSeven(connection);
     } else if (version == VERSION_FOUR) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
       migrateVersionFourToFive(connection);
       migrateVersionFiveToSix(connection);
+      migrateVersionSixToSeven(connection);
     } else if (version == VERSION_FIVE) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
       validateVersionFiveSchema(connection);
       migrateVersionFiveToSix(connection);
+      migrateVersionSixToSeven(connection);
     } else if (version == CURRENT_SCHEMA_VERSION) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
       validateVersionFiveSchema(connection);
       validateVersionSixSchema(connection);
+      validateVersionSevenSchema(connection);
+    } else if (version == VERSION_SIX) {
+      validateCurrentSchema(connection, false, false);
+      validateVersionFourColumns(connection);
+      validateVersionFiveSchema(connection);
+      validateVersionSixSchema(connection);
+      migrateVersionSixToSeven(connection);
     } else {
       throw incompatibleDatabase(
           "unsupported schema version " + version);
@@ -365,6 +490,7 @@ public final class DatabaseInitializer {
       validateVersionFourColumns(connection);
       validateVersionFiveSchema(connection);
       validateVersionSixSchema(connection);
+      validateVersionSevenSchema(connection);
       setUserVersion(connection, CURRENT_SCHEMA_VERSION);
       connection.commit();
     } catch (SQLException exception) {
@@ -615,6 +741,255 @@ public final class DatabaseInitializer {
       }
     }
     throw incompatibleDatabase("USERS.avatar_media_id column is missing");
+  }
+
+  private static void validateVersionSevenSchema(Connection connection)
+      throws SQLException {
+    Set<String> tables = findAllTables(connection);
+    if (!tables.containsAll(
+        Set.of("MEDIA", "MEDIA_UPLOAD_CHUNKS", "ITEM_MEDIA"))) {
+      throw incompatibleDatabase("one or more version 7 media tables are missing");
+    }
+
+    validateColumns(
+        connection,
+        "MEDIA",
+        Set.of(
+            "media_id",
+            "upload_id",
+            "uploaded_by_user_id",
+            "storage_key",
+            "state",
+            "expected_size_bytes",
+            "next_offset",
+            "size_bytes",
+            "content_type",
+            "sha256",
+            "created_at_utc",
+            "expires_at_utc",
+            "completed_at_utc"));
+    validatePrimaryKey(connection, "MEDIA", Set.of("media_id"));
+    validateNotNullColumns(
+        connection,
+        "MEDIA",
+        Set.of(
+            "upload_id",
+            "uploaded_by_user_id",
+            "storage_key",
+            "state",
+            "expected_size_bytes",
+            "next_offset",
+            "created_at_utc",
+            "expires_at_utc"));
+    validateForeignKeyAction(
+        connection, "MEDIA", "uploaded_by_user_id", "USERS", "user_id", "RESTRICT");
+    String mediaSql = normalizeSql(findCreateTableSql(connection, "MEDIA"));
+    if (!mediaSql.contains("upload_idtextnotnulluniquecheck(length(upload_id)=36")
+        || !mediaSql.contains("substr(upload_id,9,1)='-'")
+        || !mediaSql.contains("substr(upload_id,14,1)='-'")
+        || !mediaSql.contains("substr(upload_id,19,1)='-'")
+        || !mediaSql.contains("substr(upload_id,24,1)='-'")
+        || !mediaSql.contains("length(replace(upload_id,'-',''))=32")
+        || !mediaSql.contains("replace(upload_id,'-','')notglob'*[^0-9a-f]*'")
+        || !mediaSql.contains("storage_keytextnotnulluniquecheck(length(storage_key)=36")
+        || !mediaSql.contains("substr(storage_key,9,1)='-'")
+        || !mediaSql.contains("substr(storage_key,14,1)='-'")
+        || !mediaSql.contains("substr(storage_key,19,1)='-'")
+        || !mediaSql.contains("substr(storage_key,24,1)='-'")
+        || !mediaSql.contains("length(replace(storage_key,'-',''))=32")
+        || !mediaSql.contains("replace(storage_key,'-','')notglob'*[^0-9a-f]*'")
+        || !mediaSql.contains("statein('pending','ready')")
+        || !mediaSql.contains("typeof(expected_size_bytes)='integer'")
+        || !mediaSql.contains("expected_size_bytesbetween1and10485760")
+        || !mediaSql.contains("typeof(next_offset)='integer'")
+        || !mediaSql.contains("next_offsetbetween0andexpected_size_bytes")
+        || !mediaSql.contains("state='pending'")
+        || !mediaSql.contains("size_bytesisnull")
+        || !mediaSql.contains("content_typeisnull")
+        || !mediaSql.contains("sha256isnull")
+        || !mediaSql.contains("completed_at_utcisnull")
+        || !mediaSql.contains("state='ready'")
+        || !mediaSql.contains("next_offset=expected_size_bytes")
+        || !mediaSql.contains("typeof(size_bytes)='integer'")
+        || !mediaSql.contains("size_bytes=expected_size_bytes")
+        || !mediaSql.contains("content_typeisnotnull")
+        || !mediaSql.contains("content_typein('image/jpeg','image/png')")
+        || !mediaSql.contains("sha256isnotnull")
+        || !mediaSql.contains("length(sha256)=64")
+        || !mediaSql.contains("sha256notglob'*[^0-9a-f]*'")
+        || !mediaSql.contains("completed_at_utcisnotnull")) {
+      throw incompatibleDatabase("MEDIA is missing required state or size constraints");
+    }
+
+    validateColumns(
+        connection,
+        "MEDIA_UPLOAD_CHUNKS",
+        Set.of("media_id", "byte_offset", "byte_length", "sha256", "created_at_utc"));
+    validateCompositePrimaryKey(
+        connection, "MEDIA_UPLOAD_CHUNKS", Set.of("media_id", "byte_offset"));
+    validateNotNullColumns(
+        connection,
+        "MEDIA_UPLOAD_CHUNKS",
+        Set.of("media_id", "byte_offset", "byte_length", "sha256", "created_at_utc"));
+    validateForeignKeyAction(
+        connection, "MEDIA_UPLOAD_CHUNKS", "media_id", "MEDIA", "media_id", "CASCADE");
+    String chunkSql = normalizeSql(findCreateTableSql(connection, "MEDIA_UPLOAD_CHUNKS"));
+    if (!chunkSql.contains("typeof(byte_offset)='integer'")
+        || !chunkSql.contains("byte_offset>=0")
+        || !chunkSql.contains("typeof(byte_length)='integer'")
+        || !chunkSql.contains("byte_lengthbetween1and24576")
+        || !chunkSql.contains("sha256textnotnullcheck")
+        || !chunkSql.contains("length(sha256)=64")
+        || !chunkSql.contains("sha256notglob'*[^0-9a-f]*'")) {
+      throw incompatibleDatabase("MEDIA_UPLOAD_CHUNKS is missing required constraints");
+    }
+
+    validateColumns(
+        connection,
+        "ITEM_MEDIA",
+        Set.of("item_id", "media_id", "position", "is_cover"));
+    validateNotNullColumns(
+        connection, "ITEM_MEDIA", Set.of("item_id", "media_id", "position", "is_cover"));
+    validateForeignKeyAction(
+        connection, "ITEM_MEDIA", "item_id", "ITEMS", "item_id", "RESTRICT");
+    validateForeignKeyAction(
+        connection, "ITEM_MEDIA", "media_id", "MEDIA", "media_id", "RESTRICT");
+    String itemMediaSql = normalizeSql(findCreateTableSql(connection, "ITEM_MEDIA"));
+    if (!itemMediaSql.contains("unique(item_id,media_id)")
+        || !itemMediaSql.contains("typeof(position)='integer'")
+        || !itemMediaSql.contains("positionbetween0and5")
+        || !itemMediaSql.contains("typeof(is_cover)='integer'")
+        || !itemMediaSql.contains("is_coverin(0,1)")) {
+      throw incompatibleDatabase("ITEM_MEDIA is missing required gallery constraints");
+    }
+    validateUniqueIndexColumns(
+        connection, "ITEM_MEDIA", Set.of("item_id", "media_id"));
+    validateIndex(
+        connection,
+        "ITEM_MEDIA",
+        "ux_item_media_position",
+        true,
+        false,
+        Set.of("item_id", "position"),
+        ITEM_MEDIA_POSITION_INDEX_SQL);
+    validateIndex(
+        connection,
+        "ITEM_MEDIA",
+        "ux_item_media_cover",
+        true,
+        true,
+        Set.of("item_id"),
+        ITEM_MEDIA_COVER_INDEX_SQL);
+    validateIndex(
+        connection,
+        "ITEM_MEDIA",
+        "idx_item_media_media_id",
+        false,
+        false,
+        Set.of("media_id"),
+        ITEM_MEDIA_MEDIA_INDEX_SQL);
+    validateIndex(
+        connection,
+        "MEDIA",
+        "idx_media_owner_state_expiry",
+        false,
+        false,
+        Set.of("uploaded_by_user_id", "state", "expires_at_utc"),
+        MEDIA_OWNER_STATE_INDEX_SQL);
+    validateNoForeignKey(connection, "USERS", "avatar_media_id");
+  }
+
+  private static void validateColumns(
+      Connection connection, String tableName, Set<String> requiredColumns)
+      throws SQLException {
+    Set<String> actualColumns = findColumns(connection, tableName);
+    if (!actualColumns.containsAll(requiredColumns)) {
+      Set<String> missing = new LinkedHashSet<>(requiredColumns);
+      missing.removeAll(actualColumns);
+      throw incompatibleDatabase(
+          "table " + tableName + " is missing required columns: " + missing);
+    }
+  }
+
+  private static void validateUniqueIndexColumns(
+      Connection connection, String tableName, Set<String> requiredColumns)
+      throws SQLException {
+    try (Statement statement = connection.createStatement();
+         var indexes = statement.executeQuery("PRAGMA index_list(" + tableName + ")")) {
+      while (indexes.next()) {
+        if (indexes.getInt("unique") != 1) {
+          continue;
+        }
+        Set<String> columns = readIndexColumns(connection, indexes.getString("name"));
+        if (columns.equals(requiredColumns)) {
+          return;
+        }
+      }
+    }
+    throw incompatibleDatabase(
+        tableName + " is missing a unique index on " + requiredColumns);
+  }
+
+  private static void validateIndex(
+      Connection connection,
+      String tableName,
+      String indexName,
+      boolean unique,
+      boolean partial,
+      Set<String> expectedColumns,
+      String expectedSql) throws SQLException {
+    try (Statement statement = connection.createStatement();
+         var indexes = statement.executeQuery("PRAGMA index_list(" + tableName + ")")) {
+      while (indexes.next()) {
+        if (!indexName.equals(indexes.getString("name"))) {
+          continue;
+        }
+        if ((indexes.getInt("unique") != 0) != unique
+            || (indexes.getInt("partial") != 0) != partial
+            || !readIndexColumns(connection, indexName).equals(expectedColumns)) {
+          throw incompatibleDatabase(indexName + " has incompatible index properties");
+        }
+        String actual = normalizeSql(findIndexSql(connection, indexName))
+            .replace("createuniqueindexifnotexists", "createuniqueindex")
+            .replace("createindexifnotexists", "createindex");
+        String expected = normalizeSql(expectedSql)
+            .replace("createuniqueindexifnotexists", "createuniqueindex")
+            .replace("createindexifnotexists", "createindex");
+        if (!actual.equals(expected)) {
+          throw incompatibleDatabase(indexName + " has an incompatible definition");
+        }
+        return;
+      }
+    }
+    throw incompatibleDatabase("required index " + indexName + " is missing");
+  }
+
+  private static Set<String> readIndexColumns(Connection connection, String indexName)
+      throws SQLException {
+    Set<String> columns = new LinkedHashSet<>();
+    String escapedName = indexName.replace("\"", "\"\"");
+    try (Statement statement = connection.createStatement();
+         var resultSet =
+             statement.executeQuery("PRAGMA index_info(\"" + escapedName + "\")")) {
+      while (resultSet.next()) {
+        columns.add(resultSet.getString("name"));
+      }
+    }
+    return columns;
+  }
+
+  private static void validateNoForeignKey(
+      Connection connection, String tableName, String columnName) throws SQLException {
+    try (Statement statement = connection.createStatement();
+         var foreignKeys =
+             statement.executeQuery("PRAGMA foreign_key_list(" + tableName + ")")) {
+      while (foreignKeys.next()) {
+        if (columnName.equalsIgnoreCase(foreignKeys.getString("from"))) {
+          throw incompatibleDatabase(
+              tableName + "." + columnName + " must not have a foreign key in version 7");
+        }
+      }
+    }
   }
 
   private static void validateSessionLookupIndex(Connection connection)
@@ -1078,6 +1453,48 @@ public final class DatabaseInitializer {
         validateVersionFiveSchema(connection);
         validateVersionSixSchema(connection);
         validateForeignKeyIntegrity(connection);
+        setUserVersion(connection, VERSION_SIX);
+        connection.commit();
+      } catch (SQLException failure) {
+        rollback(connection, failure);
+        throw failure;
+      }
+    } finally {
+      connection.setAutoCommit(originalAutoCommit);
+    }
+  }
+
+  private static void migrateVersionSixToSeven(Connection connection)
+      throws SQLException {
+    boolean originalAutoCommit = connection.getAutoCommit();
+    if (!originalAutoCommit) {
+      throw new SQLException("Schema migration requires an auto-commit connection");
+    }
+
+    try {
+      connection.setAutoCommit(false);
+      try {
+        validateCurrentSchema(connection, false, false);
+        validateVersionFourColumns(connection);
+        validateVersionFiveSchema(connection);
+        validateVersionSixSchema(connection);
+
+        try (Statement statement = connection.createStatement()) {
+          statement.execute(MEDIA_TABLE_SQL);
+          statement.execute(MEDIA_UPLOAD_CHUNKS_TABLE_SQL);
+          statement.execute(ITEM_MEDIA_TABLE_SQL);
+          statement.execute(ITEM_MEDIA_POSITION_INDEX_SQL);
+          statement.execute(ITEM_MEDIA_COVER_INDEX_SQL);
+          statement.execute(ITEM_MEDIA_MEDIA_INDEX_SQL);
+          statement.execute(MEDIA_OWNER_STATE_INDEX_SQL);
+        }
+
+        validateCurrentSchema(connection, false, false);
+        validateVersionFourColumns(connection);
+        validateVersionFiveSchema(connection);
+        validateVersionSixSchema(connection);
+        validateVersionSevenSchema(connection);
+        validateForeignKeyIntegrity(connection);
         setUserVersion(connection, CURRENT_SCHEMA_VERSION);
         connection.commit();
       } catch (SQLException failure) {
@@ -1196,6 +1613,50 @@ public final class DatabaseInitializer {
               + "."
               + toColumn);
     }
+  }
+
+  private static void validateForeignKeyAction(
+      Connection connection,
+      String fromTable,
+      String fromColumn,
+      String toTable,
+      String toColumn,
+      String onDelete) throws SQLException {
+    try (Statement statement = connection.createStatement();
+         var foreignKeys =
+             statement.executeQuery("PRAGMA foreign_key_list(" + fromTable + ")")) {
+      while (foreignKeys.next()) {
+        if (foreignKeys.getString("table").equalsIgnoreCase(toTable)
+            && foreignKeys.getString("from").equalsIgnoreCase(fromColumn)
+            && foreignKeys.getString("to").equalsIgnoreCase(toColumn)) {
+          if (onDelete.equalsIgnoreCase(foreignKeys.getString("on_delete"))) {
+            return;
+          }
+          throw incompatibleDatabase(
+              "foreign key "
+                  + fromTable
+                  + "."
+                  + fromColumn
+                  + " -> "
+                  + toTable
+                  + "."
+                  + toColumn
+                  + " must use ON DELETE "
+                  + onDelete);
+        }
+      }
+    }
+    throw incompatibleDatabase(
+        "table "
+            + fromTable
+            + " is missing foreign key "
+            + fromColumn
+            + " -> "
+            + toTable
+            + "."
+            + toColumn
+            + " ON DELETE "
+            + onDelete);
   }
 
   private static String findCreateTableSql(
