@@ -2,8 +2,10 @@ package com.auction.controller;
 
 import com.auction.enums.AuctionStatus;
 import com.auction.ui.model.Auction;
+import com.auction.ui.navigation.NavigationManager;
 import com.auction.ui.service.SocketAuctionService;
 import com.auction.ui.service.SocketClientManager;
+import com.auction.ui.session.UserSession;
 import java.io.IOException;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
@@ -26,9 +28,6 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Cursor;
-import javafx.scene.Node;
-import javafx.scene.Parent;
-import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.CustomMenuItem;
@@ -52,7 +51,6 @@ import javafx.scene.paint.LinearGradient;
 import javafx.scene.paint.Stop;
 import javafx.scene.shape.Circle;
 import javafx.scene.shape.Rectangle;
-import javafx.stage.Stage;
 import javafx.util.Duration;
 
 /**
@@ -143,8 +141,6 @@ public class HomeController {
   private static final DateTimeFormatter DATE_FORMAT =
       DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
 
-  private String username;
-
   private YearMonth startMonth = YearMonth.now();
   private YearMonth selectedMonth = YearMonth.now();
 
@@ -225,10 +221,6 @@ public class HomeController {
     showBanner(0);
 
     setupBannerTimeline();
-  }
-
-  public void setUsername(String username) {
-    this.username = username;
   }
 
   private void renderMonths() {
@@ -656,35 +648,26 @@ public class HomeController {
 
   @FXML
   private void handleAccount() {
+    if (UserSession.isLoggedIn()) {
+      return;
+    }
+
     try {
-      FXMLLoader loader = new FXMLLoader(
-          getClass().getResource(
-              "/com/auction/fxml/login.fxml"
-          )
-      );
-
-      Scene scene = accountButton.getScene();
-      Stage stage = (Stage) scene.getWindow();
-
-      scene.setRoot(loader.load());
-
-      stage.setTitle("Online Auction - Sign In");
-
+      NavigationManager.navigateProtected(
+          "home.fxml",
+          "Online Auction - Home",
+          "home.fxml",
+          "Online Auction - Home");
     } catch (IOException e) {
       throw new IllegalStateException(
-          "Cannot load login.fxml", e
-      );
+          "Cannot open Sign In.", e);
     }
   }
 
   @FXML
   private void handleSell(ActionEvent event) throws IOException {
-    FXMLLoader loader = new FXMLLoader(
-        getClass().getResource("/com/auction/fxml/sell.fxml"));
-
-    Parent root = loader.load();
-    Scene scene = ((Node) event.getSource()).getScene();
-    scene.setRoot(root);
+    NavigationManager.navigate(
+        "sell.fxml", "Online Auction - Sell");
   }
 
   private void loadAuctions() {

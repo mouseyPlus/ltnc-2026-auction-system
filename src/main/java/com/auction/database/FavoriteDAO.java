@@ -17,18 +17,14 @@ import java.util.Objects;
 /** Provides SQLite persistence operations for user favorites. */
 // CHECKSTYLE.OFF: AbbreviationAsWordInName
 public class FavoriteDAO {
+  // CHECKSTYLE.ON: AbbreviationAsWordInName
   private static final DateTimeFormatter UTC_TIMESTAMP_FORMAT =
       DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSSSSSSSS'Z'")
           .withZone(ZoneOffset.UTC);
 
   private final ConnectionProvider connectionProvider;
 
-  /**
-   * Creates a favorite DAO with the supplied connection provider.
-   *
-   * @param connectionProvider provider used to obtain database connections
-   * @throws NullPointerException if connectionProvider is null
-   */
+  /** Creates a favorite DAO with the given connection provider. */
   public FavoriteDAO(ConnectionProvider connectionProvider) {
     this.connectionProvider =
         Objects.requireNonNull(connectionProvider, "connectionProvider");
@@ -150,34 +146,17 @@ public class FavoriteDAO {
     }
   }
 
-  /**
-   * Indicates that a favorite operation referenced a missing item.
-   */
+  /** Indicates that a favorite operation referenced a missing item. */
   public static final class ItemNotFoundException extends IllegalArgumentException {
-
-    /**
-     * Creates an exception for an item that does not exist.
-     *
-     * @param itemId identifier of the missing item
-     */
+    /** Creates an exception for the missing item ID. */
     public ItemNotFoundException(long itemId) {
       super("Item " + itemId + " does not exist.");
     }
   }
 
-  /**
-   * Represents an item as currently stored, paired with its favorite timestamp.
-   *
-   * @param item current item data
-   * @param favoritedAtUtc timestamp when the item was favorited
-   */
+  /** An item as currently stored, paired with when the user favorited it. */
   public record FavoriteItem(Item item, String favoritedAtUtc) {
-
-    /**
-     * Validates the components of a favorite item.
-     *
-     * @throws NullPointerException if item or favoritedAtUtc is null
-     */
+    /** Validates non-null item and timestamp. */
     public FavoriteItem {
       Objects.requireNonNull(item, "item");
       Objects.requireNonNull(favoritedAtUtc, "favoritedAtUtc");

@@ -7,7 +7,9 @@ import com.auction.database.DatabaseConnection;
 import com.auction.database.DatabaseInitializer;
 import com.auction.database.FavoriteDAO;
 import com.auction.database.ItemDAO;
+import com.auction.database.ItemDetailsDAO;
 import com.auction.database.ItemMediaDAO;
+import com.auction.database.ListingContactDAO;
 import com.auction.database.ListingSubmissionDAO;
 import com.auction.database.MediaDAO;
 import com.auction.database.SessionDAO;
@@ -53,6 +55,7 @@ public final class ServerMain {
       AuctionDAO auctionDao = new AuctionDAO(provider);
       BidDAO bidDao = new BidDAO(provider);
       SessionDAO sessionDao = new SessionDAO(provider);
+      sessionDao.seedDefaultSessionsIfEmpty();
       MediaDAO mediaDao = new MediaDAO(provider);
       ItemMediaDAO itemMediaDao = new ItemMediaDAO(provider);
       MediaStorageService mediaStorageService =
@@ -77,7 +80,9 @@ public final class ServerMain {
               provider,
               mediaDao,
               itemMediaDao,
-              new ListingSubmissionDAO());
+              new ListingSubmissionDAO(),
+              new ItemDetailsDAO(),
+              new ListingContactDAO());
       AuctionScheduler scheduler = new AuctionScheduler(auctionService, auctionDao);
       AuctionServiceGateway gateway
           = new AuctionServiceGatewayImpl(

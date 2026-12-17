@@ -1,6 +1,8 @@
 package com.auction;
 
+import com.auction.ui.navigation.NavigationManager;
 import com.auction.ui.service.SocketClientManager;
+import com.auction.ui.session.UserSession;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Scene;
@@ -57,6 +59,7 @@ public class Main extends Application {
 
     stage.setTitle("Online Auction System");
     stage.setScene(scene);
+    NavigationManager.initialize(stage);
     stage.setMinWidth(700);
     stage.setMinHeight(500);
     stage.setTitle("Online Auction - Home");
@@ -67,15 +70,8 @@ public class Main extends Application {
 
   @Override
   public void stop() {
+    UserSession.logout();
+    NavigationManager.clearPendingNavigation();
     SocketClientManager.disconnect();
-  }
-
-  /**
-   * Launches the JavaFX auction client application.
-   *
-   * @param args command-line arguments passed to the application
-   */
-  public static void main(String[] args) {
-    launch(args);
   }
 }

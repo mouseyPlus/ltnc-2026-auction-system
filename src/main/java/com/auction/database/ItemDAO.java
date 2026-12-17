@@ -81,8 +81,8 @@ public class ItemDAO {
             """
             INSERT INTO ITEMS (
                 owner_id, name, description, location, image_path, category,
-                created_at_utc, is_active
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                created_at_utc, is_active, owner_name, owner_email, owner_phone
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             Statement.RETURN_GENERATED_KEYS)) {
       statement.setLong(1, item.getOwnerId());
@@ -93,6 +93,9 @@ public class ItemDAO {
       statement.setString(6, item.getCategory().name());
       statement.setString(7, item.getCreatedAtUtc().toString());
       statement.setInt(8, item.isActive() ? 1 : 0);
+      statement.setString(9, item.getOwnerName());
+      statement.setString(10, item.getOwnerEmail());
+      statement.setString(11, item.getOwnerPhone());
       statement.executeUpdate();
       return readGeneratedId(connection, statement);
     }
@@ -122,7 +125,7 @@ public class ItemDAO {
             connection.prepareStatement(
                 """
                 SELECT item_id, owner_id, name, description, location, image_path, category,
-                       created_at_utc, is_active
+                       created_at_utc, is_active, owner_name, owner_email, owner_phone
                 FROM ITEMS
                 WHERE item_id = ?
                 """)) {
@@ -148,7 +151,7 @@ public class ItemDAO {
             connection.prepareStatement(
                 """
                 SELECT item_id, owner_id, name, description, location, image_path, category,
-                       created_at_utc, is_active
+                       created_at_utc, is_active, owner_name, owner_email, owner_phone
                 FROM ITEMS
                 ORDER BY item_id
                 """);
@@ -177,7 +180,7 @@ public class ItemDAO {
             connection.prepareStatement(
                 """
                 SELECT item_id, owner_id, name, description, location, image_path, category,
-                       created_at_utc, is_active
+                       created_at_utc, is_active, owner_name, owner_email, owner_phone
                 FROM ITEMS
                 WHERE owner_id = ?
                 ORDER BY item_id
@@ -213,7 +216,8 @@ public class ItemDAO {
                 """
                 UPDATE ITEMS
                 SET owner_id = ?, name = ?, description = ?,
-                    location = ?, image_path = ?, category = ?, is_active = ?
+                    location = ?, image_path = ?, category = ?, is_active = ?,
+                    owner_name = ?, owner_email = ?, owner_phone = ?
                 WHERE item_id = ?
                 """)) {
       statement.setLong(1, item.getOwnerId());
@@ -223,7 +227,10 @@ public class ItemDAO {
       statement.setString(5, item.getImagePath());
       statement.setString(6, item.getCategory().name());
       statement.setInt(7, item.isActive() ? 1 : 0);
-      statement.setLong(8, item.getId());
+      statement.setString(8, item.getOwnerName());
+      statement.setString(9, item.getOwnerEmail());
+      statement.setString(10, item.getOwnerPhone());
+      statement.setLong(11, item.getId());
       return statement.executeUpdate() > 0;
     }
   }
@@ -253,7 +260,7 @@ public class ItemDAO {
     ItemType category = (categoryStr != null && !categoryStr.isBlank())
             ? ItemType.valueOf(categoryStr.trim().toUpperCase())
             : null;
-    return ItemFactory.createItem(
+    Item item = ItemFactory.createItem(
         resultSet.getLong("item_id"),
         resultSet.getString("name"),
         resultSet.getLong("owner_id"),
@@ -263,6 +270,10 @@ public class ItemDAO {
         resultSet.getInt("is_active") == 1,
         resultSet.getString("location"),
         resultSet.getString("image_path"));
+    item.setOwnerName(resultSet.getString("owner_name"));
+    item.setOwnerEmail(resultSet.getString("owner_email"));
+    item.setOwnerPhone(resultSet.getString("owner_phone"));
+    return item;
   }
 
   private long readGeneratedId(

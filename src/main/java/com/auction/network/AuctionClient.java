@@ -1,5 +1,7 @@
 package com.auction.network;
 
+import com.auction.model.ItemDetails;
+import com.auction.model.ListingContact;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -292,6 +294,38 @@ public class AuctionClient implements AutoCloseable {
       Instant endTimeUtc,
       Long sessionId)
       throws IOException, InterruptedException, TimeoutException {
+    return createListing(
+        submissionId,
+        name,
+        description,
+        category,
+        location,
+        mediaIds,
+        coverMediaId,
+        startingPrice,
+        startTimeUtc,
+        endTimeUtc,
+        sessionId,
+        null,
+        null);
+  }
+
+  /** Creates an item, optional details, media gallery, auction, and seller contact atomically. */
+  public AuctionServiceGateway.ListingSnapshot createListing(
+      String submissionId,
+      String name,
+      String description,
+      String category,
+      String location,
+      List<Long> mediaIds,
+      long coverMediaId,
+      long startingPrice,
+      Instant startTimeUtc,
+      Instant endTimeUtc,
+      Long sessionId,
+      ItemDetails details,
+      ListingContact contact)
+      throws IOException, InterruptedException, TimeoutException {
     Objects.requireNonNull(submissionId, "submissionId");
     Objects.requireNonNull(startTimeUtc, "startTimeUtc");
     Objects.requireNonNull(endTimeUtc, "endTimeUtc");
@@ -308,7 +342,9 @@ public class AuctionClient implements AutoCloseable {
             startingPrice,
             startTimeUtc.toString(),
             endTimeUtc.toString(),
-            sessionId),
+            sessionId,
+            details,
+            contact),
         MessageType.LISTING_CREATED);
 
     try {
@@ -692,7 +728,8 @@ public class AuctionClient implements AutoCloseable {
    *
    * @param imageBytes complete image contents, at most 10 MiB
    * @return verified completed media metadata
-   * @throws IOException if an upload step fails or is rejected
+   * @throws IOException if an upload step fails, is rejected, or returned metadata fails
+   *     size or SHA-256 verification against the local image
    * @throws InterruptedException if interrupted while waiting for a response
    * @throws TimeoutException if the start, retry, or completion request times out
    */
@@ -702,6 +739,7 @@ public class AuctionClient implements AutoCloseable {
     if (imageBytes.length == 0 || imageBytes.length > 10 * 1024 * 1024) {
       throw new IllegalArgumentException("Image size must be between 1 byte and 10 MiB");
     }
+    String expectedSha256 = sha256(imageBytes);
     MediaUploadSession upload = startMediaUpload(imageBytes.length);
     long acknowledgedOffset = upload.nextOffset();
     while (acknowledgedOffset < upload.expectedSizeBytes()) {
@@ -725,7 +763,14 @@ public class AuctionClient implements AutoCloseable {
       }
       acknowledgedOffset = progress.nextOffset();
     }
-    return completeMediaUpload(upload.uploadId());
+    CompletedMedia completed = completeMediaUpload(upload.uploadId());
+    if (completed.sizeBytes() != imageBytes.length) {
+      throw new IOException("Uploaded media size does not match server metadata.");
+    }
+    if (!expectedSha256.equals(completed.sha256())) {
+      throw new IOException("Uploaded media failed SHA-256 verification.");
+    }
+    return completed;
   }
 
   private AuctionMessage sendMediaRequest(AuctionMessage request, MessageType expectedType)
@@ -782,12 +827,7 @@ public class AuctionClient implements AutoCloseable {
 
   /** Complete image bytes verified against their gallery metadata. */
   public record DownloadedMedia(MediaMetadata metadata, byte[] bytes) {
-
-    /**
-     * Validates the metadata and defensively copies the image bytes.
-     *
-     * @throws NullPointerException if metadata is null
-     */
+    /** Validates metadata and defensively copies media bytes. */
     public DownloadedMedia {
       Objects.requireNonNull(metadata, "metadata");
       bytes = bytes.clone();
@@ -801,10 +841,7 @@ public class AuctionClient implements AutoCloseable {
 
   /** One correlated download response chunk. */
   public record MediaChunk(long mediaId, long offset, long nextOffset, byte[] bytes) {
-
-    /**
-     * Creates a chunk with a defensive copy of its bytes.
-     */
+    /** Defensively copies chunk bytes. */
     public MediaChunk {
       bytes = bytes.clone();
     }
@@ -825,12 +862,7 @@ public class AuctionClient implements AutoCloseable {
       boolean isActive,
       String createdAtUtc,
       List<MySellingAuction> auctions) {
-
-    /**
-     * Creates a seller inventory item with an immutable auction list.
-     *
-     * @throws NullPointerException if auctions is null
-     */
+    /** Defensively copies the auction list. */
     public MySellingItem {
       auctions = List.copyOf(auctions);
     }
@@ -881,12 +913,7 @@ public class AuctionClient implements AutoCloseable {
   public static final class WonLotsException extends IOException {
     private final String errorCode;
 
-    /**
-     * Creates an exception containing the server's protocol error.
-     *
-     * @param errorCode protocol error code
-     * @param message human-readable error message
-     */
+    /** Creates a won-lots rejection exception. */
     public WonLotsException(String errorCode, String message) {
       super(message);
       this.errorCode = Objects.requireNonNull(errorCode, "errorCode");
@@ -903,12 +930,7 @@ public class AuctionClient implements AutoCloseable {
   public static final class FavoriteException extends IOException {
     private final String errorCode;
 
-    /**
-     * Creates an exception containing the server's protocol error.
-     *
-     * @param errorCode protocol error code
-     * @param message human-readable error message
-     */
+    /** Creates a favorites rejection exception. */
     public FavoriteException(String errorCode, String message) {
       super(message);
       this.errorCode = Objects.requireNonNull(errorCode, "errorCode");
@@ -945,12 +967,7 @@ public class AuctionClient implements AutoCloseable {
   public static final class MediaUploadException extends IOException {
     private final String errorCode;
 
-    /**
-     * Creates an exception containing the server's media error.
-     *
-     * @param errorCode protocol error code
-     * @param message human-readable error message
-     */
+    /** Creates a media upload rejection exception. */
     public MediaUploadException(String errorCode, String message) {
       super(message);
       this.errorCode = errorCode;

@@ -808,14 +808,14 @@ public final class MediaStorageService implements AutoCloseable {
     try {
       deleteExpiredFile(stagingPath(expired.uploadId()), expired.uploadId(), issues);
     } catch (IOException unsafePath) {
-      issues.add(new RecoveryIssue(expired.uploadId(),
-          "Expired staging path could not be resolved"));
+      issues.add(
+          new RecoveryIssue(expired.uploadId(), "Expired staging path could not be resolved"));
     }
     try {
       deleteExpiredFile(objectPath(expired.storageKey()), expired.uploadId(), issues);
     } catch (IOException unsafePath) {
-      issues.add(new RecoveryIssue(expired.uploadId(),
-          "Expired object path could not be resolved"));
+      issues.add(
+          new RecoveryIssue(expired.uploadId(), "Expired object path could not be resolved"));
     }
     return true;
   }
@@ -1215,80 +1215,46 @@ public final class MediaStorageService implements AutoCloseable {
     }
   }
 
-  /**
-   * Indicates that an upload identifier has no corresponding media row.
-   */
+  /** Indicates that an upload identifier is valid but has no corresponding media row. */
   public static final class UnknownMediaUploadException extends IllegalArgumentException {
-
-    /**
-     * Creates an exception for an unknown media upload.
-     */
+    /** Creates an unknown media upload exception. */
     public UnknownMediaUploadException() {
       super("Media upload does not exist");
     }
   }
 
-  /**
-   * Indicates that media does not exist or is not visible to the requester.
-   */
+  /** Indicates that media does not exist or is not visible to the requesting client. */
   public static final class UnknownMediaException extends IllegalArgumentException {
-
-    /**
-     * Creates an exception for unavailable media.
-     */
+    /** Creates an unknown media exception. */
     public UnknownMediaException() {
       super("Media was not found");
     }
   }
 
-  /**
-   * Indicates that an exact chunk retry conflicts with its stored receipt.
-   */
+  /** Indicates that an exact chunk retry conflicts with its stored receipt. */
   public static final class MediaUploadConflictException extends IllegalArgumentException {
-
-    /**
-     * Creates an exception describing the conflicting upload chunk.
-     *
-     * @param message description of the upload conflict
-     */
+    /** Creates a media upload conflict exception. */
     public MediaUploadConflictException(String message) {
       super(message);
     }
   }
 
-  /**
-   * Indicates that a pending upload has passed its server-assigned expiry time.
-   */
+  /** Indicates that a pending upload has passed its server-assigned expiry time. */
   public static final class ExpiredMediaUploadException extends IllegalStateException {
-
-    /**
-     * Creates an exception for an expired media upload.
-     */
+    /** Creates an expired media upload exception. */
     public ExpiredMediaUploadException() {
       super("Media upload has expired");
     }
   }
 
-  /**
-   * Indicates that uploaded bytes are not a valid supported image.
-   */
+  /** Indicates that uploaded bytes are not a valid supported image. */
   public static final class InvalidImageException extends IOException {
-
-    /**
-     * Creates an exception with a validation error message.
-     *
-     * @param message description of the invalid image
-     */
+    /** Creates an invalid image exception. */
     public InvalidImageException(String message) {
       super(message);
     }
 
-    /**
-     * Creates an exception with a validation error and its underlying cause.
-     *
-     * @param message description of the invalid image
-     * @param cause underlying cause of the validation failure
-     */
+    /** Creates an invalid image exception with a cause. */
     public InvalidImageException(String message, Throwable cause) {
       super(message, cause);
     }
@@ -1326,25 +1292,13 @@ public final class MediaStorageService implements AutoCloseable {
   public record RecoveryIssue(String uploadId, String reason) {
   }
 
-  /**
-   * Summarizes the results of periodic expired-upload cleanup.
-   *
-   * @param expiredUploadsDeleted number of expired upload records deleted
-   * @param orphanStagingFilesDeleted number of orphan staging files deleted
-   * @param orphanObjectFilesDeleted number of orphan object files deleted
-   * @param issues unresolved cleanup issues
-   */
+  /** Summary of periodic expired-upload cleanup. */
   public record CleanupReport(
       int expiredUploadsDeleted,
       int orphanStagingFilesDeleted,
       int orphanObjectFilesDeleted,
       List<RecoveryIssue> issues) {
-
-    /**
-     * Creates a cleanup report with an immutable list of issues.
-     *
-     * @throws NullPointerException if issues is null
-     */
+    /** Defensively copies recovery issues. */
     public CleanupReport {
       issues = List.copyOf(issues);
     }

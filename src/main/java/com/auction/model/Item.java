@@ -151,6 +151,18 @@ public abstract class Item {
     return imagePath;
   }
 
+  public String getOwnerName() {
+    return ownerName;
+  }
+
+  public String getOwnerEmail() {
+    return ownerEmail;
+  }
+
+  public String getOwnerPhone() {
+    return ownerPhone;
+  }
+
   public ItemType getCategory() {
     return category;
   }

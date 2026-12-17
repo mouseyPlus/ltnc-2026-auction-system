@@ -1,20 +1,22 @@
 package com.auction.controller;
 
 import com.auction.network.AuctionMessage;
+import com.auction.network.AuctionServiceGateway.UserProfile;
+import com.auction.ui.navigation.NavigationManager;
+import com.auction.ui.service.SocketAuctionService;
 import com.auction.ui.service.SocketAuthService;
 import com.auction.ui.service.SocketClientManager;
+import com.auction.ui.session.UserSession;
 import java.io.IOException;
 import javafx.concurrent.Task;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
-import javafx.fxml.FXMLLoader;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
-import javafx.stage.Stage;
 
 /**
  * Handles user login and navigation from the sign-in screen.
@@ -78,26 +80,28 @@ public class LoginController {
     closeButton.setDisable(true);
     messageLabel.setText("Signing in...");
 
-    Task<AuctionMessage> loginTask = new Task<>() {
+    Task<UserProfile> loginTask = new Task<>() {
       @Override
-      protected AuctionMessage call() throws Exception {
+      protected UserProfile call() throws Exception {
         String host = System.getProperty(
             "auction.server.host", "127.0.0.1");
         int port = Integer.getInteger(
             "auction.server.port", 8080);
 
-        SocketClientManager.connect(host, port);
-
         try {
+          SocketClientManager.connect(host, port);
+
           AuctionMessage response =
               SocketAuthService.login(identifier, password);
 
           if (!response.getPayload()
               .get("authenticated").getAsBoolean()) {
             SocketClientManager.disconnect();
+            return null;
           }
 
-          return response;
+          return SocketAuctionService.getCurrentUserProfile();
+
         } catch (Exception e) {
           SocketClientManager.disconnect();
           throw e;
@@ -109,34 +113,35 @@ public class LoginController {
       source.setDisable(false);
       closeButton.setDisable(false);
 
-      AuctionMessage response = loginTask.getValue();
+      UserProfile userProfile = loginTask.getValue();
 
       if (scene.getRoot() != loginRoot) {
         SocketClientManager.disconnect();
         return;
       }
 
-      if (!response.getPayload()
-          .get("authenticated").getAsBoolean()) {
+      if (userProfile == null) {
         messageLabel.setText("Invalid account or password.");
         return;
       }
 
-      String displayName = response.getPayload()
-          .get("displayName").getAsString();
+      UserSession.login(userProfile);
 
       try {
-        openHome(scene, displayName);
+        NavigationManager.completeLogin();
       } catch (IOException e) {
+        UserSession.logout();
         SocketClientManager.disconnect();
-        messageLabel.setText("Cannot open home page.");
+        messageLabel.setText("Cannot open the requested page.");
       }
     });
 
     loginTask.setOnFailed(result -> {
+      UserSession.logout();
       source.setDisable(false);
       closeButton.setDisable(false);
-      messageLabel.setText("Cannot connect to the auction server.");
+      messageLabel.setText(
+          "Unable to sign in. Please try again.");
     });
 
     Thread thread = new Thread(loginTask, "auction-login");
@@ -144,55 +149,18 @@ public class LoginController {
     thread.start();
   }
 
-  private void openHome(Scene scene, String username)
-      throws IOException {
-    FXMLLoader loader = new FXMLLoader(
-        getClass().getResource("/com/auction/fxml/home.fxml")
-    );
-
-    Stage stage = (Stage) scene.getWindow();
-
-    scene.setRoot(loader.load());
-
-    HomeController controller = loader.getController();
-    controller.setUsername(username);
-
-    stage.setTitle("Online Auction - Home");
-  }
-
   @FXML
   private void handleSignUp(ActionEvent event) throws IOException {
-    FXMLLoader loader = new FXMLLoader(
-        getClass().getResource("/com/auction/fxml/signup.fxml")
-    );
-
-    Scene scene = ((Node) event.getSource()).getScene();
-    Stage stage = (Stage) scene.getWindow();
-
-    scene.setRoot(loader.load());
-
-    stage.setTitle("Online Auction - Sign Up");
+    NavigationManager.navigate(
+        "signup.fxml", "Online Auction - Sign Up");
   }
 
   private void handleClose() {
     try {
-      FXMLLoader loader = new FXMLLoader(
-          getClass().getResource(
-              "/com/auction/fxml/home.fxml"
-          )
-      );
-
-      Scene scene = closeButton.getScene();
-      Stage stage = (Stage) scene.getWindow();
-
-      scene.setRoot(loader.load());
-
-      stage.setTitle("Online Auction - Home");
-
+      NavigationManager.cancelLogin();
     } catch (IOException e) {
       throw new IllegalStateException(
-          "Cannot load home.fxml", e
-      );
+          "Cannot return to the previous page.", e);
     }
   }
 }

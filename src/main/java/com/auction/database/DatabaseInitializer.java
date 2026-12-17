@@ -19,7 +19,9 @@ public final class DatabaseInitializer {
   private static final int VERSION_SIX = 6;
   private static final int VERSION_SEVEN = 7;
   private static final int VERSION_EIGHT = 8;
-  private static final int CURRENT_SCHEMA_VERSION = 9;
+  private static final int VERSION_NINE = 9;
+  private static final int VERSION_TEN = 10;
+  private static final int CURRENT_SCHEMA_VERSION = 11;
   private static final String MEDIA_TABLE_SQL =
       """
       CREATE TABLE IF NOT EXISTS MEDIA (
@@ -180,6 +182,51 @@ public final class DatabaseInitializer {
           ),
           FOREIGN KEY (user_id) REFERENCES USERS (user_id) ON DELETE RESTRICT,
           FOREIGN KEY (item_id) REFERENCES ITEMS (item_id) ON DELETE RESTRICT,
+          FOREIGN KEY (auction_id) REFERENCES AUCTIONS (auction_id) ON DELETE RESTRICT
+      )
+      """;
+  private static final String ITEM_DETAILS_TABLE_SQL =
+      """
+      CREATE TABLE IF NOT EXISTS ITEM_DETAILS (
+          item_id INTEGER PRIMARY KEY,
+          category_detail TEXT
+              CHECK (
+                  category_detail IS NULL
+                  OR length(trim(category_detail)) BETWEEN 1 AND 250
+              ),
+          signature TEXT
+              CHECK (
+                  signature IS NULL
+                  OR signature IN ('SIGNED', 'UNSIGNED', 'NOT_SURE')
+              ),
+          provenance TEXT
+              CHECK (
+                  provenance IS NULL
+                  OR length(trim(provenance)) BETWEEN 1 AND 2000
+              ),
+          item_condition TEXT
+              CHECK (
+                  item_condition IS NULL
+                  OR length(trim(item_condition)) BETWEEN 1 AND 500
+              ),
+          FOREIGN KEY (item_id) REFERENCES ITEMS (item_id) ON DELETE RESTRICT
+      )
+      """;
+  private static final String LISTING_CONTACTS_TABLE_SQL =
+      """
+      CREATE TABLE IF NOT EXISTS LISTING_CONTACTS (
+          auction_id INTEGER PRIMARY KEY,
+          full_name TEXT NOT NULL
+              CHECK (length(trim(full_name)) BETWEEN 1 AND 160),
+          email TEXT NOT NULL
+              CHECK (length(email) BETWEEN 3 AND 254),
+          country_code TEXT NOT NULL
+              CHECK (
+                  length(country_code) BETWEEN 2 AND 5
+                  AND substr(country_code, 1, 1) = '+'
+              ),
+          phone TEXT NOT NULL
+              CHECK (length(phone) BETWEEN 7 AND 15),
           FOREIGN KEY (auction_id) REFERENCES AUCTIONS (auction_id) ON DELETE RESTRICT
       )
       """;
@@ -533,6 +580,23 @@ public final class DatabaseInitializer {
       validateVersionSixSchema(connection);
       validateVersionSevenSchema(connection);
       validateVersionEightSchema(connection);
+    } else if (version == VERSION_NINE) {
+      validateCurrentSchema(connection, false, false);
+      validateVersionFourColumns(connection);
+      validateVersionFiveSchema(connection);
+      validateVersionSixSchema(connection);
+      validateVersionSevenSchema(connection);
+      validateVersionEightSchema(connection);
+      validateVersionNineSchema(connection);
+    } else if (version == VERSION_TEN) {
+      validateCurrentSchema(connection, false, false);
+      validateVersionFourColumns(connection);
+      validateVersionFiveSchema(connection);
+      validateVersionSixSchema(connection);
+      validateVersionSevenSchema(connection);
+      validateVersionEightSchema(connection);
+      validateVersionNineSchema(connection);
+      validateVersionTenSchema(connection);
     } else if (version == CURRENT_SCHEMA_VERSION) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
@@ -541,6 +605,8 @@ public final class DatabaseInitializer {
       validateVersionSevenSchema(connection);
       validateVersionEightSchema(connection);
       validateVersionNineSchema(connection);
+      validateVersionTenSchema(connection);
+      validateVersionElevenSchema(connection);
     } else if (version == VERSION_SIX) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
@@ -555,6 +621,12 @@ public final class DatabaseInitializer {
 
     if (getUserVersion(connection) == VERSION_EIGHT) {
       migrateVersionEightToNine(connection);
+    }
+    if (getUserVersion(connection) == VERSION_NINE) {
+      migrateVersionNineToTen(connection);
+    }
+    if (getUserVersion(connection) == VERSION_TEN) {
+      migrateVersionTenToEleven(connection);
     }
   }
 
@@ -574,6 +646,8 @@ public final class DatabaseInitializer {
       validateVersionSevenSchema(connection);
       validateVersionEightSchema(connection);
       validateVersionNineSchema(connection);
+      validateVersionTenSchema(connection);
+      validateVersionElevenSchema(connection);
       setUserVersion(connection, CURRENT_SCHEMA_VERSION);
       connection.commit();
     } catch (SQLException exception) {
@@ -1062,6 +1136,117 @@ public final class DatabaseInitializer {
     }
     validateUniqueIndexColumns(connection, "LISTING_SUBMISSIONS", Set.of("item_id"));
     validateUniqueIndexColumns(connection, "LISTING_SUBMISSIONS", Set.of("auction_id"));
+  }
+
+  private static void validateVersionTenSchema(Connection connection)
+      throws SQLException {
+    Set<String> tables = findAllTables(connection);
+    if (!tables.containsAll(Set.of("ITEM_DETAILS", "LISTING_CONTACTS"))) {
+      throw incompatibleDatabase(
+          "one or more version 10 listing detail tables are missing");
+    }
+
+    validateColumns(
+        connection,
+        "ITEM_DETAILS",
+        Set.of(
+            "item_id",
+            "category_detail",
+            "signature",
+            "provenance",
+            "item_condition"));
+    validatePrimaryKey(connection, "ITEM_DETAILS", Set.of("item_id"));
+    validateNullableColumns(
+        connection,
+        "ITEM_DETAILS",
+        Set.of(
+            "category_detail",
+            "signature",
+            "provenance",
+            "item_condition"));
+    validateForeignKeyAction(
+        connection, "ITEM_DETAILS", "item_id", "ITEMS", "item_id", "RESTRICT");
+    String itemDetailsSql =
+        normalizeSql(findCreateTableSql(connection, "ITEM_DETAILS"));
+    if (!itemDetailsSql.contains(
+            "category_detailtextcheck(category_detailisnullor"
+                + "length(trim(category_detail))between1and250)")
+        || !itemDetailsSql.contains(
+            "signaturetextcheck(signatureisnullorsignaturein("
+                + "'signed','unsigned','not_sure'))")
+        || !itemDetailsSql.contains(
+            "provenancetextcheck(provenanceisnullor"
+                + "length(trim(provenance))between1and2000)")
+        || !itemDetailsSql.contains(
+            "item_conditiontextcheck(item_conditionisnullor"
+                + "length(trim(item_condition))between1and500)")) {
+      throw incompatibleDatabase(
+          "ITEM_DETAILS is missing required detail constraints");
+    }
+
+    validateColumns(
+        connection,
+        "LISTING_CONTACTS",
+        Set.of("auction_id", "full_name", "email", "country_code", "phone"));
+    validatePrimaryKey(connection, "LISTING_CONTACTS", Set.of("auction_id"));
+    validateNotNullColumns(
+        connection,
+        "LISTING_CONTACTS",
+        Set.of("full_name", "email", "country_code", "phone"));
+    validateForeignKeyAction(
+        connection,
+        "LISTING_CONTACTS",
+        "auction_id",
+        "AUCTIONS",
+        "auction_id",
+        "RESTRICT");
+    String contactsSql =
+        normalizeSql(findCreateTableSql(connection, "LISTING_CONTACTS"));
+    if (!contactsSql.contains(
+            "full_nametextnotnullcheck(length(trim(full_name))between1and160)")
+        || !contactsSql.contains(
+            "emailtextnotnullcheck(length(email)between3and254)")
+        || !contactsSql.contains(
+            "country_codetextnotnullcheck(length(country_code)between2and5"
+                + "andsubstr(country_code,1,1)='+')")
+        || !contactsSql.contains(
+            "phonetextnotnullcheck(length(phone)between7and15)")) {
+      throw incompatibleDatabase(
+          "LISTING_CONTACTS is missing required contact constraints");
+    }
+  }
+
+  private static void validateVersionElevenSchema(Connection connection)
+      throws SQLException {
+    Set<String> validatedColumns = new LinkedHashSet<>();
+    try (Statement statement = connection.createStatement();
+         var resultSet = statement.executeQuery("PRAGMA table_info(ITEMS)")) {
+      while (resultSet.next()) {
+        String name = resultSet.getString("name");
+        if ("owner_name".equals(name)
+            || "owner_email".equals(name)
+            || "owner_phone".equals(name)) {
+          String type = resultSet.getString("type");
+          if (!"TEXT".equalsIgnoreCase(type)
+              || resultSet.getInt("notnull") != 0
+              || resultSet.getString("dflt_value") != null) {
+            throw incompatibleDatabase(
+                "ITEMS."
+                    + name
+                    + " must be nullable TEXT without a default value");
+          }
+          validatedColumns.add(name);
+        }
+      }
+    }
+
+    Set<String> missingColumns =
+        new LinkedHashSet<>(Set.of("owner_name", "owner_email", "owner_phone"));
+    missingColumns.removeAll(validatedColumns);
+    if (!missingColumns.isEmpty()) {
+      throw incompatibleDatabase(
+          "ITEMS is missing required version 11 columns: " + missingColumns);
+    }
   }
 
   private static void validateColumns(
@@ -1728,6 +1913,103 @@ public final class DatabaseInitializer {
 
         validateVersionNineSchema(connection);
         validateForeignKeyIntegrity(connection);
+        setUserVersion(connection, VERSION_NINE);
+        connection.commit();
+      } catch (SQLException failure) {
+        rollback(connection, failure);
+        throw failure;
+      }
+    } finally {
+      connection.setAutoCommit(originalAutoCommit);
+    }
+  }
+
+  private static void migrateVersionNineToTen(Connection connection)
+      throws SQLException {
+    boolean originalAutoCommit = connection.getAutoCommit();
+    if (!originalAutoCommit) {
+      throw new SQLException("Schema migration requires an auto-commit connection");
+    }
+
+    try {
+      connection.setAutoCommit(false);
+      try {
+        validateCurrentSchema(connection, false, false);
+        validateVersionFourColumns(connection);
+        validateVersionFiveSchema(connection);
+        validateVersionSixSchema(connection);
+        validateVersionSevenSchema(connection);
+        validateVersionEightSchema(connection);
+        validateVersionNineSchema(connection);
+
+        try (Statement statement = connection.createStatement()) {
+          statement.execute(ITEM_DETAILS_TABLE_SQL);
+          statement.execute(LISTING_CONTACTS_TABLE_SQL);
+        }
+
+        validateVersionTenSchema(connection);
+        validateForeignKeyIntegrity(connection);
+        setUserVersion(connection, VERSION_TEN);
+        connection.commit();
+      } catch (SQLException failure) {
+        rollback(connection, failure);
+        throw failure;
+      }
+    } finally {
+      connection.setAutoCommit(originalAutoCommit);
+    }
+  }
+
+  private static void migrateVersionTenToEleven(Connection connection)
+      throws SQLException {
+    boolean originalAutoCommit = connection.getAutoCommit();
+    if (!originalAutoCommit) {
+      throw new SQLException("Schema migration requires an auto-commit connection");
+    }
+
+    try {
+      connection.setAutoCommit(false);
+      try {
+        validateCurrentSchema(connection, false, false);
+        validateVersionFourColumns(connection);
+        validateVersionFiveSchema(connection);
+        validateVersionSixSchema(connection);
+        validateVersionSevenSchema(connection);
+        validateVersionEightSchema(connection);
+        validateVersionNineSchema(connection);
+        validateVersionTenSchema(connection);
+
+        Set<String> existingColumns = findColumns(connection, "ITEMS");
+        try (Statement statement = connection.createStatement()) {
+          if (!existingColumns.contains("owner_name")) {
+            statement.execute("ALTER TABLE ITEMS ADD COLUMN owner_name TEXT");
+          }
+          if (!existingColumns.contains("owner_email")) {
+            statement.execute("ALTER TABLE ITEMS ADD COLUMN owner_email TEXT");
+          }
+          if (!existingColumns.contains("owner_phone")) {
+            statement.execute("ALTER TABLE ITEMS ADD COLUMN owner_phone TEXT");
+          }
+          statement.executeUpdate(
+              """
+              UPDATE ITEMS
+              SET owner_name = (
+                      SELECT display_name FROM USERS WHERE USERS.user_id = ITEMS.owner_id
+                  ),
+                  owner_email = (
+                      SELECT email FROM USERS WHERE USERS.user_id = ITEMS.owner_id
+                  ),
+                  owner_phone = (
+                      SELECT phone FROM USERS WHERE USERS.user_id = ITEMS.owner_id
+                  )
+              WHERE EXISTS (
+                  SELECT 1 FROM USERS WHERE USERS.user_id = ITEMS.owner_id
+              )
+              """);
+        }
+
+        validateVersionElevenSchema(connection);
+        validateForeignKeyIntegrity(connection);
         setUserVersion(connection, CURRENT_SCHEMA_VERSION);
         connection.commit();
       } catch (SQLException failure) {
@@ -1990,6 +2272,26 @@ public final class DatabaseInitializer {
         if (requiredColumns.contains(name) && columns.getInt("notnull") != 1) {
           throw incompatibleDatabase(
               tableName + "." + name + " is not declared NOT NULL");
+        }
+      }
+    }
+  }
+
+  private static void validateNullableColumns(
+      Connection connection,
+      String tableName,
+      Set<String> nullableColumns) throws SQLException {
+    try (Statement statement = connection.createStatement();
+         var columns =
+             statement.executeQuery("PRAGMA table_info(" + tableName + ")")) {
+      while (columns.next()) {
+        String name = columns.getString("name");
+        if (nullableColumns.contains(name)
+            && (columns.getInt("notnull") != 0
+                || columns.getString("dflt_value") != null)) {
+          throw incompatibleDatabase(
+              tableName + "." + name
+                  + " must be nullable without a default value");
         }
       }
     }

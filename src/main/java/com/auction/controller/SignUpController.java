@@ -2,6 +2,7 @@ package com.auction.controller;
 
 import com.auction.network.AuctionMessage;
 import com.auction.network.MessageType;
+import com.auction.ui.navigation.NavigationManager;
 import com.auction.ui.service.SocketAuthService;
 import com.auction.ui.service.SocketClientManager;
 import com.google.gson.JsonObject;
@@ -9,7 +10,6 @@ import java.io.IOException;
 import javafx.concurrent.Task;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
-import javafx.fxml.FXMLLoader;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
@@ -17,7 +17,6 @@ import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
-import javafx.stage.Stage;
 
 /**
  * Handles user registration and input validation.
@@ -386,18 +385,8 @@ public class SignUpController {
   }
 
   private void openLogin(ActionEvent event) throws IOException {
-    FXMLLoader loader = new FXMLLoader(
-        getClass().getResource(
-            "/com/auction/fxml/login.fxml"
-        )
-    );
-
-    Scene scene = ((Node) event.getSource()).getScene();
-    Stage stage = (Stage) scene.getWindow();
-
-    scene.setRoot(loader.load());
-
-    stage.setTitle("Online Auction - Sign In");
+    NavigationManager.navigate(
+        "login.fxml", "Online Auction - Sign In");
   }
 
   private void showRegistrationAlert(

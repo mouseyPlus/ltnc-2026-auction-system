@@ -11,6 +11,8 @@ import com.auction.factory.ItemFactory;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
 import com.auction.model.Item;
+import com.auction.model.ItemDetails;
+import com.auction.model.ListingContact;
 import com.auction.model.User;
 import com.auction.service.AuctionScheduler;
 import com.auction.service.AuctionService;
@@ -147,83 +149,62 @@ public class AuctionServiceGatewayImpl
 
   @Override
   public ItemSnapshot createItem(
-          long ownerId,
-          String name,
-          String description,
-          String category,
-          String location,
-          String imagePath)
-          throws ServiceException {
-
-    // Backward-compatible: các luồng cũ không truyền thông tin liên hệ.
+      long ownerId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath)
+      throws ServiceException {
     return createItem(
-            ownerId,
-            name,
-            description,
-            category,
-            location,
-            imagePath,
-            null,
-            null,
-            null);
+        ownerId, name, description, category, location, imagePath, null, null, null);
   }
 
   @Override
   public ItemSnapshot createItem(
-          long ownerId,
-          String name,
-          String description,
-          String category,
-          String location,
-          String imagePath,
-          String ownerName,
-          String ownerEmail,
-          String ownerPhone)
-          throws ServiceException {
+      long ownerId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath,
+      String ownerName,
+      String ownerEmail,
+      String ownerPhone)
+      throws ServiceException {
 
     if (ownerId <= 0) {
       throw new ServiceException(
-              AuctionMessage.ERR_INVALID_REQUEST,
-              "ownerId must be positive");
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "ownerId must be positive");
     }
-
     if (name == null || name.isBlank()) {
       throw new ServiceException(
-              AuctionMessage.ERR_INVALID_REQUEST,
-              "itemName must not be blank");
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "itemName must not be blank");
     }
 
     ItemType itemType = parseItemType(category);
-
     try {
       Item item = ItemFactory.createItem(
-              null,
-              name.trim(),
-              ownerId,
-              normalizeOptional(description),
-              itemType,
-              Instant.now(),
-              true,
-              normalizeOptional(location),
-              normalizeOptional(imagePath));
-
-      // Lưu thông tin liên hệ trước khi gọi service và DAO.
+          null,
+          name.trim(),
+          ownerId,
+          normalizeOptional(description),
+          itemType,
+          Instant.now(),
+          true,
+          normalizeOptional(location),
+          normalizeOptional(imagePath));
       item.setOwnerName(normalizeOptional(ownerName));
       item.setOwnerEmail(normalizeOptional(ownerEmail));
       item.setOwnerPhone(normalizeOptional(ownerPhone));
-
       Item created = auctionService.createItem(item);
-
       return toItemSnapshot(created);
-
     } catch (IllegalArgumentException e) {
-      throw new ServiceException(
-              AuctionMessage.ERR_INVALID_REQUEST,
-              e.getMessage());
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
     } catch (RuntimeException e) {
-      throw new ServiceException(
-              AuctionMessage.ERR_INTERNAL_ERROR,
-              e.getMessage());
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
     }
   }
 
@@ -309,7 +290,9 @@ public class AuctionServiceGatewayImpl
       long startingPrice,
       String startTimeUtc,
       String endTimeUtc,
-      Long sessionId)
+      Long sessionId,
+      ItemDetails details,
+      ListingContact contact)
       throws ServiceException {
     if (sellerId <= 0) {
       throw new ServiceException(
@@ -342,7 +325,9 @@ public class AuctionServiceGatewayImpl
               startingPrice,
               startTime,
               endTime,
-              sessionId));
+              sessionId,
+              details,
+              contact));
       synchronizeCommittedListing(result.auction());
       return new ListingSnapshot(
           result.submissionId(),
@@ -597,21 +582,6 @@ public class AuctionServiceGatewayImpl
   @Override
   public UserProfile updateCurrentUserProfile(long userId, String displayName)
       throws ServiceException {
-    if (displayName == null || displayName.isBlank()) {
-      throw new ServiceException(
-          AuctionMessage.ERR_INVALID_REQUEST, "Display name must not be blank");
-    }
-    return updateCurrentUserProfile(userId, displayName, null, null, null);
-  }
-
-  @Override
-  public UserProfile updateCurrentUserProfile(
-      long userId,
-      String displayName,
-      String email,
-      String phone,
-      Long avatarMediaId)
-      throws ServiceException {
     if (userId <= 0) {
       throw new ServiceException(
           AuctionMessage.ERR_INVALID_REQUEST, "userId must be positive");
@@ -622,20 +592,10 @@ public class AuctionServiceGatewayImpl
     }
 
     try {
-      return toUserProfile(
-          authService.updateCurrentUserProfile(
-              userId, displayName, email, phone, avatarMediaId));
+      return toUserProfile(authService.updateCurrentUserProfile(userId, displayName));
     } catch (IllegalArgumentException e) {
       throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
     } catch (SQLException e) {
-      if (isUniqueConstraintViolation(e)) {
-        throw new ServiceException(
-            AuctionMessage.ERR_CONFLICT, "Email or phone already exists");
-      }
-      if (isForeignKeyOrAvatarConstraintViolation(e)) {
-        throw new ServiceException(
-            AuctionMessage.ERR_INVALID_REQUEST, "Invalid avatar media ID");
-      }
       throw new ServiceException(
           AuctionMessage.ERR_INTERNAL_ERROR, "Profile update failed");
     } catch (RuntimeException e) {
@@ -1029,18 +989,18 @@ public class AuctionServiceGatewayImpl
 
   private static ItemSnapshot toItemSnapshot(Item item) {
     return new ItemSnapshot(
-            item.getId(),
-            item.getOwnerId(),
-            item.getName(),
-            item.getDescription(),
-            item.getCategory().name(),
-            item.getLocation(),
-            item.getImagePath(),
-            item.getOwnerName(),
-            item.getOwnerEmail(),
-            item.getOwnerPhone(),
-            item.getCreatedAtUtc().toString(),
-            item.isActive());
+        item.getId(),
+        item.getOwnerId(),
+        item.getName(),
+        item.getDescription(),
+        item.getCategory().name(),
+        item.getLocation(),
+        item.getImagePath(),
+        item.getOwnerName(),
+        item.getOwnerEmail(),
+        item.getOwnerPhone(),
+        item.getCreatedAtUtc().toString(),
+        item.isActive());
   }
 
   private AuctionSnapshot toAuctionSnapshot(Auction auction) {
@@ -1175,15 +1135,5 @@ public class AuctionServiceGatewayImpl
     return message != null
             && message.toLowerCase(java.util.Locale.ROOT)
             .contains("unique constraint failed");
-  }
-
-  private boolean isForeignKeyOrAvatarConstraintViolation(SQLException e) {
-    String message = e.getMessage();
-    if (message == null) {
-      return false;
-    }
-    String lower = message.toLowerCase(Locale.ROOT);
-    return lower.contains("foreign key constraint failed")
-        || lower.contains("avatar");
   }
 }

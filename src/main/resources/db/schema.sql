@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS ITEMS (
     category TEXT NOT NULL CHECK (category IN ('JEWELRY', 'ART', 'VEHICLE')),
     created_at_utc TEXT NOT NULL,
     is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    owner_name TEXT,
+    owner_email TEXT,
+    owner_phone TEXT,
     FOREIGN KEY (owner_id) REFERENCES USERS (user_id) ON DELETE RESTRICT
 );
 
@@ -145,6 +148,49 @@ CREATE TABLE IF NOT EXISTS LISTING_SUBMISSIONS (
     ),
     FOREIGN KEY (user_id) REFERENCES USERS (user_id) ON DELETE RESTRICT,
     FOREIGN KEY (item_id) REFERENCES ITEMS (item_id) ON DELETE RESTRICT,
+    FOREIGN KEY (auction_id) REFERENCES AUCTIONS (auction_id) ON DELETE RESTRICT
+);
+
+-- Stores optional category-specific details collected for an item.
+CREATE TABLE IF NOT EXISTS ITEM_DETAILS (
+    item_id INTEGER PRIMARY KEY,
+    category_detail TEXT
+        CHECK (
+            category_detail IS NULL
+            OR length(trim(category_detail)) BETWEEN 1 AND 250
+        ),
+    signature TEXT
+        CHECK (
+            signature IS NULL
+            OR signature IN ('SIGNED', 'UNSIGNED', 'NOT_SURE')
+        ),
+    provenance TEXT
+        CHECK (
+            provenance IS NULL
+            OR length(trim(provenance)) BETWEEN 1 AND 2000
+        ),
+    item_condition TEXT
+        CHECK (
+            item_condition IS NULL
+            OR length(trim(item_condition)) BETWEEN 1 AND 500
+        ),
+    FOREIGN KEY (item_id) REFERENCES ITEMS (item_id) ON DELETE RESTRICT
+);
+
+-- Stores the seller contact collected for an auction listing.
+CREATE TABLE IF NOT EXISTS LISTING_CONTACTS (
+    auction_id INTEGER PRIMARY KEY,
+    full_name TEXT NOT NULL
+        CHECK (length(trim(full_name)) BETWEEN 1 AND 160),
+    email TEXT NOT NULL
+        CHECK (length(email) BETWEEN 3 AND 254),
+    country_code TEXT NOT NULL
+        CHECK (
+            length(country_code) BETWEEN 2 AND 5
+            AND substr(country_code, 1, 1) = '+'
+        ),
+    phone TEXT NOT NULL
+        CHECK (length(phone) BETWEEN 7 AND 15),
     FOREIGN KEY (auction_id) REFERENCES AUCTIONS (auction_id) ON DELETE RESTRICT
 );
 

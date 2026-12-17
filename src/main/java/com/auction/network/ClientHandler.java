@@ -1,5 +1,7 @@
 package com.auction.network;
 
+import com.auction.model.ItemDetails;
+import com.auction.model.ListingContact;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -485,6 +487,8 @@ public class ClientHandler implements Runnable, AutoCloseable {
     String startTimeUtc = requireNonBlankString(payload, "startTimeUtc");
     String endTimeUtc = requireNonBlankString(payload, "endTimeUtc");
     Long sessionId = optionalLong(payload, "sessionId");
+    ItemDetails details = parseOptionalDetails(payload);
+    ListingContact contact = parseOptionalContact(payload);
 
     AuctionServiceGateway.ListingSnapshot listing = gateway.createListing(
         session.getUserId(),
@@ -498,7 +502,9 @@ public class ClientHandler implements Runnable, AutoCloseable {
         startingPrice,
         startTimeUtc,
         endTimeUtc,
-        sessionId);
+        sessionId,
+        details,
+        contact);
     sendSafe(AuctionMessage.response(
         MessageType.LISTING_CREATED, requestId, listing.toJson()));
   }
@@ -841,6 +847,42 @@ public class ClientHandler implements Runnable, AutoCloseable {
     }
 
     return value;
+  }
+
+  private ItemDetails parseOptionalDetails(JsonObject payload)
+      throws MessageCodec.ProtocolException {
+    if (payload == null || !payload.has("details") || payload.get("details").isJsonNull()) {
+      return null;
+    }
+    JsonElement element = payload.get("details");
+    if (!element.isJsonObject()) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Field details must be a JSON object.");
+    }
+    JsonObject detailsJson = element.getAsJsonObject();
+    return new ItemDetails(
+        optionalString(detailsJson, "categoryDetail"),
+        optionalString(detailsJson, "signature"),
+        optionalString(detailsJson, "provenance"),
+        optionalString(detailsJson, "condition"));
+  }
+
+  private ListingContact parseOptionalContact(JsonObject payload)
+      throws MessageCodec.ProtocolException {
+    if (payload == null || !payload.has("contact") || payload.get("contact").isJsonNull()) {
+      return null;
+    }
+    JsonElement element = payload.get("contact");
+    if (!element.isJsonObject()) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Field contact must be a JSON object.");
+    }
+    JsonObject contactJson = element.getAsJsonObject();
+    return new ListingContact(
+        requireNonBlankString(contactJson, "fullName"),
+        requireNonBlankString(contactJson, "email"),
+        requireNonBlankString(contactJson, "countryCode"),
+        requireNonBlankString(contactJson, "phone"));
   }
 
   @Override
