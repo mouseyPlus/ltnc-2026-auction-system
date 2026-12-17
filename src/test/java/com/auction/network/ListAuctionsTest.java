@@ -1,5 +1,14 @@
 package com.auction.network;
 
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import com.auction.database.FavoriteDAO;
+import com.auction.database.ItemMediaDAO;
+import com.auction.database.ListingSubmissionDAO;
+import com.auction.database.MediaDAO;
+import com.auction.database.SessionDAO;
+
+import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -93,10 +102,26 @@ public class ListAuctionsTest {
     bidDao = new BidDAO(provider);
 
     AuthenticationService authService = new AuthenticationServiceImpl(userDao);
-    AuctionService auctionService = new AuctionServiceImplement(auctionDao, bidDao, itemDao);
+
+    SessionDAO sessionDao = new SessionDAO(provider);
+    FavoriteDAO favoriteDao = new FavoriteDAO(provider);
+    MediaDAO mediaDao = new MediaDAO(provider);
+    ItemMediaDAO itemMediaDao = new ItemMediaDAO(provider);
+    ListingSubmissionDAO listingSubmissionDao = new ListingSubmissionDAO();
+    AuctionService auctionService = new AuctionServiceImplement(
+        auctionDao,
+        bidDao,
+        itemDao,
+        sessionDao,
+        favoriteDao,
+        provider,
+        mediaDao,
+        itemMediaDao,
+        listingSubmissionDao
+    );
     scheduler = new AuctionScheduler(auctionService, auctionDao);
-    AuctionServiceGateway gateway =
-        new AuctionServiceGatewayImpl(auctionService, authService, scheduler);
+    AuctionServiceGateway gateway
+        = new AuctionServiceGatewayImpl(auctionService, authService, scheduler);
 
     scheduler.start(100L);
     server = new AuctionServer(0, gateway);
@@ -155,7 +180,7 @@ public class ListAuctionsTest {
    * thống kê lượt đặt giá thật và xử lý đúng các trường cho phép {@code null}.
    */
   @Test
-  void listAuctions_returnsAll14Fields() throws Exception {
+  void listAuctions_returnsAll16Fields() throws Exception {
     // 1 SELLER, 2 BIDDERS
     long sellerId = seedUser(
         "kiettt2two",
@@ -277,6 +302,8 @@ public class ListAuctionsTest {
     assertEquals(runningEnd.toString(), first.get("endTimeUtc").getAsString());
     assertEquals(2, first.get("bidCount").getAsInt());
     assertEquals(bidder2Id, first.get("highestBidderId").getAsLong());
+    assertNullOrAbsent(first, "sessionId");
+    assertNullOrAbsent(first, "coverMediaId");
     // Phiên 2 OH MA GAWD
     JsonObject second = auctions.get(1).getAsJsonObject();
     assertEquals(openAuctionId, second.get("auctionId").getAsLong());
@@ -293,6 +320,114 @@ public class ListAuctionsTest {
     assertEquals(openEnd.toString(), second.get("endTimeUtc").getAsString());
     assertEquals(0, second.get("bidCount").getAsInt());
     assertNullOrAbsent(second, "highestBidderId");
+    assertNullOrAbsent(second, "sessionId");
+    assertNullOrAbsent(second, "coverMediaId");
+  }
+
+
+  @Test
+  void listAuctions_returnsCoverMediaIdFromGallery() throws Exception {
+    long sellerId = seedUser(
+        "gallery_seller",
+        "gallery@auction.local",
+        "0902000201",
+        DEFAULT_PASSWORD,
+        "Gallery Seller",
+        Set.of(Role.SELLER));
+
+    long viewerId = seedUser(
+        "gallery_viewer",
+        "galleryviewer@auction.local",
+        "0902000202",
+        DEFAULT_PASSWORD,
+        "Gallery Viewer",
+        Set.of(Role.BIDDER));
+
+    long itemId = seedItem(
+        "Gallery Test Item",
+        sellerId,
+        "Item with a real media gallery",
+        ItemType.JEWELRY,
+        "Hanoi",
+        null);
+
+    // Tạo 3 media record hợp lệ trong SQLite.
+    long media1 = seedReadyMedia(sellerId);
+    long media2 = seedReadyMedia(sellerId);
+    long media3 = seedReadyMedia(sellerId);
+
+    // Media thứ hai được chọn làm ảnh cover.
+    long expectedCoverMediaId = media2;
+
+    ItemMediaDAO itemMediaDao = new ItemMediaDAO(
+        () -> openTestConnection(
+            "jdbc:sqlite:" + tempDir.resolve("auction_list_integration.db")
+                .toAbsolutePath()));
+
+    try (Connection connection = DriverManager.getConnection(
+        "jdbc:sqlite:" + tempDir.resolve("auction_list_integration.db")
+            .toAbsolutePath())) {
+
+      try (Statement statement = connection.createStatement()) {
+        statement.execute("PRAGMA foreign_keys = ON");
+      }
+
+      connection.setAutoCommit(false);
+
+      itemMediaDao.insertOrderedGallery(
+          connection,
+          itemId,
+          List.of(media1, media2, media3),
+          expectedCoverMediaId
+      );
+
+      connection.commit();
+    }
+
+    Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+
+    long auctionId = auctionDao.createAuction(
+        new Auction(
+            null,
+            itemId,
+            sellerId,
+            5_000_000L,
+            now.minus(1, ChronoUnit.HOURS),
+            now.plus(3, ChronoUnit.HOURS),
+            AuctionStatus.RUNNING
+        )
+    );
+
+    AuctionClient client = newClient(new LinkedBlockingQueue<>());
+    assertAuthenticated(
+        client,
+        "gallery_viewer",
+        DEFAULT_PASSWORD,
+        viewerId
+    );
+
+    String requestId = client.nextRequestId();
+
+    AuctionMessage response = client.sendAndAwait(
+        AuctionMessage.listAuctions(requestId),
+        3,
+        TimeUnit.SECONDS
+    );
+
+    assertEquals(MessageType.AUCTION_LIST, response.getType());
+    assertEquals(requestId, response.getRequestId());
+
+    JsonArray auctions = response.getPayload().getAsJsonArray("auctions");
+    assertNotNull(auctions);
+    assertEquals(1, auctions.size());
+
+    JsonObject card = auctions.get(0).getAsJsonObject();
+    assertEquals(auctionId, card.get("auctionId").getAsLong());
+    assertEquals(
+        expectedCoverMediaId,
+        card.get("coverMediaId").getAsLong()
+    );
+    assertNullOrAbsent(card, "sessionId");
   }
 
   /**
@@ -652,5 +787,64 @@ public class ListAuctionsTest {
     assertTrue(
         element == null || element.isJsonNull(),
         "Expected field '" + key + "' to be null or absent, but was '" + element + "'");
+  }
+
+  private long seedReadyMedia(long ownerId) throws SQLException {
+    String uploadId = UUID.randomUUID().toString();
+    String storageKey = UUID.randomUUID().toString();
+
+    Instant now = Instant.now();
+
+    String sql = """
+      INSERT INTO MEDIA (
+          upload_id,
+          uploaded_by_user_id,
+          storage_key,
+          state,
+          expected_size_bytes,
+          next_offset,
+          size_bytes,
+          content_type,
+          sha256,
+          created_at_utc,
+          expires_at_utc,
+          completed_at_utc
+      )
+      VALUES (?, ?, ?, 'READY', 1, 1, 1, 'image/jpeg', ?, ?, ?, ?)
+      """;
+
+    try (Connection connection = DriverManager.getConnection(
+        "jdbc:sqlite:" + tempDir.resolve("auction_list_integration.db")
+            .toAbsolutePath());
+         var statement = connection.prepareStatement(
+             sql,
+             java.sql.Statement.RETURN_GENERATED_KEYS
+         )) {
+
+      statement.setString(1, uploadId);
+      statement.setLong(2, ownerId);
+      statement.setString(3, storageKey);
+      statement.setString(4, "0".repeat(64));
+      statement.setString(5, now.toString());
+      statement.setString(6, now.plus(1, ChronoUnit.DAYS).toString());
+      statement.setString(7, now.toString());
+
+      statement.executeUpdate();
+
+      try (var keys = statement.getGeneratedKeys()) {
+        if (keys.next()) {
+          return keys.getLong(1);
+        }
+      }
+
+      try (Statement fallback = connection.createStatement();
+           var result = fallback.executeQuery("SELECT last_insert_rowid()")) {
+        if (result.next()) {
+          return result.getLong(1);
+        }
+      }
+    }
+
+    throw new SQLException("Could not retrieve generated media ID.");
   }
 }

@@ -545,6 +545,83 @@ public class AuctionServiceGatewayImpl
   }
 
   @Override
+  public PublicLotDetail getPublicLotDetail(long auctionId)
+      throws ServiceException {
+    if (auctionId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "auctionId must be positive");
+    }
+
+    Auction auction = requireAuction(auctionId);
+    syncIfSchedulerPresent(auction);
+
+    Item item = auctionService.findItem(auction.getItemId());
+
+    if (item == null || !item.isActive()) {
+      throw new ServiceException(
+          AuctionMessage.ERR_NOT_FOUND,
+          "Public lot was not found.");
+    }
+
+    Bid highestBid = auctionService.getHighestBid(auction);
+
+    long currentPrice = highestBid == null
+        ? auction.getStartingPrice()
+        : highestBid.getAmount();
+
+    return new PublicLotDetail(
+        auction.getId(),
+        auction.getItemId(),
+        item.getName(),
+        item.getDescription(),
+        item.getCategory().name(),
+        item.getLocation(),
+        auctionService.findCoverMediaId(auction.getItemId()),
+        auction.getStartingPrice(),
+        currentPrice,
+        auction.getStatus().name(),
+        auction.getStartTimeUtc().toString(),
+        auction.getEndTimeUtc().toString(),
+        auction.getBids().size(),
+        auction.getSessionId());
+  }
+
+  @Override
+  public List<BidHistoryEntry> getBidHistory(long auctionId) throws ServiceException {
+    if (auctionId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "auctionId must be positive.");
+    }
+
+    Auction auction = requireAuction(auctionId);
+    syncIfSchedulerPresent(auction);
+
+    try {
+      return auction.getBids().stream()
+          .sorted(
+              java.util.Comparator
+                  .comparing(Bid::getTimestamp)
+                  .thenComparing(
+                      Bid::getBidId,
+                      java.util.Comparator.nullsLast(
+                          java.util.Comparator.naturalOrder())))
+          .map(bid -> new BidHistoryEntry(
+              bid.getBidId(),
+              bid.getBidderId(),
+              bid.getAmount(),
+              bid.getTimestamp().toString()))
+          .toList();
+
+    } catch (RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR,
+          "Unable to retrieve bid history.");
+    }
+  }
+
+  @Override
   public boolean addFavorite(long userId, long itemId) throws ServiceException {
     validateFavoriteIdentity(userId, itemId);
     try {
@@ -1234,6 +1311,14 @@ public class AuctionServiceGatewayImpl
     long currentPrice =
         highestBid == null ? auction.getStartingPrice() : highestBid.getAmount();
     Long highestBidderId = highestBid == null ? null : highestBid.getBidderId();
+    long increment = auctionService.calculateMinimumIncrement(auction);
+    Long minimumNextBid;
+
+    try {
+      minimumNextBid = Math.addExact(currentPrice, increment);
+    } catch (ArithmeticException e) {
+      minimumNextBid = null;
+    }
 
     return new AuctionSnapshot(
         auction.getId(),
@@ -1246,7 +1331,8 @@ public class AuctionServiceGatewayImpl
         auction.getEndTimeUtc().toString(),
         auction.getBids().size(),
         highestBidderId,
-        auction.getSessionId());
+        auction.getSessionId(),
+        minimumNextBid);
   }
 
   private AuctionListItem toListItem(Auction auction) {

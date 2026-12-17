@@ -124,6 +124,14 @@ public class ClientHandler implements Runnable, AutoCloseable {
         handleListAuctionSessions(requestId);
         return;
       }
+      if (type == MessageType.GET_PUBLIC_LOT_DETAIL) {
+        handleGetPublicLotDetail(requestId, payload);
+        return;
+      }
+      if (type == MessageType.GET_BID_HISTORY) {
+        handleGetBidHistory(requestId, payload);
+        return;
+      }
       if (type == MessageType.GET_ITEM_MEDIA_GALLERY) {
         handleGetItemMediaGallery(requestId, payload);
         return;
@@ -664,6 +672,39 @@ public class ClientHandler implements Runnable, AutoCloseable {
       return;
     }
     sendSafe(response);
+  }
+
+  private void handleGetPublicLotDetail(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    long auctionId = requireLong(payload, "auctionId");
+
+    AuctionServiceGateway.PublicLotDetail detail
+        = gateway.getPublicLotDetail(auctionId);
+
+    sendSafe(AuctionMessage.response(MessageType.PUBLIC_LOT_DETAIL, requestId, detail.toJson()));
+  }
+
+  private void handleGetBidHistory(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    long auctionId = requireLong(payload, "auctionId");
+
+    List<AuctionServiceGateway.BidHistoryEntry> history =
+        gateway.getBidHistory(auctionId);
+    boolean includeBidderId = session.isAuthenticated();
+
+    JsonArray bidsArray = new JsonArray();
+    for (AuctionServiceGateway.BidHistoryEntry bid : history) {
+      bidsArray.add(bid.toJson(includeBidderId));
+    }
+
+    JsonObject responsePayload = new JsonObject();
+    responsePayload.addProperty("auctionId", auctionId);
+    responsePayload.add("bids", bidsArray);
+
+    sendSafe(AuctionMessage.response(
+        MessageType.BID_HISTORY,
+        requestId,
+        responsePayload));
   }
 
   private void handleAddFavorite(String requestId, JsonObject requestPayload)

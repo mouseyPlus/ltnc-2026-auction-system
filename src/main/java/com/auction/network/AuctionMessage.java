@@ -459,10 +459,31 @@ public final class AuctionMessage {
     return request(MessageType.LIST_MY_SELLING, requestId, new JsonObject());
   }
 
+  /**
+   * Creates a public lot detail request available to guests.
+   */
+  public static AuctionMessage getPublicLotDetail(String requestId, long auctionId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("auctionId", auctionId);
+
+    return request(MessageType.GET_PUBLIC_LOT_DETAIL, requestId, payload);
+  }
+
+  /**
+   * Creates a request to retrieve the bid history of an auction.
+   */
+  public static AuctionMessage getBidHistory(String requestId, long auctionId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("auctionId", auctionId);
+
+    return request(MessageType.GET_BID_HISTORY, requestId, payload);
+  }
+
   /** Creates an {@code ADD_FAVORITE} request for an item. */
   public static AuctionMessage addFavorite(String requestId, long itemId) {
     JsonObject payload = new JsonObject();
     payload.addProperty("itemId", itemId);
+
     return request(MessageType.ADD_FAVORITE, requestId, payload);
   }
 
@@ -547,6 +568,7 @@ public final class AuctionMessage {
   public static AuctionMessage updateCurrentUserProfile(String requestId, String displayName) {
     JsonObject payload = new JsonObject();
     payload.addProperty("displayName", displayName);
+
     return request(MessageType.UPDATE_CURRENT_USER_PROFILE, requestId, payload);
   }
 
@@ -579,6 +601,7 @@ public final class AuctionMessage {
     if (avatarMediaId != null) {
       payload.addProperty("avatarMediaId", avatarMediaId);
     }
+
     return request(MessageType.UPDATE_CURRENT_USER_PROFILE, requestId, payload);
   }
 
@@ -606,6 +629,7 @@ public final class AuctionMessage {
   public static AuctionMessage changeUsername(String requestId, String username) {
     JsonObject payload = new JsonObject();
     payload.addProperty("username", username);
+
     return request(MessageType.CHANGE_USERNAME, requestId, payload);
   }
 
@@ -622,6 +646,7 @@ public final class AuctionMessage {
     JsonObject payload = new JsonObject();
     payload.addProperty("currentPassword", currentPassword);
     payload.addProperty("newPassword", newPassword);
+
     return request(MessageType.CHANGE_PASSWORD, requestId, payload);
   }
 
@@ -635,6 +660,7 @@ public final class AuctionMessage {
   public static AuctionMessage startMediaUpload(String requestId, long expectedSizeBytes) {
     JsonObject payload = new JsonObject();
     payload.addProperty("expectedSizeBytes", expectedSizeBytes);
+
     return request(MessageType.START_MEDIA_UPLOAD, requestId, payload);
   }
 
@@ -656,6 +682,7 @@ public final class AuctionMessage {
     payload.addProperty("uploadId", uploadId);
     payload.addProperty("byteOffset", byteOffset);
     payload.addProperty("dataBase64", Base64.getEncoder().encodeToString(bytes));
+
     return request(MessageType.APPEND_MEDIA_CHUNK, requestId, payload);
   }
 
@@ -669,6 +696,7 @@ public final class AuctionMessage {
   public static AuctionMessage completeMediaUpload(String requestId, String uploadId) {
     JsonObject payload = new JsonObject();
     payload.addProperty("uploadId", uploadId);
+
     return request(MessageType.COMPLETE_MEDIA_UPLOAD, requestId, payload);
   }
 
@@ -676,6 +704,7 @@ public final class AuctionMessage {
   public static AuctionMessage getItemMediaGallery(String requestId, long itemId) {
     JsonObject payload = new JsonObject();
     payload.addProperty("itemId", itemId);
+
     return request(MessageType.GET_ITEM_MEDIA_GALLERY, requestId, payload);
   }
 
@@ -685,6 +714,7 @@ public final class AuctionMessage {
     JsonObject payload = new JsonObject();
     payload.addProperty("mediaId", mediaId);
     payload.addProperty("offset", offset);
+
     return request(MessageType.DOWNLOAD_MEDIA_CHUNK, requestId, payload);
   }
 
@@ -696,6 +726,7 @@ public final class AuctionMessage {
     payload.addProperty("uploadId", uploadId);
     payload.addProperty("expectedSizeBytes", expectedSizeBytes);
     payload.addProperty("nextOffset", nextOffset);
+
     return response(MessageType.MEDIA_UPLOAD_STARTED, requestId, payload);
   }
 
@@ -705,6 +736,7 @@ public final class AuctionMessage {
     JsonObject payload = new JsonObject();
     payload.addProperty("uploadId", uploadId);
     payload.addProperty("nextOffset", nextOffset);
+
     return response(MessageType.MEDIA_CHUNK_APPENDED, requestId, payload);
   }
 
@@ -722,6 +754,7 @@ public final class AuctionMessage {
     payload.addProperty("sizeBytes", sizeBytes);
     payload.addProperty("contentType", contentType);
     payload.addProperty("sha256", sha256);
+
     return response(MessageType.MEDIA_UPLOAD_COMPLETED, requestId, payload);
   }
 
@@ -730,6 +763,7 @@ public final class AuctionMessage {
       String requestId, JsonArray media) {
     JsonObject payload = new JsonObject();
     payload.add("media", media);
+
     return response(MessageType.ITEM_MEDIA_GALLERY, requestId, payload);
   }
 
@@ -741,6 +775,7 @@ public final class AuctionMessage {
     payload.addProperty("offset", offset);
     payload.addProperty("nextOffset", nextOffset);
     payload.addProperty("dataBase64", Base64.getEncoder().encodeToString(bytes));
+
     return response(MessageType.MEDIA_CHUNK_DOWNLOADED, requestId, payload);
   }
 

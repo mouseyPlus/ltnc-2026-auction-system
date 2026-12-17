@@ -21,6 +21,8 @@ public enum MessageType {
   COMPLETE_MEDIA_UPLOAD,        // hoàn tất tải ảnh lên
   GET_ITEM_MEDIA_GALLERY,       // lấy thư viện ảnh của vật phẩm
   DOWNLOAD_MEDIA_CHUNK,         // tải một phần dữ liệu ảnh
+  GET_PUBLIC_LOT_DETAIL,        // guest xem chi tiết lot công khai
+  GET_BID_HISTORY,              // lấy lịch sử đặt giá của một phiên đấu giá
   LIST_MY_SELLING,              // lấy kho vật phẩm của người bán đang đăng nhập
   ADD_FAVORITE,                 // lưu vật phẩm vào danh sách yêu thích
   REMOVE_FAVORITE,              // xóa vật phẩm khỏi danh sách yêu thích
@@ -48,6 +50,8 @@ public enum MessageType {
   MEDIA_UPLOAD_COMPLETED,       // trả về metadata ảnh đã xác minh
   ITEM_MEDIA_GALLERY,           // trả về metadata ảnh theo thứ tự thư viện
   MEDIA_CHUNK_DOWNLOADED,       // trả về một phần dữ liệu ảnh đã mã hóa Base64
+  PUBLIC_LOT_DETAIL,            // trả về thông tin chi tiết lot công khai
+  BID_HISTORY,                  // trả về lịch sử đặt giá
   MY_SELLING_LIST,              // trả về kho vật phẩm và lịch sử đấu giá của người bán
   FAVORITE_ADDED,               // xác nhận thêm vật phẩm yêu thích
   FAVORITE_REMOVED,             // xác nhận xóa vật phẩm yêu thích
