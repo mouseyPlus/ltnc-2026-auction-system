@@ -20,7 +20,11 @@ import com.auction.enums.ItemType;
 import com.auction.model.ItemDetails;
 import com.auction.model.ListingContact;
 import com.auction.model.Item;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -28,6 +32,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -308,6 +313,95 @@ class AuctionServiceListingTest {
                 new ListingContact("Nguyen Van A", "seller@example.com", "+84", "0901234567"))));
   }
 
+  @Test
+  void legacyFingerprintReplaysExistingListingWithoutCreatingNewRows() throws Exception {
+    String submissionId = "00000000-0000-0000-0000-000000000010";
+    List<Long> mediaIds = List.copyOf(sellerMedia.subList(0, 3));
+    Instant start = Instant.now()
+        .plusSeconds(3_600)
+        .truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+    Instant end = start.plusSeconds(3_600);
+    AuctionService.ListingCommand legacyCommand = new AuctionService.ListingCommand(
+        submissionId,
+        "Legacy listing",
+        "description",
+        ItemType.ART,
+        "Hanoi",
+        mediaIds,
+        mediaIds.get(1),
+        100L,
+        start,
+        end,
+        null);
+    AuctionService.ListingResult original = service.createListing(1, legacyCommand);
+    String legacyHash = legacyFingerprint(legacyCommand);
+    updateStoredFingerprint(1, submissionId, legacyHash);
+
+    AuctionService.ListingResult replay = service.createListing(1, legacyCommand);
+
+    assertEquals(original.item().getId(), replay.item().getId());
+    assertEquals(original.auction().getId(), replay.auction().getId());
+    assertEquals(submissionId, replay.submissionId());
+    assertEquals(legacyHash, storedFingerprint(1, submissionId));
+    assertLegacyReplayRows();
+
+    AuctionService.ListingCommand paddedLegacyCommand = new AuctionService.ListingCommand(
+        submissionId,
+        "  Legacy listing  ",
+        "  description  ",
+        ItemType.ART,
+        "  Hanoi  ",
+        mediaIds,
+        mediaIds.get(1),
+        100L,
+        start,
+        end,
+        null);
+    AuctionService.ListingResult normalizedReplay = service.createListing(1, paddedLegacyCommand);
+    assertEquals(original.item().getId(), normalizedReplay.item().getId());
+    assertEquals(original.auction().getId(), normalizedReplay.auction().getId());
+
+    List<AuctionService.ListingCommand> changedCorePayloads = List.of(
+        new AuctionService.ListingCommand(
+            submissionId, "Changed name", "description", ItemType.ART, "Hanoi",
+            mediaIds, mediaIds.get(1), 100L, start, end, null),
+        new AuctionService.ListingCommand(
+            submissionId, "Legacy listing", "description", ItemType.ART, "Saigon",
+            mediaIds, mediaIds.get(1), 100L, start, end, null),
+        new AuctionService.ListingCommand(
+            submissionId, "Legacy listing", "description", ItemType.ART, "Hanoi",
+            List.of(mediaIds.get(1), mediaIds.get(0), mediaIds.get(2)),
+            mediaIds.get(1), 100L, start, end, null),
+        new AuctionService.ListingCommand(
+            submissionId, "Legacy listing", "description", ItemType.ART, "Hanoi",
+            mediaIds, mediaIds.get(0), 100L, start, end, null));
+    for (AuctionService.ListingCommand changed : changedCorePayloads) {
+      assertThrows(
+          AuctionService.ListingConflictException.class,
+          () -> service.createListing(1, changed));
+    }
+
+    AuctionService.ListingCommand withNewDetails = new AuctionService.ListingCommand(
+        submissionId, "Legacy listing", "description", ItemType.ART, "Hanoi",
+        mediaIds, mediaIds.get(1), 100L, start, end, null,
+        new ItemDetails("New detail", null, null, null), null);
+    assertThrows(
+        AuctionService.ListingConflictException.class,
+        () -> service.createListing(1, withNewDetails));
+
+    AuctionService.ListingCommand withNewContact = new AuctionService.ListingCommand(
+        submissionId, "Legacy listing", "description", ItemType.ART, "Hanoi",
+        mediaIds, mediaIds.get(1), 100L, start, end, null,
+        null,
+        new ListingContact("New Contact", "new@example.com", "+84", "0900000000"));
+    assertThrows(
+        AuctionService.ListingConflictException.class,
+        () -> service.createListing(1, withNewContact));
+
+    assertEquals(legacyHash, storedFingerprint(1, submissionId));
+    assertLegacyReplayRows();
+  }
+
   private AuctionServiceImplement createService(FailurePoint failurePoint) {
     ItemDAO items = new ItemDAO(provider) {
       @Override
@@ -433,6 +527,72 @@ class AuctionServiceListingTest {
          var rows = statement.executeQuery("SELECT COUNT(*) FROM " + table)) {
       assertTrue(rows.next());
       return rows.getInt(1);
+    }
+  }
+
+  private void assertLegacyReplayRows() throws Exception {
+    assertEquals(1, count("ITEMS"));
+    assertEquals(1, count("AUCTIONS"));
+    assertEquals(3, count("ITEM_MEDIA"));
+    assertEquals(1, count("LISTING_SUBMISSIONS"));
+  }
+
+  private void updateStoredFingerprint(long userId, String submissionId, String fingerprint)
+      throws Exception {
+    try (Connection connection = provider.getConnection();
+         PreparedStatement statement = connection.prepareStatement(
+             "UPDATE LISTING_SUBMISSIONS SET payload_sha256 = ? "
+                 + "WHERE user_id = ? AND submission_id = ?")) {
+      statement.setString(1, fingerprint);
+      statement.setLong(2, userId);
+      statement.setString(3, submissionId);
+      assertEquals(1, statement.executeUpdate());
+    }
+  }
+
+  private String storedFingerprint(long userId, String submissionId) throws Exception {
+    try (Connection connection = provider.getConnection();
+         PreparedStatement statement = connection.prepareStatement(
+             "SELECT payload_sha256 FROM LISTING_SUBMISSIONS "
+                 + "WHERE user_id = ? AND submission_id = ?")) {
+      statement.setLong(1, userId);
+      statement.setString(2, submissionId);
+      try (var rows = statement.executeQuery()) {
+        assertTrue(rows.next());
+        return rows.getString(1);
+      }
+    }
+  }
+
+  private static String legacyFingerprint(AuctionService.ListingCommand command) throws Exception {
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    try (DataOutputStream output = new DataOutputStream(bytes)) {
+      output.writeUTF(command.name());
+      writeLegacyNullableString(output, command.description());
+      output.writeUTF(command.category().name());
+      writeLegacyNullableString(output, command.location());
+      output.writeLong(command.startingPrice());
+      output.writeUTF(command.startTimeUtc().toString());
+      output.writeUTF(command.endTimeUtc().toString());
+      output.writeBoolean(command.sessionId() != null);
+      if (command.sessionId() != null) {
+        output.writeLong(command.sessionId());
+      }
+      output.writeInt(command.mediaIds().size());
+      for (Long mediaId : command.mediaIds()) {
+        output.writeLong(mediaId);
+      }
+      output.writeLong(command.coverMediaId());
+    }
+    byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray());
+    return HexFormat.of().formatHex(digest);
+  }
+
+  private static void writeLegacyNullableString(DataOutputStream output, String value)
+      throws IOException {
+    output.writeBoolean(value != null);
+    if (value != null) {
+      output.writeUTF(value);
     }
   }
 

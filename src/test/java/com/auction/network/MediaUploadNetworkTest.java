@@ -28,9 +28,11 @@ import com.auction.service.AuthenticationService;
 import com.auction.service.AuthenticationServiceImpl;
 import com.auction.service.MediaStorageService;
 import com.auction.service.PasswordHasher;
+import com.auction.ui.service.SocketAuctionService;
 import com.google.gson.JsonObject;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -47,6 +49,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -255,6 +258,102 @@ class MediaUploadNetworkTest {
 
     authenticate(guest, "seller-one");
     assertTrue(guest.listMySelling().isEmpty());
+  }
+
+  @Test
+  void pendingListingSnapshotRetrySkipsGalleryUploadAndReplaysCommittedListing()
+      throws Exception {
+    AuctionClient rawSeller = newClient();
+    authenticate(rawSeller, "seller-one");
+    ObservingListingClient seller = new ObservingListingClient(rawSeller);
+    List<File> photos = writePngFiles("pending-listing", 3);
+    Instant start = Instant.parse("2027-06-01T10:00:00Z");
+    Instant end = start.plusSeconds(3_600);
+    String submissionId = UUID.randomUUID().toString();
+    ItemDetails details = new ItemDetails("Le Pho", "SIGNED", "Private collection", "Excellent");
+    ListingContact contact =
+        new ListingContact("Tran Thi B", "seller@example.com", "+84", "0912345678");
+    SocketAuctionService.PendingSubmission pendingSubmission =
+        new SocketAuctionService.PendingSubmission(
+            submissionId, "Snapshot listing", "description", "ART", "Hanoi",
+            500L, start, end, null, details, contact, photos, 1);
+
+    SocketAuctionService.PendingListing pendingListing =
+        SocketAuctionService.uploadGallery(seller, pendingSubmission);
+
+    assertEquals(3, seller.uploadCalls);
+    assertEquals(3, pendingListing.mediaIds().size());
+    assertEquals(pendingListing.mediaIds().get(1), pendingListing.coverMediaId());
+    assertEquals(details, pendingListing.details());
+    assertEquals(contact, pendingListing.contact());
+
+    seller.dropNextListingResponse = true;
+    assertThrows(
+        IOException.class,
+        () -> SocketAuctionService.createListing(seller, pendingListing));
+    assertEquals(1, seller.createListingCalls);
+    long[] committed = awaitListingResult(sellerOneId, submissionId);
+
+    AuctionServiceGateway.ListingSnapshot replay =
+        SocketAuctionService.createListing(seller, pendingListing);
+
+    assertEquals(2, seller.createListingCalls);
+    assertEquals(3, seller.uploadCalls);
+    assertEquals(submissionId, replay.submissionId());
+    assertEquals(committed[0], replay.item().itemId());
+    assertEquals(committed[1], replay.auction().auctionId());
+    assertPendingListingRows(pendingListing, replay.item().itemId());
+
+    List<Long> mediaIds = pendingListing.mediaIds();
+    List<SocketAuctionService.PendingListing> changedPayloads = List.of(
+        new SocketAuctionService.PendingListing(
+            submissionId, "Changed name", "description", "ART", "Hanoi",
+            mediaIds, mediaIds.get(1), 500L, start, end, null, details, contact),
+        new SocketAuctionService.PendingListing(
+            submissionId, "Snapshot listing", "other description", "ART", "Hanoi",
+            mediaIds, mediaIds.get(1), 500L, start, end, null, details, contact),
+        new SocketAuctionService.PendingListing(
+            submissionId, "Snapshot listing", "description", "JEWELRY", "Hanoi",
+            mediaIds, mediaIds.get(1), 500L, start, end, null, details, contact),
+        new SocketAuctionService.PendingListing(
+            submissionId, "Snapshot listing", "description", "ART", "Saigon",
+            mediaIds, mediaIds.get(1), 500L, start, end, null, details, contact),
+        new SocketAuctionService.PendingListing(
+            submissionId, "Snapshot listing", "description", "ART", "Hanoi",
+            List.of(mediaIds.get(2), mediaIds.get(1), mediaIds.get(0)),
+            mediaIds.get(1), 500L, start, end, null, details, contact),
+        new SocketAuctionService.PendingListing(
+            submissionId, "Snapshot listing", "description", "ART", "Hanoi",
+            mediaIds, mediaIds.get(0), 500L, start, end, null, details, contact),
+        new SocketAuctionService.PendingListing(
+            submissionId, "Snapshot listing", "description", "ART", "Hanoi",
+            mediaIds, mediaIds.get(1), 600L, start, end, null, details, contact),
+        new SocketAuctionService.PendingListing(
+            submissionId, "Snapshot listing", "description", "ART", "Hanoi",
+            mediaIds, mediaIds.get(1), 500L,
+            start.plusSeconds(60), end, null, details, contact),
+        new SocketAuctionService.PendingListing(
+            submissionId, "Snapshot listing", "description", "ART", "Hanoi",
+            mediaIds, mediaIds.get(1), 500L, start, end.plusSeconds(60), null, details, contact),
+        new SocketAuctionService.PendingListing(
+            submissionId, "Snapshot listing", "description", "ART", "Hanoi",
+            mediaIds, mediaIds.get(1), 500L, start, end, 987654321L, details, contact),
+        new SocketAuctionService.PendingListing(
+            submissionId, "Snapshot listing", "description", "ART", "Hanoi",
+            mediaIds, mediaIds.get(1), 500L, start, end, null,
+            new ItemDetails("Another detail", null, null, null), contact),
+        new SocketAuctionService.PendingListing(
+            submissionId, "Snapshot listing", "description", "ART", "Hanoi",
+            mediaIds, mediaIds.get(1), 500L, start, end, null, details,
+            new ListingContact("Other Contact", "other@example.com", "+84", "0900000000")));
+    for (SocketAuctionService.PendingListing changed : changedPayloads) {
+      AuctionClient.ListingCreationException conflict = assertThrows(
+          AuctionClient.ListingCreationException.class,
+          () -> SocketAuctionService.createListing(seller, changed));
+      assertEquals(AuctionMessage.ERR_CONFLICT, conflict.getErrorCode());
+    }
+    assertEquals(3, seller.uploadCalls);
+    assertPendingListingRows(pendingListing, replay.item().itemId());
   }
 
   @Test
@@ -1203,6 +1302,99 @@ class MediaUploadNetworkTest {
   private static AuctionClient.MediaMetadata metadata(AuctionClient.CompletedMedia media) {
     return new AuctionClient.MediaMetadata(
         media.mediaId(), 0, false, media.contentType(), media.sizeBytes(), media.sha256());
+  }
+
+  private List<File> writePngFiles(String prefix, int count) throws Exception {
+    Path directory = temporaryDirectory.resolve(prefix);
+    Files.createDirectories(directory);
+    List<File> files = new ArrayList<>(count);
+    for (int index = 0; index < count; index++) {
+      Path file = directory.resolve("photo-" + index + ".png");
+      Files.write(file, pngImage(32 + index, 24 + index));
+      files.add(file.toFile());
+    }
+    return List.copyOf(files);
+  }
+
+  private void assertPendingListingRows(
+      SocketAuctionService.PendingListing pendingListing, long itemId) throws Exception {
+    assertEquals(1, countRows("ITEMS"));
+    assertEquals(1, countRows("AUCTIONS"));
+    assertEquals(1, countRows("LISTING_SUBMISSIONS"));
+    assertEquals(3, countRows("ITEM_MEDIA"));
+    assertEquals(3, countRows("MEDIA"));
+    try (Connection connection = provider.getConnection();
+         PreparedStatement statement = connection.prepareStatement(
+             "SELECT media_id, position, is_cover FROM ITEM_MEDIA "
+                 + "WHERE item_id = ? ORDER BY position")) {
+      statement.setLong(1, itemId);
+      try (var rows = statement.executeQuery()) {
+        for (int position = 0; position < pendingListing.mediaIds().size(); position++) {
+          assertTrue(rows.next());
+          assertEquals(pendingListing.mediaIds().get(position), rows.getLong("media_id"));
+          assertEquals(position, rows.getInt("position"));
+          assertEquals(pendingListing.coverMediaId() == pendingListing.mediaIds().get(position)
+              ? 1 : 0, rows.getInt("is_cover"));
+        }
+        assertFalse(rows.next());
+      }
+    }
+  }
+
+  private static final class ObservingListingClient extends AuctionClient {
+    private final AuctionClient delegate;
+    private int uploadCalls;
+    private int createListingCalls;
+    private boolean dropNextListingResponse;
+
+    private ObservingListingClient(AuctionClient delegate) {
+      this.delegate = delegate;
+    }
+
+    @Override
+    public AuctionClient.CompletedMedia uploadMedia(byte[] imageBytes)
+        throws IOException, InterruptedException, TimeoutException {
+      uploadCalls++;
+      return delegate.uploadMedia(imageBytes);
+    }
+
+    @Override
+    public AuctionServiceGateway.ListingSnapshot createListing(
+        String submissionId,
+        String name,
+        String description,
+        String category,
+        String location,
+        List<Long> mediaIds,
+        long coverMediaId,
+        long startingPrice,
+        Instant startTimeUtc,
+        Instant endTimeUtc,
+        Long sessionId,
+        ItemDetails details,
+        ListingContact contact)
+        throws IOException, InterruptedException, TimeoutException {
+      createListingCalls++;
+      AuctionServiceGateway.ListingSnapshot snapshot = delegate.createListing(
+          submissionId,
+          name,
+          description,
+          category,
+          location,
+          mediaIds,
+          coverMediaId,
+          startingPrice,
+          startTimeUtc,
+          endTimeUtc,
+          sessionId,
+          details,
+          contact);
+      if (dropNextListingResponse) {
+        dropNextListingResponse = false;
+        throw new IOException("Simulated lost listing response.");
+      }
+      return snapshot;
+    }
   }
 
   private AuctionClient newClient() throws IOException {

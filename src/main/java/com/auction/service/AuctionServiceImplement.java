@@ -586,6 +586,8 @@ public class AuctionServiceImplement implements AuctionService {
     }
     ListingCommand normalized = normalizeListingCommand(sellerId, command);
     String fingerprint = fingerprint(normalized);
+    boolean legacyFallbackEligible =
+        command.details() == null && command.contact() == null;
 
     Long sessionId = normalized.sessionId();
     ReentrantLock sessionLock = sessionId == null
@@ -598,7 +600,8 @@ public class AuctionServiceImplement implements AuctionService {
       SQLException lastBusyFailure = null;
       for (int attempt = 0; attempt < 3; attempt++) {
         try {
-          return createListingAttempt(sellerId, normalized, fingerprint);
+          return createListingAttempt(
+              sellerId, normalized, fingerprint, legacyFallbackEligible);
         } catch (SQLException failure) {
           if (!isSqliteBusy(failure) || attempt == 2) {
             throw new IllegalStateException("Atomic listing creation failed.", failure);
@@ -622,7 +625,10 @@ public class AuctionServiceImplement implements AuctionService {
   }
 
   private ListingResult createListingAttempt(
-      long sellerId, ListingCommand command, String fingerprint) throws SQLException {
+      long sellerId,
+      ListingCommand command,
+      String fingerprint,
+      boolean legacyFallbackEligible) throws SQLException {
     try (Connection connection = connectionProvider.getConnection()) {
       connection.setAutoCommit(false);
       boolean committed = false;
@@ -639,10 +645,14 @@ public class AuctionServiceImplement implements AuctionService {
           ListingSubmissionDAO.SubmissionRecord existing =
               listingSubmissionDao.find(connection, sellerId, command.submissionId())
                   .orElseThrow(() -> new SQLException("Listing submission claim disappeared"));
-          if (!MessageDigest.isEqual(
-              existing.payloadSha256().getBytes(java.nio.charset.StandardCharsets.US_ASCII),
-              fingerprint.getBytes(java.nio.charset.StandardCharsets.US_ASCII))) {
-            throw new ListingConflictException();
+          if (!matchesFingerprint(existing.payloadSha256(), fingerprint)) {
+            if (!legacyFallbackEligible
+                || command.details() != null
+                || command.contact() != null
+                || !matchesFingerprint(
+                    existing.payloadSha256(), legacyFingerprint(command))) {
+              throw new ListingConflictException();
+            }
           }
           if (existing.itemId() == null || existing.auctionId() == null) {
             throw new SQLException("Committed listing submission is incomplete");
@@ -930,6 +940,47 @@ public class AuctionServiceImplement implements AuctionService {
     } catch (java.io.IOException | NoSuchAlgorithmException impossible) {
       throw new IllegalStateException("Unable to fingerprint listing.", impossible);
     }
+  }
+
+  /**
+   * Computes the fingerprint emitted before item details and contact were added, reproducing the
+   * legacy byte stream exactly so older submissions can still be replayed.
+   */
+  private static String legacyFingerprint(ListingCommand command) {
+    try {
+      java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+      try (java.io.DataOutputStream output = new java.io.DataOutputStream(bytes)) {
+        output.writeUTF(command.name());
+        writeNullableString(output, command.description());
+        output.writeUTF(command.category().name());
+        writeNullableString(output, command.location());
+        output.writeLong(command.startingPrice());
+        output.writeUTF(command.startTimeUtc().toString());
+        output.writeUTF(command.endTimeUtc().toString());
+        output.writeBoolean(command.sessionId() != null);
+        if (command.sessionId() != null) {
+          output.writeLong(command.sessionId());
+        }
+        output.writeInt(command.mediaIds().size());
+        for (Long mediaId : command.mediaIds()) {
+          output.writeLong(mediaId);
+        }
+        output.writeLong(command.coverMediaId());
+      }
+      byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray());
+      return java.util.HexFormat.of().formatHex(digest);
+    } catch (java.io.IOException | NoSuchAlgorithmException impossible) {
+      throw new IllegalStateException("Unable to fingerprint listing.", impossible);
+    }
+  }
+
+  private static boolean matchesFingerprint(String stored, String candidate) {
+    if (stored == null || candidate == null) {
+      return false;
+    }
+    return MessageDigest.isEqual(
+        stored.getBytes(java.nio.charset.StandardCharsets.US_ASCII),
+        candidate.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
   }
 
   private static void writeNullableString(

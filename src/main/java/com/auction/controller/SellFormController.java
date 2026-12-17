@@ -6,11 +6,14 @@ import com.auction.network.AuctionServiceGateway;
 import com.auction.ui.model.AuctionSession;
 import com.auction.ui.navigation.NavigationManager;
 import com.auction.ui.service.SocketAuctionService;
+import com.auction.ui.service.SocketClientManager;
 import com.auction.ui.session.UserSession;
 import java.io.File;
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import javafx.application.Platform;
 import javafx.concurrent.Task;
 import javafx.event.ActionEvent;
@@ -72,7 +75,11 @@ public class SellFormController {
 
   private Parent reviewContent;
   private SellReviewController reviewController;
-  private String pendingSubmissionId;
+  private final ListingSubmissionLifecycle submissionLifecycle =
+      new ListingSubmissionLifecycle();
+  private SocketAuctionService.PendingSubmission pendingSubmission;
+  private SocketAuctionService.PendingListing pendingListing;
+  private final Map<Integer, Long> uploadedMediaIds = new ConcurrentHashMap<>();
 
   @FXML
   private void initialize() throws IOException {
@@ -158,6 +165,9 @@ public class SellFormController {
   }
 
   private void handleContinue() {
+    if (submissionLifecycle.isClosed()) {
+      return;
+    }
     switch (currentStep) {
       case 1 -> {
         if (!sellTypeController.isValid()) {
@@ -196,6 +206,11 @@ public class SellFormController {
           return;
         }
 
+        if (pendingSubmission != null || pendingListing != null) {
+          submitListing();
+          return;
+        }
+
         String error = reviewController.getValidationError();
 
         if (error != null) {
@@ -213,70 +228,120 @@ public class SellFormController {
   }
 
   private void submitListing() {
-    AuctionSession session = sellAuctionController.getSelectedSession();
-    if (session == null) {
-      showWarning("Please select an auction session.");
+    if (submissionLifecycle.isClosed() || submissionLifecycle.isBusy()) {
+      return;
+    }
+    if (pendingListing != null) {
+      submitPendingListing();
       return;
     }
 
-    String category = switch (sellTypeController.getCategory()) {
-      case "Art" -> "ART";
-      case "Jewelry" -> "JEWELRY";
-      case "Vehicles" -> "VEHICLE";
-      default -> "";
+    if (pendingSubmission == null) {
+      AuctionSession session = sellAuctionController.getSelectedSession();
+      if (session == null) {
+        showWarning("Please select an auction session.");
+        return;
+      }
+
+      String category = switch (sellTypeController.getCategory()) {
+        case "Art" -> "ART";
+        case "Jewelry" -> "JEWELRY";
+        case "Vehicles" -> "VEHICLE";
+        default -> "";
+      };
+      if (category.isEmpty()) {
+        showWarning("Please select an item category.");
+        return;
+      }
+
+      String itemName = sellDetailsController.getItemName();
+      String description = sellDetailsController.getDescription();
+      String location = sellDetailsController.getLocation();
+      List<File> photos = sellDetailsController.getUploadedPhotos();
+      File coverPhoto = sellDetailsController.getCoverPhoto();
+      int coverPhotoIndex = photos.indexOf(coverPhoto);
+      if (coverPhotoIndex < 0) {
+        showWarning("Please select a cover photo.");
+        return;
+      }
+      long startingPrice = sellDetailsController.getStartingPrice();
+
+      ItemDetails details = new ItemDetails(
+          blankToNull(sellTypeController.getCategoryDetail()),
+          blankToNull(sellDetailsController.getSignature()),
+          blankToNull(sellDetailsController.getProvenance()),
+          blankToNull(sellDetailsController.getCondition()));
+      ListingContact contact = new ListingContact(
+          reviewController.getFullName(),
+          reviewController.getEmail(),
+          reviewController.getCountryCode(),
+          reviewController.getPhone());
+
+      pendingSubmission = new SocketAuctionService.PendingSubmission(
+          UUID.randomUUID().toString(),
+          itemName,
+          blankToNull(description),
+          category,
+          blankToNull(location),
+          startingPrice,
+          session.startTimeUtc(),
+          session.endTimeUtc(),
+          session.id(),
+          details,
+          contact,
+          photos,
+          coverPhotoIndex);
+      uploadedMediaIds.clear();
+    }
+
+    uploadPendingSubmission();
+  }
+
+  private void uploadPendingSubmission() {
+    SocketAuctionService.PendingSubmission snapshot = pendingSubmission;
+    Task<SocketAuctionService.PendingListing> task = new Task<>() {
+      @Override
+      protected SocketAuctionService.PendingListing call() throws Exception {
+        return SocketAuctionService.uploadGallery(
+            SocketClientManager.getClient(), snapshot, uploadedMediaIds);
+      }
     };
-    if (category.isEmpty()) {
-      showWarning("Please select an item category.");
-      return;
-    }
+    long generation = submissionLifecycle.beginUpload(task);
+    updateSubmissionControls();
 
-    if (pendingSubmissionId == null) {
-      pendingSubmissionId = UUID.randomUUID().toString();
-    }
-    String submissionId = pendingSubmissionId;
+    task.setOnSucceeded(event -> submissionLifecycle.runIfActive(generation, () -> {
+      if (!submissionLifecycle.finish(generation)) {
+        return;
+      }
+      pendingListing = task.getValue();
+      submitPendingListing();
+    }));
 
-    String itemName = sellDetailsController.getItemName();
-    String description = sellDetailsController.getDescription();
-    String location = sellDetailsController.getLocation();
-    List<File> photos = sellDetailsController.getUploadedPhotos();
-    File coverPhoto = sellDetailsController.getCoverPhoto();
-    long startingPrice = sellDetailsController.getStartingPrice();
+    task.setOnFailed(event -> submissionLifecycle.runIfActive(generation, () -> {
+      submissionLifecycle.finish(generation);
+      updateSubmissionControls();
+      showSubmissionFailure(task.getException());
+    }));
 
-    ItemDetails details = new ItemDetails(
-        blankToNull(sellTypeController.getCategoryDetail()),
-        blankToNull(sellDetailsController.getSignature()),
-        blankToNull(sellDetailsController.getProvenance()),
-        blankToNull(sellDetailsController.getCondition()));
-    ListingContact contact = new ListingContact(
-        reviewController.getFullName(),
-        reviewController.getEmail(),
-        reviewController.getCountryCode(),
-        reviewController.getPhone());
+    startWorker(task, "sell-listing-upload");
+  }
 
-    setSubmitting(true);
+  private void submitPendingListing() {
+    SocketAuctionService.PendingListing snapshot = pendingListing;
     Task<AuctionServiceGateway.ListingSnapshot> task = new Task<>() {
       @Override
       protected AuctionServiceGateway.ListingSnapshot call() throws Exception {
-        return SocketAuctionService.submitListing(
-            submissionId,
-            itemName,
-            blankToNull(description),
-            category,
-            blankToNull(location),
-            photos,
-            coverPhoto,
-            startingPrice,
-            session.startTimeUtc(),
-            session.endTimeUtc(),
-            session.id(),
-            details,
-            contact);
+        return SocketAuctionService.createListing(
+            SocketClientManager.getClient(), snapshot);
       }
     };
+    long generation = submissionLifecycle.beginSubmit(task);
+    updateSubmissionControls();
 
-    task.setOnSucceeded(event -> {
-      setSubmitting(false);
-      pendingSubmissionId = null;
+    task.setOnSucceeded(event -> submissionLifecycle.runIfActive(generation, () -> {
+      submissionLifecycle.finish(generation);
+      clearPendingSubmission();
+      updateSubmissionControls();
       AuctionServiceGateway.ListingSnapshot result = task.getValue();
       showInformation(
           "Listing submitted successfully! Auction #" + result.auction().auctionId());
@@ -285,27 +350,43 @@ public class SellFormController {
       } catch (IOException navigationFailure) {
         showWarning("Submitted, but unable to return to Sell page.");
       }
-    });
+    }));
 
-    task.setOnFailed(event -> {
-      setSubmitting(false);
-      Throwable failure = task.getException();
-      String message = failure == null || failure.getMessage() == null
-          ? "Unable to submit listing."
-          : failure.getMessage();
-      showWarning(message);
-    });
+    task.setOnFailed(event -> submissionLifecycle.runIfActive(generation, () -> {
+      submissionLifecycle.finish(generation);
+      updateSubmissionControls();
+      showSubmissionFailure(task.getException());
+    }));
 
-    Thread worker = new Thread(task, "sell-listing-submit");
+    startWorker(task, "sell-listing-submit");
+  }
+
+  private void clearPendingSubmission() {
+    pendingSubmission = null;
+    pendingListing = null;
+    uploadedMediaIds.clear();
+  }
+
+  private void showSubmissionFailure(Throwable failure) {
+    String message = failure == null || failure.getMessage() == null
+        ? "Unable to submit listing."
+        : failure.getMessage();
+    showWarning(message);
+  }
+
+  private static void startWorker(Task<?> task, String name) {
+    Thread worker = new Thread(task, name);
     worker.setDaemon(true);
     worker.start();
   }
 
-  private void setSubmitting(boolean submitting) {
-    continueButton.setDisable(submitting);
-    backButton.setDisable(submitting || currentStep == 1);
+  private void updateSubmissionControls() {
+    boolean busy = submissionLifecycle.isBusy();
+    continueButton.setDisable(busy);
+    backButton.setDisable(busy || currentStep == 1);
     continueButton.setText(
-        submitting ? "SUBMITTING..." : (currentStep == 4 ? "SUBMIT LOT" : "CONTINUE →"));
+        busy ? "SUBMITTING..." : (currentStep == 4 ? "SUBMIT LOT" : "CONTINUE →"));
+    closeButton.setDisable(!submissionLifecycle.canClose());
   }
 
   private static String blankToNull(String value) {
@@ -386,7 +467,12 @@ public class SellFormController {
 
   private void showAlert(
       Alert.AlertType type, String message) {
-
+    if (submissionLifecycle.isClosed()
+        || stepContentBox == null
+        || stepContentBox.getScene() == null
+        || stepContentBox.getScene().getWindow() == null) {
+      return;
+    }
     Alert alert = new Alert(type);
     alert.initOwner(stepContentBox.getScene().getWindow());
     alert.setTitle("AuctionFlow");
@@ -397,6 +483,10 @@ public class SellFormController {
 
   @FXML
   private void handleClose(ActionEvent event) throws IOException {
+    if (!submissionLifecycle.close()) {
+      return;
+    }
+    clearPendingSubmission();
     NavigationManager.navigate(
         "sell.fxml", "Online Auction - Sell");
   }

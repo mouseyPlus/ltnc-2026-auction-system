@@ -19,9 +19,13 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -264,6 +268,196 @@ public class SocketAuctionService {
     return parseAuctionSnapshot(response.getPayload());
   }
 
+  /** Immutable form snapshot captured once for one logical listing submission. */
+  public record PendingSubmission(
+      String submissionId,
+      String name,
+      String description,
+      String category,
+      String location,
+      long startingPrice,
+      Instant startTimeUtc,
+      Instant endTimeUtc,
+      Long sessionId,
+      ItemDetails details,
+      ListingContact contact,
+      List<File> photos,
+      int coverPhotoIndex) {
+    /** Validates required fields and defensively copies the ordered photo list. */
+    public PendingSubmission {
+      Objects.requireNonNull(submissionId, "submissionId");
+      Objects.requireNonNull(name, "name");
+      Objects.requireNonNull(category, "category");
+      Objects.requireNonNull(startTimeUtc, "startTimeUtc");
+      Objects.requireNonNull(endTimeUtc, "endTimeUtc");
+      Objects.requireNonNull(photos, "photos");
+      photos = List.copyOf(photos);
+      if (photos.isEmpty()) {
+        throw new IllegalArgumentException("At least one photo is required.");
+      }
+      if (coverPhotoIndex < 0 || coverPhotoIndex >= photos.size()) {
+        throw new IllegalArgumentException(
+            "coverPhotoIndex must be within the photo list.");
+      }
+    }
+  }
+
+  /** Immutable server-ready listing payload containing verified uploaded media IDs. */
+  public record PendingListing(
+      String submissionId,
+      String name,
+      String description,
+      String category,
+      String location,
+      List<Long> mediaIds,
+      long coverMediaId,
+      long startingPrice,
+      Instant startTimeUtc,
+      Instant endTimeUtc,
+      Long sessionId,
+      ItemDetails details,
+      ListingContact contact) {
+    /** Validates required fields and defensively copies the ordered media ID list. */
+    public PendingListing {
+      Objects.requireNonNull(submissionId, "submissionId");
+      Objects.requireNonNull(name, "name");
+      Objects.requireNonNull(category, "category");
+      Objects.requireNonNull(startTimeUtc, "startTimeUtc");
+      Objects.requireNonNull(endTimeUtc, "endTimeUtc");
+      Objects.requireNonNull(mediaIds, "mediaIds");
+      mediaIds = List.copyOf(mediaIds);
+      if (mediaIds.isEmpty()) {
+        throw new IllegalArgumentException("At least one media ID is required.");
+      }
+    }
+  }
+
+  /**
+   * Uploads gallery photos in selection order and builds a reusable listing snapshot.
+   *
+   * @param client connected and authenticated auction client
+   * @param submission immutable form snapshot for one logical submission
+   * @return server-ready payload containing ordered media IDs and the cover media ID
+   * @throws IOException if file reading or an upload fails
+   * @throws InterruptedException if interrupted while waiting
+   * @throws TimeoutException if an upload request times out
+   */
+  public static PendingListing uploadGallery(
+      AuctionClient client, PendingSubmission submission)
+      throws IOException, InterruptedException, TimeoutException {
+    return uploadGallery(client, submission, new HashMap<>());
+  }
+
+  /**
+   * Uploads gallery photos in selection order, skipping photo indexes already present in the
+   * progress map.
+   *
+   * @param client connected and authenticated auction client
+   * @param submission immutable form snapshot for one logical submission
+   * @param uploadedMediaIds caller-retained map of photo indexes already uploaded for this
+   *     submission
+   * @return server-ready payload containing ordered media IDs and the cover media ID
+   * @throws IOException if file reading or an upload fails
+   * @throws InterruptedException if interrupted or cancelled while uploading
+   * @throws TimeoutException if an upload request times out
+   */
+  public static PendingListing uploadGallery(
+      AuctionClient client,
+      PendingSubmission submission,
+      Map<Integer, Long> uploadedMediaIds)
+      throws IOException, InterruptedException, TimeoutException {
+    Objects.requireNonNull(client, "client");
+    Objects.requireNonNull(submission, "submission");
+    Objects.requireNonNull(uploadedMediaIds, "uploadedMediaIds");
+
+    List<File> photos = submission.photos();
+    List<Long> mediaIds = new ArrayList<>(photos.size());
+    for (int index = 0; index < photos.size(); index++) {
+      throwIfInterrupted();
+      Long mediaId = uploadedMediaIds.get(index);
+      if (mediaId == null) {
+        byte[] imageBytes = Files.readAllBytes(photos.get(index).toPath());
+        mediaId = client.uploadMedia(imageBytes).mediaId();
+        uploadedMediaIds.put(index, mediaId);
+      }
+      mediaIds.add(mediaId);
+    }
+    throwIfInterrupted();
+    Set<Long> uniqueMediaIds = new HashSet<>();
+    for (Long mediaId : mediaIds) {
+      if (mediaId == null || mediaId <= 0 || !uniqueMediaIds.add(mediaId)) {
+        throw new IllegalStateException(
+            "Uploaded gallery media IDs must be unique positive IDs.");
+      }
+    }
+    long coverMediaId = mediaIds.get(submission.coverPhotoIndex());
+    return new PendingListing(
+        submission.submissionId(),
+        submission.name(),
+        submission.description(),
+        submission.category(),
+        submission.location(),
+        mediaIds,
+        coverMediaId,
+        submission.startingPrice(),
+        submission.startTimeUtc(),
+        submission.endTimeUtc(),
+        submission.sessionId(),
+        submission.details(),
+        submission.contact());
+  }
+
+  private static void throwIfInterrupted() throws InterruptedException {
+    if (Thread.currentThread().isInterrupted()) {
+      throw new InterruptedException("Listing upload was cancelled.");
+    }
+  }
+
+  /**
+   * Submits an already-uploaded listing snapshot through the shared socket connection.
+   *
+   * @param listing immutable server-ready listing payload
+   * @return persisted listing snapshot
+   * @throws IOException if the listing request fails
+   * @throws InterruptedException if interrupted while waiting
+   * @throws TimeoutException if the listing request times out
+   */
+  public static AuctionServiceGateway.ListingSnapshot createListing(PendingListing listing)
+      throws IOException, InterruptedException, TimeoutException {
+    return createListing(SocketClientManager.getClient(), listing);
+  }
+
+  /**
+   * Submits an already-uploaded listing snapshot through a specific {@link AuctionClient}.
+   *
+   * @param client connected and authenticated auction client
+   * @param listing immutable server-ready listing payload
+   * @return persisted listing snapshot
+   * @throws IOException if the listing request fails
+   * @throws InterruptedException if interrupted while waiting
+   * @throws TimeoutException if the listing request times out
+   */
+  public static AuctionServiceGateway.ListingSnapshot createListing(
+      AuctionClient client, PendingListing listing)
+      throws IOException, InterruptedException, TimeoutException {
+    Objects.requireNonNull(client, "client");
+    Objects.requireNonNull(listing, "listing");
+    return client.createListing(
+        listing.submissionId(),
+        listing.name(),
+        listing.description(),
+        listing.category(),
+        listing.location(),
+        listing.mediaIds(),
+        listing.coverMediaId(),
+        listing.startingPrice(),
+        listing.startTimeUtc(),
+        listing.endTimeUtc(),
+        listing.sessionId(),
+        listing.details(),
+        listing.contact());
+  }
+
   /**
    * Uploads gallery images and submits an atomic listing through the shared socket connection.
    *
@@ -328,40 +522,29 @@ public class SocketAuctionService {
       ItemDetails details,
       ListingContact contact)
       throws IOException, InterruptedException, TimeoutException {
-    Objects.requireNonNull(client, "client");
-    Objects.requireNonNull(photos, "photos");
-    if (photos.isEmpty()) {
-      throw new IllegalArgumentException("At least one photo is required.");
-    }
-
-    List<Long> mediaIds = new ArrayList<>(photos.size());
-    Long coverMediaId = null;
-    for (File photo : photos) {
-      byte[] imageBytes = Files.readAllBytes(photo.toPath());
-      AuctionClient.CompletedMedia completed = client.uploadMedia(imageBytes);
-      mediaIds.add(completed.mediaId());
-      if (photo.equals(coverPhoto) && coverMediaId == null) {
-        coverMediaId = completed.mediaId();
+    int coverPhotoIndex = 0;
+    if (photos != null && coverPhoto != null) {
+      int foundIndex = photos.indexOf(coverPhoto);
+      if (foundIndex >= 0) {
+        coverPhotoIndex = foundIndex;
       }
     }
-    if (coverMediaId == null) {
-      coverMediaId = mediaIds.get(0);
-    }
-
-    return client.createListing(
+    PendingSubmission submission = new PendingSubmission(
         submissionId,
         name,
         description,
         category,
         location,
-        mediaIds,
-        coverMediaId,
         startingPrice,
         startTimeUtc,
         endTimeUtc,
         sessionId,
         details,
-        contact);
+        contact,
+        photos,
+        coverPhotoIndex);
+    PendingListing listing = uploadGallery(client, submission);
+    return createListing(client, listing);
   }
 
   /**
