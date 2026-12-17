@@ -549,6 +549,42 @@ public class SocketAuctionService {
   }
 
   /**
+   * Fetches the authenticated user's profile using the shared socket connection.
+   *
+   * @return user profile snapshot with user ID, username, display name, email, phone, and roles
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static AuctionServiceGateway.UserProfile getCurrentUserProfile()
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    return getCurrentUserProfile(SocketClientManager.getClient());
+  }
+
+  /**
+   * Fetches the authenticated user's profile through a specific {@link AuctionClient} instance.
+   *
+   * @param client connected and authenticated auction client
+   * @return user profile snapshot with user ID, username, display name, email, phone, and roles
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static AuctionServiceGateway.UserProfile getCurrentUserProfile(AuctionClient client)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    Objects.requireNonNull(client, "client");
+
+    AuctionMessage request = AuctionMessage.getCurrentUserProfile(client.nextRequestId());
+    AuctionMessage response =
+        client.sendAndAwait(request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+    validateResponse(response, MessageType.USER_PROFILE, "GET_CURRENT_USER_PROFILE");
+    return parseUserProfile(response.getPayload());
+  }
+
+  /**
    * Updates the authenticated user's profile fields using the shared socket connection.
    *
    * @param displayName optional new display name
@@ -583,10 +619,12 @@ public class SocketAuctionService {
       AuctionClient client, String displayName, String email, String phone)
       throws IOException, InterruptedException, ExecutionException, TimeoutException {
     Objects.requireNonNull(client, "client");
-    AuctionMessage request = AuctionMessage.updateCurrentUserProfile(
+    AuctionMessage request
+        = AuctionMessage.updateCurrentUserProfile(
         client.nextRequestId(), displayName, email, phone, null);
-    AuctionMessage response =
-        client.sendAndAwait(request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    AuctionMessage response
+        = client.sendAndAwait(request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
     validateResponse(response, MessageType.USER_PROFILE, "UPDATE_CURRENT_USER_PROFILE");
     return parseUserProfile(response.getPayload());
   }
@@ -622,10 +660,11 @@ public class SocketAuctionService {
       AuctionClient client, long mediaId)
       throws IOException, InterruptedException, ExecutionException, TimeoutException {
     Objects.requireNonNull(client, "client");
-    AuctionMessage request =
-        AuctionMessage.updateCurrentUserAvatar(client.nextRequestId(), mediaId);
-    AuctionMessage response =
-        client.sendAndAwait(request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    AuctionMessage request
+        = AuctionMessage.updateCurrentUserAvatar(client.nextRequestId(), mediaId);
+    AuctionMessage response
+        = client.sendAndAwait(request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
     validateResponse(response, MessageType.USER_PROFILE, "UPDATE_CURRENT_USER_AVATAR");
     return parseUserProfile(response.getPayload());
   }
@@ -665,6 +704,21 @@ public class SocketAuctionService {
     byte[] imageBytes = Files.readAllBytes(imageFile);
     long mediaId = client.uploadMedia(imageBytes).mediaId();
     return updateCurrentUserAvatar(client, mediaId);
+  }
+
+  /**
+   * Changes the authenticated user's password.
+   *
+   * @param currentPassword current raw password
+   * @param newPassword replacement raw password
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static void changePassword(String currentPassword, String newPassword)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    changePassword(SocketClientManager.getClient(), currentPassword, newPassword);
   }
 
   /**

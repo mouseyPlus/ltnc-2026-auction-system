@@ -83,14 +83,14 @@ public class AuctionServiceGatewayImpl
 
   @Override
   public AuctionServiceGateway.RegisterResult register(
-          String username,
-          String phone,
-          String email,
-          String password) throws ServiceException {
+      String username,
+      String phone,
+      String email,
+      String password) throws ServiceException {
     if (authService == null) {
       throw new ServiceException(
-              AuctionMessage.ERR_INTERNAL_ERROR,
-              "AuthenticationService is not configured"
+          AuctionMessage.ERR_INTERNAL_ERROR,
+          "AuthenticationService is not configured"
       );
     }
 
@@ -103,24 +103,24 @@ public class AuctionServiceGatewayImpl
     } catch (IllegalArgumentException e) {
       // Dữ liệu đăng ký không hợp lệ
       return AuctionServiceGateway.RegisterResult.failure(
-              AuctionMessage.ERR_INVALID_REQUEST,
-              e.getMessage());
+          AuctionMessage.ERR_INVALID_REQUEST,
+          e.getMessage());
     } catch (SQLException e) {
       // Kiểm tra lỗi trùng username, email hoặc phone
       if (isUniqueConstraintViolation(e)) {
         return AuctionServiceGateway.RegisterResult.failure(
-                AuctionMessage.ERR_INVALID_REQUEST,
-                "Username, email, or phone already exists");
+            AuctionMessage.ERR_INVALID_REQUEST,
+            "Username, email, or phone already exists");
       }
 
       // Lỗi database khác
       throw new ServiceException(
-              AuctionMessage.ERR_INTERNAL_ERROR,
-              "Registration failed due to a database error");
+          AuctionMessage.ERR_INTERNAL_ERROR,
+          "Registration failed due to a database error");
     } catch (RuntimeException e) {
       throw new ServiceException(
-              AuctionMessage.ERR_INTERNAL_ERROR,
-              "Registration failed");
+          AuctionMessage.ERR_INTERNAL_ERROR,
+          "Registration failed");
     }
   }
 
@@ -595,11 +595,49 @@ public class AuctionServiceGatewayImpl
       return toUserProfile(authService.updateCurrentUserProfile(userId, displayName));
     } catch (IllegalArgumentException e) {
       throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
-    } catch (SQLException e) {
+    } catch (SQLException | RuntimeException e) {
       throw new ServiceException(
           AuctionMessage.ERR_INTERNAL_ERROR, "Profile update failed");
-    } catch (RuntimeException e) {
-      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Profile update failed");
+    }
+  }
+
+  /**
+   * Updates the authenticated user's profile fields without changing the avatar.
+   *
+   * @param userId ID of the authenticated user
+   * @param displayName optional new display name
+   * @param email optional new email address
+   * @param phone optional new phone number
+   * @param avatarMediaId ignored because avatar updates use the dedicated avatar endpoint
+   * @return the updated user profile
+   * @throws ServiceException if the profile cannot be updated
+   */
+  @Override
+  public UserProfile updateCurrentUserProfile(
+      long userId,
+      String displayName,
+      String email,
+      String phone,
+      Long avatarMediaId) throws ServiceException {
+    if (userId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "userId must be positive");
+    }
+    if (authService == null) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "AuthService is not configured");
+    }
+
+    try {
+      // Avatar changes are handled only by updateCurrentUserAvatar().
+      User updated = authService.updateCurrentUserProfile(
+          userId, displayName, email, phone, null);
+      return toUserProfile(updated);
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
+    } catch (SQLException | RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Profile update failed");
     }
   }
 
@@ -621,17 +659,24 @@ public class AuctionServiceGatewayImpl
       throw new ServiceException(AuctionMessage.ERR_UNAUTHENTICATED, e.getMessage());
     } catch (IllegalArgumentException e) {
       throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
-    } catch (SQLException e) {
+    } catch (SQLException | RuntimeException e) {
       throw new ServiceException(
           AuctionMessage.ERR_INTERNAL_ERROR, "Password change failed");
-    } catch (RuntimeException e) {
-      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Password change failed");
     }
   }
 
   @Override
   public UserProfile updateCurrentUserAvatar(long userId, long avatarMediaId)
       throws ServiceException {
+    if (userId <= 0 || avatarMediaId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "userId and avatarMediaId must be positive.");
+    }
+    if (authService == null) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "AuthService is not configured");
+    }
     if (mediaStorageService == null) {
       throw new ServiceException(
           AuctionMessage.ERR_INTERNAL_ERROR,
@@ -644,14 +689,15 @@ public class AuctionServiceGatewayImpl
       return toUserProfile(updated);
     } catch (SecurityException forbidden) {
       throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, forbidden.getMessage());
-    } catch (MediaStorageService.UnknownMediaException
-             | IllegalArgumentException
-             | IllegalStateException invalid) {
+    } catch (IllegalArgumentException | IllegalStateException invalid) {
       throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, invalid.getMessage());
     } catch (SQLException sqlFailure) {
       throw new ServiceException(
           AuctionMessage.ERR_INTERNAL_ERROR,
           "Database error while updating user avatar.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Avatar update failed.");
     }
   }
 
@@ -1159,7 +1205,7 @@ public class AuctionServiceGatewayImpl
     String message = e.getMessage();
 
     return message != null
-            && message.toLowerCase(java.util.Locale.ROOT)
-            .contains("unique constraint failed");
+        && message.toLowerCase(java.util.Locale.ROOT)
+        .contains("unique constraint failed");
   }
 }

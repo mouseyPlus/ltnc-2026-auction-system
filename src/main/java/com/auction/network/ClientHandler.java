@@ -165,6 +165,7 @@ public class ClientHandler implements Runnable, AutoCloseable {
           break;
         case UPDATE_CURRENT_USER_AVATAR:
           handleUpdateCurrentUserAvatar(requestId, payload);
+          break;
         case CHANGE_PASSWORD:
           handleChangePassword(requestId, payload);
           break;
