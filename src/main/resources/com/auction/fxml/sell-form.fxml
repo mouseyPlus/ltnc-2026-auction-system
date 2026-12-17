@@ -23,7 +23,7 @@
                <children>
                   <Label text="AUCTIONFLOW" textFill="#142b50">
                      <font>
-                        <Font name="Bodoni Moda 28pt Regular" size="30.0" />
+                        <Font name="Bodoni Moda 28pt SemiBold" size="30.0" />
                      </font>
                   </Label>
                   <Region prefHeight="200.0" prefWidth="200.0" HBox.hgrow="ALWAYS" />

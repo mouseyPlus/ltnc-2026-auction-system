@@ -18,7 +18,9 @@ public class Main extends Application {
         "Inter_18pt-Regular.ttf",
         "Inter_18pt-Medium.ttf",
         "Inter_18pt-SemiBold.ttf",
-        "Inter_18pt-Italic.ttf"
+        "Inter_18pt-Italic.ttf",
+        "BodoniModa_28pt-SemiBold.ttf",
+        "BodoniModa_28pt-Bold.ttf",
     };
 
     for (String font : fonts) {

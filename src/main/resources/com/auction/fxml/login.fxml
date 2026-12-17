@@ -35,7 +35,7 @@
             </HBox>
             <Label alignment="CENTER" style="-fx-font-weight: normal;" styleClass="app-title" text="AUCTIONFLOW" textFill="#142b50">
                <font>
-                  <Font name="Bodoni Moda 28pt Regular" size="36.0" />
+                  <Font name="Bodoni Moda 28pt SemiBold" size="35.0" />
                </font>
             </Label>
             <Label style="-fx-font-weight: normal;" styleClass="subtitle" text="Sign in to your account" textFill="#171717">

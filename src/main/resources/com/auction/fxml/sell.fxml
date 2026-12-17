@@ -20,7 +20,7 @@
          <children>
             <Label text="AUCTIONFLOW" textFill="#142b50">
                <font>
-                  <Font name="Bodoni Moda 28pt Regular" size="30.0" />
+                  <Font name="Bodoni Moda 28pt SemiBold" size="30.0" />
                </font>
             </Label>
             <Button mnemonicParsing="false" onAction="#handleAuctions" style="-fx-background-color: transparent; -fx-cursor: hand; -fx-padding: 10 0 10 0;" text="AUCTIONS" textFill="#171717">
