@@ -26,6 +26,8 @@ public enum MessageType {
   LIST_MY_WON_LOTS,             // lấy các phiên đấu giá đã thắng của người dùng đang đăng nhập
   CREATE_LISTING,               // tạo vật phẩm, thư viện ảnh và phiên đấu giá nguyên tử
   CREATE_ITEM,                  // tạo vật phẩm đấu giá
+  UPDATE_ITEM,                  // cập nhật vật phẩm của người bán đang đăng nhập
+  DELETE_ITEM,                  // xóa mềm vật phẩm của người bán đang đăng nhập
   CREATE_AUCTION,               // tạo phiên đấu giá
   GET_AUCTION,                  // xem thông tin phiên đấu giá
   LIST_AUCTIONS,                // yêu cầu danh sách đấu giá
@@ -51,6 +53,8 @@ public enum MessageType {
   MY_WON_LOTS_LIST,             // trả về danh sách các phiên đấu giá đã thắng
   LISTING_CREATED,              // trả về kết quả tạo listing nguyên tử
   ITEM_CREATED,                 // trả về vật phẩm vừa tạo kèm thông tin owner
+  ITEM_UPDATED,                 // trả về vật phẩm vừa cập nhật
+  ITEM_DELETED,                 // trả về vật phẩm vừa được xóa mềm
   AUCTION_CREATED,              // trả về phiên đấu giá vừa tạo
   AUCTION_STATE,                // trả về trạng thái, thông tin đấu giá
   AUCTION_LIST,                 // show danh sách đấu giá, kể cả trường hợp danh sách rỗng ([])

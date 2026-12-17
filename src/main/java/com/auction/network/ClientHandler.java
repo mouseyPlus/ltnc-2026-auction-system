@@ -178,6 +178,12 @@ public class ClientHandler implements Runnable, AutoCloseable {
         case CREATE_ITEM:
           handleCreateItem(requestId, payload);
           break;
+        case UPDATE_ITEM:
+          handleUpdateItem(requestId, payload);
+          break;
+        case DELETE_ITEM:
+          handleDeleteItem(requestId, payload);
+          break;
         case CREATE_AUCTION:
           handleCreateAuction(requestId, payload);
           break;
@@ -433,6 +439,56 @@ public class ClientHandler implements Runnable, AutoCloseable {
         ownerEmail,
         ownerPhone);
     sendSafe(AuctionMessage.response(MessageType.ITEM_CREATED, requestId, snapshot.toJson()));
+  }
+
+  private void handleUpdateItem(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    String role = session.getRole();
+    if (!"SELLER".equalsIgnoreCase(role) && !"ADMIN".equalsIgnoreCase(role)) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_FORBIDDEN,
+          "Only SELLER or ADMIN can update items."));
+      return;
+    }
+    long itemId = requireLong(payload, "itemId");
+    String name = requireNonBlankString(payload, "name");
+    String category = requireNonBlankString(payload, "category");
+    String description = optionalString(payload, "description");
+    String location = optionalString(payload, "location");
+    String imagePath = optionalString(payload, "imagePath");
+    String ownerName = requireNonBlankString(payload, "ownerName");
+    String ownerEmail = requireNonBlankString(payload, "ownerEmail");
+    String ownerPhone = requireNonBlankString(payload, "ownerPhone");
+
+    AuctionServiceGateway.ItemSnapshot snapshot = gateway.updateItem(
+        session.getUserId(),
+        itemId,
+        name,
+        description,
+        category,
+        location,
+        imagePath,
+        ownerName,
+        ownerEmail,
+        ownerPhone);
+    sendSafe(AuctionMessage.response(MessageType.ITEM_UPDATED, requestId, snapshot.toJson()));
+  }
+
+  private void handleDeleteItem(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    String role = session.getRole();
+    if (!"SELLER".equalsIgnoreCase(role) && !"ADMIN".equalsIgnoreCase(role)) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_FORBIDDEN,
+          "Only SELLER or ADMIN can delete items."));
+      return;
+    }
+    long itemId = requireLong(payload, "itemId");
+    AuctionServiceGateway.ItemSnapshot snapshot =
+        gateway.deleteItem(session.getUserId(), itemId);
+    sendSafe(AuctionMessage.response(MessageType.ITEM_DELETED, requestId, snapshot.toJson()));
   }
 
   private void handleCreateAuction(String requestId, JsonObject payload)

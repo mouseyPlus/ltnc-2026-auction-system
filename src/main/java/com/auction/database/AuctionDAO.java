@@ -67,20 +67,27 @@ public class AuctionDAO {
           "New auctions must not have a preassigned id");
     }
 
-    try (Connection connection = connectionProvider.getConnection()) {
-      try {
-        connection.setAutoCommit(false);
+    long generatedId = executeInImmediateTransaction(
+        "Auction creation",
+        connection -> insert(connection, auction, sessionId));
+    auction.setSessionId(sessionId);
+    auction.assignGeneratedId(generatedId);
+    return generatedId;
+  }
 
-        long generatedId = insert(connection, auction, sessionId);
-        connection.commit();
-        auction.setSessionId(sessionId);
-        auction.assignGeneratedId(generatedId);
-        return generatedId;
-      } catch (SQLException | RuntimeException failure) {
-        rollback(connection, failure);
-        throw failure;
-      }
-    }
+  /**
+   * Executes work inside an immediate SQLite transaction with bounded busy retries.
+   *
+   * @param operation operation label used in terminal failure messages
+   * @param work transactional work to execute
+   * @param <T> work result type
+   * @return work result after a successful commit
+   * @throws SQLException if work fails or busy contention exhausts bounded retries
+   */
+  public <T> T executeInImmediateTransaction(
+      String operation, SqliteTransactionSupport.TransactionWork<T> work) throws SQLException {
+    return SqliteTransactionSupport.executeInImmediateTransaction(
+        connectionProvider, operation, work);
   }
 
   /**
@@ -497,15 +504,6 @@ public class AuctionDAO {
     if (id == null || id <= 0) {
       throw new IllegalArgumentException(label + " must be positive");
     }
-  }
-
-  private void rollback(Connection connection, Throwable failure) {
-    try {
-      connection.rollback();
-    } catch (SQLException rollbackFailure) {
-      failure.addSuppressed(rollbackFailure);
-    }
-
   }
 
   /** One finished auction, its current item, and the bid selected as its winner. */

@@ -20,6 +20,9 @@ import com.auction.enums.ItemType;
 import com.auction.model.ItemDetails;
 import com.auction.model.ListingContact;
 import com.auction.model.Item;
+import com.auction.network.AuctionMessage;
+import com.auction.network.AuctionServiceGateway;
+import com.auction.network.AuctionServiceGatewayImpl;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -161,6 +164,88 @@ class AuctionServiceListingTest {
       assertNoListingRows();
       assertEquals("READY", mediaDao.findById(sellerMedia.getFirst()).orElseThrow().state());
     }
+  }
+
+  @Test
+  void gatewayMapsExhaustedListingBusyRetriesToServerBusyError() throws Exception {
+    ConnectionProvider busyProvider = () -> {
+      Connection connection = provider.getConnection();
+      try (Statement statement = connection.createStatement()) {
+        statement.execute("PRAGMA busy_timeout = 0");
+      }
+      return connection;
+    };
+    AuctionServiceImplement busyService = new AuctionServiceImplement(
+        new AuctionDAO(provider),
+        new BidDAO(provider),
+        new ItemDAO(provider),
+        new SessionDAO(provider),
+        new FavoriteDAO(provider),
+        busyProvider,
+        mediaDao,
+        new ItemMediaDAO(provider),
+        new ListingSubmissionDAO());
+    AuctionServiceGateway gateway =
+        new AuctionServiceGatewayImpl(busyService, null, null);
+    String submissionId = "00000000-0000-0000-0000-000000000011";
+    Instant start = Instant.now().plusSeconds(3_600);
+    Instant end = start.plusSeconds(3_600);
+
+    Connection lockHolder = provider.getConnection();
+    AuctionServiceGateway.ServiceException failure;
+    try {
+      lockHolder.setAutoCommit(false);
+      try (Statement statement = lockHolder.createStatement()) {
+        assertEquals(1, statement.executeUpdate(
+            "UPDATE USERS SET display_name = display_name WHERE user_id = 1"));
+      }
+      failure = assertThrows(
+          AuctionServiceGateway.ServiceException.class,
+          () -> gateway.createListing(
+              1,
+              submissionId,
+              "Busy listing",
+              "description",
+              "ART",
+              "Hanoi",
+              sellerMedia.subList(0, 3),
+              sellerMedia.get(1),
+              100L,
+              start.toString(),
+              end.toString(),
+              null,
+              null,
+              null));
+    } finally {
+      try {
+        lockHolder.rollback();
+      } finally {
+        lockHolder.close();
+      }
+    }
+
+    assertEquals(AuctionMessage.ERR_SERVER_BUSY, failure.getErrorCode());
+    assertNoListingRows();
+
+    AuctionServiceGateway.ListingSnapshot retried = gateway.createListing(
+        1,
+        submissionId,
+        "Busy listing",
+        "description",
+        "ART",
+        "Hanoi",
+        sellerMedia.subList(0, 3),
+        sellerMedia.get(1),
+        100L,
+        start.toString(),
+        end.toString(),
+        null,
+        null,
+        null);
+    assertEquals(submissionId, retried.submissionId());
+    assertEquals(1, count("ITEMS"));
+    assertEquals(1, count("AUCTIONS"));
+    assertEquals(1, count("LISTING_SUBMISSIONS"));
   }
 
   @Test
