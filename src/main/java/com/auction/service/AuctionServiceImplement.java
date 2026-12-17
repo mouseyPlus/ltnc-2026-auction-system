@@ -560,6 +560,24 @@ public class AuctionServiceImplement implements AuctionService {
   }
 
   @Override
+  public Long findCoverMediaId(Long itemId) {
+    if (itemId == null || itemId <= 0) {
+      throw new IllegalArgumentException("itemId must be positive");
+    }
+    if (itemMediaDao == null) {
+      return null;
+    }
+
+    try {
+      return itemMediaDao.findCoverReference(itemId)
+          .map(ItemMediaDAO.GalleryReference::mediaId)
+          .orElse(null);
+    } catch (SQLException e) {
+      throw new IllegalStateException("Could not retrieve item cover media", e);
+    }
+  }
+
+  @Override
   public Item createItem(Item item) {
     Objects.requireNonNull(item, "item");
     if (item.getId() != null) {

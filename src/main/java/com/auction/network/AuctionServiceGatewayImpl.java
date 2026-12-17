@@ -1265,6 +1265,7 @@ public class AuctionServiceGatewayImpl
         : "OTHER";
     String location = (item != null) ? item.getLocation() : null;
     String imagePath = (item != null) ? item.getImagePath() : null;
+    Long coverMediaId = auctionService.findCoverMediaId(auction.getItemId());
 
     return new AuctionListItem(
         auction.getId(),
@@ -1280,7 +1281,9 @@ public class AuctionServiceGatewayImpl
         auction.getStartTimeUtc().toString(),
         auction.getEndTimeUtc().toString(),
         auction.getBids().size(),
-        highestBidderId);
+        highestBidderId,
+        auction.getSessionId(),
+        coverMediaId);
   }
 
   private static String resolvePrimaryRole(Set<Role> roles) {

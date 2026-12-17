@@ -978,7 +978,13 @@ public interface AuctionServiceGateway {
     private final String endTimeUtc;
     private final int bidCount;
     private final Long highestBidderId;
+    private final Long sessionId;
+    private final Long coverMediaId;
 
+    /**
+     * Creates an auction list item without a session ID and a cover media ID.
+     * Kept for backward compatibility with existing tests and callers.
+     */
     public AuctionListItem(
         long auctionId,
         long itemId,
@@ -994,6 +1000,84 @@ public interface AuctionServiceGateway {
         String endTimeUtc,
         int bidCount,
         Long highestBidderId) {
+      this(
+          auctionId,
+          itemId,
+          itemName,
+          category,
+          location,
+          imagePath,
+          sellerId,
+          startingPrice,
+          currentPrice,
+          status,
+          startTimeUtc,
+          endTimeUtc,
+          bidCount,
+          highestBidderId,
+          null,
+          null);
+    }
+
+    /**
+     * Creates an auction list item without a cover media ID.
+     * Kept for backward compatibility with existing tests and callers.
+     */
+    public AuctionListItem(
+        long auctionId,
+        long itemId,
+        String itemName,
+        String category,
+        String location,
+        String imagePath,
+        long sellerId,
+        long startingPrice,
+        long currentPrice,
+        String status,
+        String startTimeUtc,
+        String endTimeUtc,
+        int bidCount,
+        Long highestBidderId,
+        Long sessionId) {
+      this(
+          auctionId,
+          itemId,
+          itemName,
+          category,
+          location,
+          imagePath,
+          sellerId,
+          startingPrice,
+          currentPrice,
+          status,
+          startTimeUtc,
+          endTimeUtc,
+          bidCount,
+          highestBidderId,
+          sessionId,
+          null);
+    }
+
+    /**
+     * Creates an auction list item with its associated with session ID and cover media ID.
+     */
+    public AuctionListItem(
+        long auctionId,
+        long itemId,
+        String itemName,
+        String category,
+        String location,
+        String imagePath,
+        long sellerId,
+        long startingPrice,
+        long currentPrice,
+        String status,
+        String startTimeUtc,
+        String endTimeUtc,
+        int bidCount,
+        Long highestBidderId,
+        Long sessionId,
+        Long coverMediaId) {
       this.auctionId = auctionId;
       this.itemId = itemId;
       this.itemName = itemName;
@@ -1008,6 +1092,8 @@ public interface AuctionServiceGateway {
       this.endTimeUtc = endTimeUtc;
       this.bidCount = bidCount;
       this.highestBidderId = highestBidderId;
+      this.sessionId = sessionId;
+      this.coverMediaId = coverMediaId;
     }
 
     // Getters
@@ -1067,6 +1153,14 @@ public interface AuctionServiceGateway {
       return highestBidderId;
     }
 
+    public Long getSessionId() {
+      return sessionId;
+    }
+
+    public Long getCoverMediaId() {
+      return coverMediaId;
+    }
+
     /**
      * Chuyển đổi thông tin tóm tắt phiên đấu giá sang đối tượng JSON để gửi qua mạng.
      *
@@ -1088,6 +1182,8 @@ public interface AuctionServiceGateway {
       obj.addProperty("endTimeUtc", endTimeUtc);
       obj.addProperty("bidCount", bidCount);
       obj.addProperty("highestBidderId", highestBidderId);
+      obj.addProperty("sessionId", sessionId);
+      obj.addProperty("coverMediaId", coverMediaId);
       return obj;
     }
   }
