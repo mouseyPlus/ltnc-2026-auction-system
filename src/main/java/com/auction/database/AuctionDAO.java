@@ -71,31 +71,7 @@ public class AuctionDAO {
       try {
         connection.setAutoCommit(false);
 
-        long generatedId;
-        try (PreparedStatement statement =
-                 connection.prepareStatement(
-                     """
-                     INSERT INTO AUCTIONS (
-                         item_id, seller_id, starting_price_vnd,
-                         start_time_utc, end_time_utc, status, session_id
-                     ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                     """,
-                     Statement.RETURN_GENERATED_KEYS)) {
-          statement.setLong(1, auction.getItemId());
-          statement.setLong(2, auction.getSellerId());
-          statement.setLong(3, auction.getStartingPrice());
-          statement.setString(4, auction.getStartTimeUtc().toString());
-          statement.setString(5, auction.getEndTimeUtc().toString());
-          statement.setString(6, auction.getStatus().name());
-          if (sessionId == null) {
-            statement.setNull(7, java.sql.Types.INTEGER);
-          } else {
-            statement.setLong(7, sessionId);
-          }
-          statement.executeUpdate();
-          generatedId = readGeneratedId(connection, statement);
-        }
-
+        long generatedId = insert(connection, auction, sessionId);
         connection.commit();
         auction.setSessionId(sessionId);
         auction.assignGeneratedId(generatedId);
@@ -104,6 +80,53 @@ public class AuctionDAO {
         rollback(connection, failure);
         throw failure;
       }
+    }
+  }
+
+  /**
+   * Inserts an auction in a caller-owned transaction without mutating the model.
+   *
+   * @param connection caller-owned transaction connection
+   * @param auction unpersisted auction
+   * @param sessionId optional session ID
+   * @return generated auction ID
+   * @throws SQLException if insertion fails
+   */
+  public long insert(Connection connection, Auction auction, Long sessionId)
+      throws SQLException {
+    Objects.requireNonNull(connection, "connection");
+    if (connection.getAutoCommit()) {
+      throw new SQLException("Caller-owned transaction is required");
+    }
+    if (auction == null) {
+      throw new IllegalArgumentException("Auction must not be null");
+    }
+    if (auction.getId() != null) {
+      throw new IllegalArgumentException("New auctions must not have a preassigned id");
+    }
+
+    try (PreparedStatement statement =
+             connection.prepareStatement(
+                 """
+                 INSERT INTO AUCTIONS (
+                     item_id, seller_id, starting_price_vnd,
+                     start_time_utc, end_time_utc, status, session_id
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                 """,
+                 Statement.RETURN_GENERATED_KEYS)) {
+      statement.setLong(1, auction.getItemId());
+      statement.setLong(2, auction.getSellerId());
+      statement.setLong(3, auction.getStartingPrice());
+      statement.setString(4, auction.getStartTimeUtc().toString());
+      statement.setString(5, auction.getEndTimeUtc().toString());
+      statement.setString(6, auction.getStatus().name());
+      if (sessionId == null) {
+        statement.setNull(7, java.sql.Types.INTEGER);
+      } else {
+        statement.setLong(7, sessionId);
+      }
+      statement.executeUpdate();
+      return readGeneratedId(connection, statement);
     }
   }
 
@@ -118,8 +141,16 @@ public class AuctionDAO {
   public Optional<Auction> findById(Long id) throws SQLException {
     validateId(id, "Auction id");
 
-    try (Connection connection = connectionProvider.getConnection();
-         PreparedStatement statement =
+    try (Connection connection = connectionProvider.getConnection()) {
+      return findById(connection, id);
+    }
+  }
+
+  /** Retrieves an auction by ID using a caller-provided connection. */
+  public Optional<Auction> findById(Connection connection, Long id) throws SQLException {
+    Objects.requireNonNull(connection, "connection");
+    validateId(id, "Auction id");
+    try (PreparedStatement statement =
              connection.prepareStatement(
                  """
                  SELECT auction_id, item_id, seller_id, starting_price_vnd,
@@ -129,10 +160,7 @@ public class AuctionDAO {
                  """)) {
       statement.setLong(1, id);
       try (ResultSet resultSet = statement.executeQuery()) {
-        if (!resultSet.next()) {
-          return Optional.empty();
-        }
-        return Optional.of(mapAuction(resultSet));
+        return resultSet.next() ? Optional.of(mapAuction(resultSet)) : Optional.empty();
       }
     }
   }
@@ -381,14 +409,18 @@ public class AuctionDAO {
    */
   public int countBySessionId(long sessionId) throws SQLException {
     validateId(sessionId, "Session id");
-    String sql =
-        """
-        SELECT COUNT(*)
-        FROM AUCTIONS
-        WHERE session_id = ?
-        """;
-    try (Connection connection = connectionProvider.getConnection();
-         PreparedStatement statement = connection.prepareStatement(sql)) {
+    try (Connection connection = connectionProvider.getConnection()) {
+      return countBySessionId(connection, sessionId);
+    }
+  }
+
+  /** Counts session lots using a caller-provided connection. */
+  public int countBySessionId(Connection connection, long sessionId) throws SQLException {
+    Objects.requireNonNull(connection, "connection");
+    validateId(sessionId, "Session id");
+    try (PreparedStatement statement =
+             connection.prepareStatement(
+                 "SELECT COUNT(*) FROM AUCTIONS WHERE session_id = ?")) {
       statement.setLong(1, sessionId);
       try (ResultSet resultSet = statement.executeQuery()) {
         return resultSet.next() ? resultSet.getInt(1) : 0;

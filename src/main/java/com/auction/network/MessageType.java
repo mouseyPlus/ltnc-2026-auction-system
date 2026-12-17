@@ -24,6 +24,7 @@ public enum MessageType {
   REMOVE_FAVORITE,          // xóa vật phẩm khỏi danh sách yêu thích
   LIST_MY_FAVORITES,        // lấy danh sách yêu thích của người dùng đang đăng nhập
   LIST_MY_WON_LOTS,         // lấy các phiên đấu giá đã thắng của người dùng đang đăng nhập
+  CREATE_LISTING,           // tạo vật phẩm, thư viện ảnh và phiên đấu giá nguyên tử
   CREATE_ITEM,              // tạo vật phẩm đấu giá
   CREATE_AUCTION,           // tạo phiên đấu giá
   GET_AUCTION,              // xem thông tin phiên đấu giá
@@ -48,6 +49,7 @@ public enum MessageType {
   FAVORITE_REMOVED,         // xác nhận xóa vật phẩm yêu thích
   MY_FAVORITES_LIST,        // trả về danh sách vật phẩm yêu thích
   MY_WON_LOTS_LIST,         // trả về danh sách các phiên đấu giá đã thắng
+  LISTING_CREATED,          // trả về kết quả tạo listing nguyên tử
   ITEM_CREATED,             // trả về vật phẩm vừa tạo kèm thông tin owner
   AUCTION_CREATED,          // trả về phiên đấu giá vừa tạo
   AUCTION_STATE,            // trả về trạng thái, thông tin đấu giá

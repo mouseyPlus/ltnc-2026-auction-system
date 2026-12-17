@@ -12,7 +12,9 @@ import com.auction.database.DatabaseInitializer;
 import com.auction.database.FavoriteDAO;
 import com.auction.database.ItemDAO;
 import com.auction.database.ItemMediaDAO;
+import com.auction.database.ListingSubmissionDAO;
 import com.auction.database.MediaDAO;
+import com.auction.database.SessionDAO;
 import com.auction.database.UserDAO;
 import com.auction.enums.Role;
 import com.auction.model.User;
@@ -37,6 +39,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterEach;
@@ -93,7 +96,15 @@ class MediaUploadNetworkTest {
     itemMediaDao = new ItemMediaDAO(provider);
     AuthenticationService authService = new AuthenticationServiceImpl(userDao);
     auctionService = new AuctionServiceImplement(
-        auctionDao, bidDao, itemDao, null, new FavoriteDAO(provider));
+        auctionDao,
+        bidDao,
+        itemDao,
+        new SessionDAO(provider),
+        new FavoriteDAO(provider),
+        provider,
+        mediaDao,
+        itemMediaDao,
+        new ListingSubmissionDAO());
     scheduler = new AuctionScheduler(auctionService, auctionDao);
     storageRoot = temporaryDirectory.resolve("isolated-media");
     MediaStorageService storage = new MediaStorageService(mediaDao, provider, storageRoot);
@@ -132,6 +143,141 @@ class MediaUploadNetworkTest {
     assertTrue(java.util.Arrays.equals(image, Files.readAllBytes(finalObject)));
     assertFalse(Files.exists(
         storageRoot.resolve("staging").resolve(completed.uploadId() + ".part")));
+  }
+
+  @Test
+  void lostListingResponseCanBeRetriedWithStableSubmissionId() throws Exception {
+    AuctionClient seller = newClient();
+    authenticate(seller, "seller-one");
+    AuctionClient.CompletedMedia cover = seller.uploadMedia(pngImage(32, 32));
+    AuctionClient.CompletedMedia second = seller.uploadMedia(pngImage(33, 33));
+    AuctionClient.CompletedMedia third = seller.uploadMedia(pngImage(34, 34));
+    List<Long> mediaIds = List.of(cover.mediaId(), second.mediaId(), third.mediaId());
+    String submissionId = UUID.randomUUID().toString();
+    Instant start = Instant.parse("2027-05-01T10:00:00Z");
+    Instant end = start.plusSeconds(3_600);
+
+    AuctionMessage request = AuctionMessage.createListing(
+        seller.nextRequestId(),
+        submissionId,
+        "Atomic listing",
+        "description",
+        "ART",
+        "Hanoi",
+        mediaIds,
+        second.mediaId(),
+        500,
+        "2027-05-01T10:00:00.000Z",
+        "2027-05-01T11:00:00.000Z",
+        null);
+    request.getPayload().addProperty("ownerId", sellerTwoId);
+    request.getPayload().addProperty("sellerId", sellerTwoId);
+    seller.send(request);
+    seller.close();
+
+    long[] originalIds = awaitListingResult(sellerOneId, submissionId);
+    AuctionClient retryClient = newClient();
+    authenticate(retryClient, "seller-one");
+    AuctionServiceGateway.ListingSnapshot retry = retryClient.createListing(
+        submissionId,
+        "Atomic listing",
+        "description",
+        "ART",
+        "Hanoi",
+        mediaIds,
+        second.mediaId(),
+        500,
+        start,
+        end,
+        null);
+
+    assertEquals(originalIds[0], retry.item().itemId());
+    assertEquals(originalIds[1], retry.auction().auctionId());
+    assertEquals(sellerOneId, retry.item().ownerId());
+    assertEquals(sellerOneId, retry.auction().sellerId());
+
+    AuctionClient.ListingCreationException changedPayload = assertThrows(
+        AuctionClient.ListingCreationException.class,
+        () -> retryClient.createListing(
+            submissionId,
+            "Different listing",
+            "description",
+            "ART",
+            "Hanoi",
+            mediaIds,
+            second.mediaId(),
+            500,
+            start,
+            end,
+            null));
+    assertEquals(AuctionMessage.ERR_CONFLICT, changedPayload.getErrorCode());
+    assertEquals(1, retryClient.listMySelling().size());
+    assertEquals(1, countRows("LISTING_SUBMISSIONS"));
+    assertEquals(1, countRows("ITEMS"));
+    assertEquals(1, countRows("AUCTIONS"));
+  }
+
+  @Test
+  void unauthenticatedCreateListingIsRejectedWithoutClosingConnection() throws Exception {
+    AuctionClient guest = newClient();
+    AuctionMessage response = guest.sendAndAwait(
+        AuctionMessage.createListing(
+            guest.nextRequestId(),
+            UUID.randomUUID().toString(),
+            "Listing",
+            null,
+            "ART",
+            null,
+            List.of(1L, 2L, 3L),
+            1,
+            100,
+            Instant.now().plusSeconds(3_600).toString(),
+            Instant.now().plusSeconds(7_200).toString(),
+            null),
+        5,
+        TimeUnit.SECONDS);
+    assertEquals(MessageType.ERROR, response.getType());
+    assertEquals(
+        AuctionMessage.ERR_UNAUTHENTICATED,
+        response.getPayload().get("code").getAsString());
+
+    authenticate(guest, "seller-one");
+    assertTrue(guest.listMySelling().isEmpty());
+  }
+
+  @Test
+  void schedulerSynchronizesListingOnlyAfterAtomicCommit() throws Exception {
+    AuctionClient seller = newClient();
+    authenticate(seller, "seller-one");
+    AuctionClient.CompletedMedia cover = seller.uploadMedia(pngImage(35, 35));
+    AuctionClient.CompletedMedia second = seller.uploadMedia(pngImage(36, 36));
+    AuctionClient.CompletedMedia third = seller.uploadMedia(pngImage(37, 37));
+    Instant start = Instant.now().minusSeconds(10);
+    Instant end = Instant.now().plusSeconds(3_600);
+
+    AuctionServiceGateway.ListingSnapshot listing = seller.createListing(
+        UUID.randomUUID().toString(),
+        "Scheduler listing",
+        null,
+        "ART",
+        null,
+        List.of(cover.mediaId(), second.mediaId(), third.mediaId()),
+        cover.mediaId(),
+        100,
+        start,
+        end,
+        null);
+
+    assertEquals("RUNNING", listing.auction().status());
+    try (Connection connection = provider.getConnection();
+         PreparedStatement statement = connection.prepareStatement(
+             "SELECT status FROM AUCTIONS WHERE auction_id = ?")) {
+      statement.setLong(1, listing.auction().auctionId());
+      try (var row = statement.executeQuery()) {
+        assertTrue(row.next());
+        assertEquals("RUNNING", row.getString(1));
+      }
+    }
   }
 
   @Test
@@ -846,6 +992,35 @@ class MediaUploadNetworkTest {
           coverMediaId);
       connection.commit();
       return itemId;
+    }
+  }
+
+  private long[] awaitListingResult(long userId, String submissionId) throws Exception {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    while (System.nanoTime() < deadline) {
+      try (Connection connection = provider.getConnection();
+           PreparedStatement statement = connection.prepareStatement(
+               "SELECT item_id, auction_id FROM LISTING_SUBMISSIONS "
+                   + "WHERE user_id = ? AND submission_id = ?")) {
+        statement.setLong(1, userId);
+        statement.setString(2, submissionId);
+        try (var rows = statement.executeQuery()) {
+          if (rows.next() && rows.getObject("item_id") != null) {
+            return new long[] {rows.getLong("item_id"), rows.getLong("auction_id")};
+          }
+        }
+      }
+      Thread.sleep(25);
+    }
+    throw new AssertionError("Listing submission did not commit before timeout.");
+  }
+
+  private int countRows(String table) throws Exception {
+    try (Connection connection = provider.getConnection();
+         Statement statement = connection.createStatement();
+         var rows = statement.executeQuery("SELECT COUNT(*) FROM " + table)) {
+      assertTrue(rows.next());
+      return rows.getInt(1);
     }
   }
 

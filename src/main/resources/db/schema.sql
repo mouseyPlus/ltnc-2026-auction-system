@@ -107,6 +107,42 @@ CREATE TABLE IF NOT EXISTS USER_FAVORITES (
     FOREIGN KEY (item_id) REFERENCES ITEMS (item_id) ON DELETE RESTRICT
 );
 
+-- A stable client submission key maps to exactly one atomic item/auction result.
+CREATE TABLE IF NOT EXISTS LISTING_SUBMISSIONS (
+    user_id INTEGER NOT NULL,
+    submission_id TEXT NOT NULL
+        CHECK (
+            length(submission_id) = 36
+            AND substr(submission_id, 9, 1) = '-'
+            AND substr(submission_id, 14, 1) = '-'
+            AND substr(submission_id, 19, 1) = '-'
+            AND substr(submission_id, 24, 1) = '-'
+            AND length(replace(submission_id, '-', '')) = 32
+            AND replace(submission_id, '-', '') NOT GLOB '*[^0-9a-f]*'
+        ),
+    payload_sha256 TEXT NOT NULL
+        CHECK (
+            length(payload_sha256) = 64
+            AND payload_sha256 NOT GLOB '*[^0-9a-f]*'
+        ),
+    item_id INTEGER,
+    auction_id INTEGER,
+    created_at_utc TEXT NOT NULL CHECK (julianday(created_at_utc) IS NOT NULL),
+    PRIMARY KEY (user_id, submission_id),
+    UNIQUE (item_id),
+    UNIQUE (auction_id),
+    CHECK (
+        (item_id IS NULL AND auction_id IS NULL)
+        OR (
+            typeof(item_id) = 'integer' AND item_id > 0
+            AND typeof(auction_id) = 'integer' AND auction_id > 0
+        )
+    ),
+    FOREIGN KEY (user_id) REFERENCES USERS (user_id) ON DELETE RESTRICT,
+    FOREIGN KEY (item_id) REFERENCES ITEMS (item_id) ON DELETE RESTRICT,
+    FOREIGN KEY (auction_id) REFERENCES AUCTIONS (auction_id) ON DELETE RESTRICT
+);
+
 -- Media is PENDING until its complete upload is verified. PENDING rows have
 -- no verified metadata; READY rows have verified bytes and may be referenced.
 -- File writes are coordinated by the future storage service, not by SQLite.

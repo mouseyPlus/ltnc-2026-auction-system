@@ -256,6 +256,8 @@ Mọi message dùng chung cấu trúc:
 | `GET_CURRENT_USER_PROFILE` | Có thể rỗng | Lấy hồ sơ của user trong session |
 | `UPDATE_CURRENT_USER_PROFILE` | `displayName` | Cập nhật tên hiển thị user trong session; avatar hiện chỉ đọc |
 | `CHANGE_PASSWORD` | `currentPassword`, `newPassword` | Xác minh mật khẩu hiện tại và đổi mật khẩu |
+| `CREATE_LISTING` | `submissionId`, item fields, `mediaIds`, `coverMediaId`, auction fields | Tạo item, gallery và auction trong cùng transaction; submission ID UUID ổn định qua retry |
+| `CREATE_ITEM` | Item fields | Endpoint cũ, giữ tương thích |
 | `CREATE_AUCTION` | `itemId`, `startingPrice`, `startTimeUtc`, `endTimeUtc` | Tạo auction; seller ID lấy từ session, Backend phải kiểm tra quyền sở hữu item |
 | `GET_AUCTION` | `auctionId` | Lấy trạng thái auction |
 | `JOIN_AUCTION` | `auctionId` | Subscribe nhận event và trả snapshot hiện tại |
@@ -267,6 +269,8 @@ Mọi message dùng chung cấu trúc:
 
 `UPDATE_CURRENT_USER_PROFILE` lấy `userId` duy nhất từ session và chỉ cho phép sửa `displayName` (1–100 ký tự sau khi trim); không cho phép sửa username, roles, password hoặc avatar. Các trường thừa như `userId` hay `avatarMediaId` trong payload không thay đổi danh tính hoặc avatar. Password payloads và hashes không được ghi log.
 
+`CREATE_LISTING` lấy chủ sở hữu duy nhất từ session, không nhận `ownerId`/`sellerId` hoặc `imagePath`. `mediaIds` giữ thứ tự gallery; mọi media phải ở trạng thái `READY` và thuộc user trong session. `submissionId` là UUID do Client giữ ổn định qua các lần retry, độc lập với `requestId`: cùng key và cùng payload trả lại các ID ban đầu; cùng key với payload khác trả `ERROR` code `CONFLICT`. Item, gallery, auction và idempotency result được commit hoặc rollback cùng nhau. `CREATE_ITEM` và `CREATE_AUCTION` tiếp tục được hỗ trợ riêng cho client cũ.
+
 ### 3.4. Server → Client message types
 
 | Type | Ý nghĩa |
@@ -274,6 +278,7 @@ Mọi message dùng chung cấu trúc:
 | `AUTH_RESULT` | Kết quả xác thực; thành công có `userId`, `role`, `displayName` |
 | `USER_PROFILE` | Hồ sơ hiện tại/đã cập nhật gồm `userId`, `username`, `displayName`, `email`, `phone`, nullable `avatarMediaId`, và `roles` |
 | `CHANGE_PASSWORD_RESULT` | Xác nhận đổi mật khẩu thành công; concurrent update trả `ERROR` code `CONFLICT` |
+| `LISTING_CREATED` | `submissionId`, `itemId`, `auctionId`, item snapshot và auction snapshot |
 | `AUCTION_CREATED` | Snapshot của auction vừa tạo; echo `requestId` |
 | `AUCTION_STATE` | Snapshot auction trả lời `GET_AUCTION` |
 | `JOIN_RESULT` | Xác nhận join và gửi snapshot hiện tại |
@@ -285,6 +290,31 @@ Mọi message dùng chung cấu trúc:
 | `ERROR` | Protocol, authentication, authorization hoặc server error |
 
 ### 3.5. Ví dụ message
+
+**Request tạo listing nguyên tử:**
+
+```json
+{
+  "version": 1,
+  "type": "CREATE_LISTING",
+  "requestId": "req-create-listing-001",
+  "payload": {
+    "submissionId": "b6c4a99e-6da4-4ad5-8813-27bc7179c674",
+    "name": "Painting",
+    "description": "Oil on canvas",
+    "category": "ART",
+    "location": "Hanoi",
+    "mediaIds": [31, 32, 33],
+    "coverMediaId": 32,
+    "startingPrice": 1000000,
+    "startTimeUtc": "2027-05-01T10:00:00Z",
+    "endTimeUtc": "2027-05-01T12:00:00Z",
+    "sessionId": null
+  }
+}
+```
+
+Client phải giữ nguyên `submissionId` và các effective payload fields khi retry sau timeout; tạo request mới với requestId khác là an toàn. `LISTING_CREATED` echo cùng submissionId và trả item/auction snapshots cùng hai ID.
 
 **Request tạo auction:**
 

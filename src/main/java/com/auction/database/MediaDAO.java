@@ -130,6 +130,38 @@ public class MediaDAO {
   }
 
   /**
+   * Checks that every selected media row is READY and owned by the supplied user.
+   *
+   * @param connection caller-provided connection
+   * @param userId authenticated user ID
+   * @param mediaIds selected media IDs
+   * @return true only when every ID matches an owned READY row
+   * @throws SQLException if lookup fails
+   */
+  public boolean areReadyAndOwnedBy(
+      Connection connection, long userId, List<Long> mediaIds) throws SQLException {
+    Objects.requireNonNull(connection, "connection");
+    Objects.requireNonNull(mediaIds, "mediaIds");
+    if (userId <= 0 || mediaIds.isEmpty()) {
+      return false;
+    }
+
+    String placeholders = String.join(",", java.util.Collections.nCopies(mediaIds.size(), "?"));
+    String sql =
+        "SELECT COUNT(*) FROM MEDIA WHERE uploaded_by_user_id = ? AND state = 'READY' "
+            + "AND media_id IN (" + placeholders + ")";
+    try (PreparedStatement statement = connection.prepareStatement(sql)) {
+      statement.setLong(1, userId);
+      for (int index = 0; index < mediaIds.size(); index++) {
+        statement.setLong(index + 2, mediaIds.get(index));
+      }
+      try (ResultSet resultSet = statement.executeQuery()) {
+        return resultSet.next() && resultSet.getInt(1) == mediaIds.size();
+      }
+    }
+  }
+
+  /**
    * Finds media by upload ID using a DAO-owned connection.
    *
    * @param uploadId upload identifier

@@ -53,6 +53,21 @@ public interface AuctionServiceGateway {
       String imagePath)
       throws ServiceException;
 
+  /**
+   * Creates an item and returns it with the supplied owner profile fields.
+   *
+   * @param ownerId authenticated owner's user ID
+   * @param name item display name
+   * @param description optional item description
+   * @param category item category name
+   * @param location optional item location
+   * @param imagePath optional cover image path
+   * @param ownerName owner display name
+   * @param ownerEmail owner email address
+   * @param ownerPhone owner phone number
+   * @return snapshot of the persisted item including owner profile fields
+   * @throws ServiceException if validation fails or persistence encounters an error
+   */
   default ItemSnapshot createItem(
       long ownerId,
       String name,
@@ -100,6 +115,25 @@ public interface AuctionServiceGateway {
       String startTimeUtc,
       String endTimeUtc)
       throws ServiceException;
+
+  /** Creates an item, its uploaded-media gallery, and its auction atomically. */
+  default ListingSnapshot createListing(
+      long sellerId,
+      String submissionId,
+      String name,
+      String description,
+      String category,
+      String location,
+      List<Long> mediaIds,
+      long coverMediaId,
+      long startingPrice,
+      String startTimeUtc,
+      String endTimeUtc,
+      Long sessionId)
+      throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "Atomic listing creation is not supported.");
+  }
 
   /**
    * Lấy trạng thái hiện tại của một phiên đấu giá theo mã định danh.
@@ -639,6 +673,20 @@ public interface AuctionServiceGateway {
       obj.addProperty("createdAtUtc", createdAtUtc);
       obj.addProperty("active", active);
       return obj;
+    }
+  }
+
+  /** Result of a completed atomic listing submission. */
+  record ListingSnapshot(
+      String submissionId, ItemSnapshot item, AuctionSnapshot auction) {
+    public JsonObject toJson() {
+      JsonObject result = new JsonObject();
+      result.addProperty("submissionId", submissionId);
+      result.addProperty("itemId", item.itemId());
+      result.addProperty("auctionId", auction.auctionId());
+      result.add("item", item.toJson());
+      result.add("auction", auction.toJson());
+      return result;
     }
   }
 

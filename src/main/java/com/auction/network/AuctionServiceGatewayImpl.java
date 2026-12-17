@@ -257,6 +257,74 @@ public class AuctionServiceGatewayImpl
   }
 
   @Override
+  public ListingSnapshot createListing(
+      long sellerId,
+      String submissionId,
+      String name,
+      String description,
+      String category,
+      String location,
+      List<Long> mediaIds,
+      long coverMediaId,
+      long startingPrice,
+      String startTimeUtc,
+      String endTimeUtc,
+      Long sessionId)
+      throws ServiceException {
+    if (sellerId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Authenticated seller ID must be positive.");
+    }
+
+    ItemType itemType = parseItemType(category);
+    Instant startTime;
+    Instant endTime;
+    try {
+      startTime = Instant.parse(startTimeUtc);
+      endTime = Instant.parse(endTimeUtc);
+    } catch (NullPointerException | DateTimeException invalidTime) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "startTimeUtc and endTimeUtc must be valid ISO-8601 UTC timestamps.");
+    }
+
+    try {
+      AuctionService.ListingResult result = auctionService.createListing(
+          sellerId,
+          new AuctionService.ListingCommand(
+              submissionId,
+              name,
+              description,
+              itemType,
+              location,
+              mediaIds,
+              coverMediaId,
+              startingPrice,
+              startTime,
+              endTime,
+              sessionId));
+      synchronizeCommittedListing(result.auction());
+      return new ListingSnapshot(
+          result.submissionId(),
+          toItemSnapshot(result.item()),
+          toAuctionSnapshot(result.auction()));
+    } catch (AuctionService.ListingConflictException conflict) {
+      throw new ServiceException(AuctionMessage.ERR_CONFLICT, conflict.getMessage());
+    } catch (SecurityException forbidden) {
+      throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, "Listing is not permitted.");
+    } catch (IllegalArgumentException invalid) {
+      throw new ServiceException(
+          mapCreateAuctionInvalidArgument(invalid), invalid.getMessage());
+    } catch (IllegalStateException stateFailure) {
+      throw new ServiceException(
+          mapCreateAuctionStateError(stateFailure), stateFailure.getMessage());
+    } catch (RuntimeException failure) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Atomic listing creation failed.");
+    }
+  }
+
+  @Override
   public AuctionSnapshot getAuction(long auctionId) throws ServiceException {
     if (auctionId <= 0) {
       throw new ServiceException(
@@ -320,7 +388,8 @@ public class AuctionServiceGatewayImpl
           })
           .toList();
     } catch (IllegalArgumentException e) {
-      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, "Invalid seller inventory request.");
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Invalid seller inventory request.");
     } catch (RuntimeException e) {
       throw new ServiceException(
           AuctionMessage.ERR_INTERNAL_ERROR, "Seller inventory is unavailable.");
@@ -552,7 +621,8 @@ public class AuctionServiceGatewayImpl
       throw new ServiceException(
           AuctionMessage.ERR_INTERNAL_ERROR, "Media metadata could not be stored.");
     } catch (IOException e) {
-      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Media storage is unavailable.");
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media storage is unavailable.");
     } catch (RuntimeException e) {
       throw new ServiceException(
           AuctionMessage.ERR_INTERNAL_ERROR, "Media upload could not be started.");
@@ -583,7 +653,8 @@ public class AuctionServiceGatewayImpl
       throw new ServiceException(
           AuctionMessage.ERR_INTERNAL_ERROR, "Media metadata could not be updated.");
     } catch (IOException e) {
-      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Media storage is unavailable.");
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media storage is unavailable.");
     } catch (RuntimeException e) {
       throw new ServiceException(
           AuctionMessage.ERR_INTERNAL_ERROR, "Media chunk could not be stored.");
@@ -617,7 +688,8 @@ public class AuctionServiceGatewayImpl
       throw new ServiceException(
           AuctionMessage.ERR_INTERNAL_ERROR, "Media metadata could not be updated.");
     } catch (IOException e) {
-      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Media storage is unavailable.");
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media storage is unavailable.");
     } catch (RuntimeException e) {
       throw new ServiceException(
           AuctionMessage.ERR_INTERNAL_ERROR, "Media upload could not be completed.");
@@ -833,6 +905,22 @@ public class AuctionServiceGatewayImpl
   private void syncIfSchedulerPresent(Auction auction) {
     if (scheduler != null) {
       scheduler.syncIfDue(auction);
+    }
+  }
+
+  private void synchronizeCommittedListing(Auction auction) {
+    if (scheduler == null) {
+      return;
+    }
+    try {
+      scheduler.syncIfDue(auction);
+    } catch (RuntimeException synchronizationFailure) {
+      System.err.println(
+          "Listing auction "
+              + auction.getId()
+              + " is committed; scheduler synchronization will be retried by recovery ("
+              + synchronizationFailure.getClass().getSimpleName()
+              + ").");
     }
   }
 

@@ -7,7 +7,10 @@ import com.auction.database.DatabaseConnection;
 import com.auction.database.DatabaseInitializer;
 import com.auction.database.FavoriteDAO;
 import com.auction.database.ItemDAO;
+import com.auction.database.ItemMediaDAO;
+import com.auction.database.ListingSubmissionDAO;
 import com.auction.database.MediaDAO;
+import com.auction.database.SessionDAO;
 import com.auction.database.UserDAO;
 import com.auction.network.AuctionServer;
 import com.auction.network.AuctionServiceGateway;
@@ -49,7 +52,9 @@ public final class ServerMain {
       FavoriteDAO favoriteDao = new FavoriteDAO(provider);
       AuctionDAO auctionDao = new AuctionDAO(provider);
       BidDAO bidDao = new BidDAO(provider);
+      SessionDAO sessionDao = new SessionDAO(provider);
       MediaDAO mediaDao = new MediaDAO(provider);
+      ItemMediaDAO itemMediaDao = new ItemMediaDAO(provider);
       MediaStorageService mediaStorageService =
           new MediaStorageService(mediaDao, provider, resolveMediaStorageRoot());
       MediaStorageService.RecoveryReport mediaRecovery = mediaStorageService.recover();
@@ -63,7 +68,16 @@ public final class ServerMain {
       // 3. Nối tầng Service, Scheduler và Gateway
       AuthenticationService authService = new AuthenticationServiceImpl(userDao);
       AuctionService auctionService =
-          new AuctionServiceImplement(auctionDao, bidDao, itemDao, null, favoriteDao);
+          new AuctionServiceImplement(
+              auctionDao,
+              bidDao,
+              itemDao,
+              sessionDao,
+              favoriteDao,
+              provider,
+              mediaDao,
+              itemMediaDao,
+              new ListingSubmissionDAO());
       AuctionScheduler scheduler = new AuctionScheduler(auctionService, auctionDao);
       AuctionServiceGateway gateway
           = new AuctionServiceGatewayImpl(

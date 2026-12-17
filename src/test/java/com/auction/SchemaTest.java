@@ -40,7 +40,8 @@ class SchemaTest {
                     "MEDIA",
                     "MEDIA_UPLOAD_CHUNKS",
                     "ITEM_MEDIA",
-                    "USER_FAVORITES"),
+                    "USER_FAVORITES",
+                    "LISTING_SUBMISSIONS"),
                 objectNames(connection, "table")
             );
 

@@ -179,6 +179,9 @@ public class ClientHandler implements Runnable, AutoCloseable {
         case CREATE_AUCTION:
           handleCreateAuction(requestId, payload);
           break;
+        case CREATE_LISTING:
+          handleCreateListing(requestId, payload);
+          break;
         case GET_AUCTION:
           handleGetAuction(requestId, payload);
           break;
@@ -447,6 +450,46 @@ public class ClientHandler implements Runnable, AutoCloseable {
         startTimeUtc,
         endTimeUtc);
     sendSafe(AuctionMessage.response(MessageType.AUCTION_CREATED, requestId, snapshot.toJson()));
+  }
+
+  private void handleCreateListing(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    String role = session.getRole();
+    if (!"SELLER".equalsIgnoreCase(role) && !"ADMIN".equalsIgnoreCase(role)) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_FORBIDDEN,
+          "Only SELLER or ADMIN can create listings."));
+      return;
+    }
+
+    String submissionId = requireNonBlankString(payload, "submissionId");
+    String name = requireNonBlankString(payload, "name");
+    String category = requireNonBlankString(payload, "category");
+    String description = optionalString(payload, "description");
+    String location = optionalString(payload, "location");
+    List<Long> mediaIds = requireLongArray(payload, "mediaIds");
+    long coverMediaId = requireLong(payload, "coverMediaId");
+    long startingPrice = requireLong(payload, "startingPrice");
+    String startTimeUtc = requireNonBlankString(payload, "startTimeUtc");
+    String endTimeUtc = requireNonBlankString(payload, "endTimeUtc");
+    Long sessionId = optionalLong(payload, "sessionId");
+
+    AuctionServiceGateway.ListingSnapshot listing = gateway.createListing(
+        session.getUserId(),
+        submissionId,
+        name,
+        description,
+        category,
+        location,
+        mediaIds,
+        coverMediaId,
+        startingPrice,
+        startTimeUtc,
+        endTimeUtc,
+        sessionId);
+    sendSafe(AuctionMessage.response(
+        MessageType.LISTING_CREATED, requestId, listing.toJson()));
   }
 
   private void handleGetAuction(String requestId, JsonObject payload)
@@ -722,6 +765,38 @@ public class ClientHandler implements Runnable, AutoCloseable {
       throw new MessageCodec.ProtocolException(
           AuctionMessage.ERR_INVALID_REQUEST, "Field " + field + " must be an EXACT integer.");
     }
+  }
+
+  private List<Long> requireLongArray(JsonObject payload, String field)
+      throws MessageCodec.ProtocolException {
+    if (payload == null) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Payload is required.");
+    }
+    JsonElement element = payload.get(field);
+    if (element == null || !element.isJsonArray()) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Field " + field + " must be an array.");
+    }
+    JsonArray array = element.getAsJsonArray();
+    if (array.size() < 3 || array.size() > 6) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Gallery must contain between 3 and 6 media IDs.");
+    }
+    List<Long> values = new java.util.ArrayList<>(array.size());
+    for (JsonElement value : array) {
+      if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
+        throw new MessageCodec.ProtocolException(
+            AuctionMessage.ERR_INVALID_REQUEST, "Gallery media IDs must be integers.");
+      }
+      try {
+        values.add(value.getAsJsonPrimitive().getAsBigDecimal().longValueExact());
+      } catch (ArithmeticException | NumberFormatException invalidInteger) {
+        throw new MessageCodec.ProtocolException(
+            AuctionMessage.ERR_INVALID_REQUEST, "Gallery media IDs must be exact integers.");
+      }
+    }
+    return List.copyOf(values);
   }
 
   private String requireNonBlankString(JsonObject payload, String field)

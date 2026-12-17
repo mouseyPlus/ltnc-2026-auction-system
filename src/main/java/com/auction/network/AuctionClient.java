@@ -10,11 +10,12 @@ import java.io.InputStream;
 import java.net.Socket;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.Arrays;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Base64;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -138,7 +139,8 @@ public class AuctionClient implements AutoCloseable {
   public List<MySellingItem> listMySelling()
       throws IOException, InterruptedException, TimeoutException {
     AuctionMessage response =
-        sendMediaRequest(AuctionMessage.listMySelling(nextRequestId()), MessageType.MY_SELLING_LIST);
+        sendMediaRequest(
+            AuctionMessage.listMySelling(nextRequestId()), MessageType.MY_SELLING_LIST);
     try {
       JsonArray itemArray = response.getPayload().getAsJsonArray("items");
       List<MySellingItem> result = new ArrayList<>(itemArray.size());
@@ -269,6 +271,124 @@ public class AuctionClient implements AutoCloseable {
     } catch (RuntimeException malformedResponse) {
       throw new IOException("Server returned an invalid won-lots response.", malformedResponse);
     }
+  }
+
+  /**
+   * Creates an item, its uploaded-media gallery, and its auction atomically.
+   *
+   * <p>The caller must retain and reuse {@code submissionId} when retrying after a timeout.
+   * This key is independent from the per-request TCP correlation ID.</p>
+   */
+  public AuctionServiceGateway.ListingSnapshot createListing(
+      String submissionId,
+      String name,
+      String description,
+      String category,
+      String location,
+      List<Long> mediaIds,
+      long coverMediaId,
+      long startingPrice,
+      Instant startTimeUtc,
+      Instant endTimeUtc,
+      Long sessionId)
+      throws IOException, InterruptedException, TimeoutException {
+    Objects.requireNonNull(submissionId, "submissionId");
+    Objects.requireNonNull(startTimeUtc, "startTimeUtc");
+    Objects.requireNonNull(endTimeUtc, "endTimeUtc");
+    AuctionMessage response = sendListingRequest(
+        AuctionMessage.createListing(
+            nextRequestId(),
+            submissionId,
+            name,
+            description,
+            category,
+            location,
+            mediaIds,
+            coverMediaId,
+            startingPrice,
+            startTimeUtc.toString(),
+            endTimeUtc.toString(),
+            sessionId),
+        MessageType.LISTING_CREATED);
+
+    try {
+      JsonObject payload = response.getPayload();
+      JsonObject itemJson = payload.getAsJsonObject("item");
+      JsonObject auctionJson = payload.getAsJsonObject("auction");
+      AuctionServiceGateway.ItemSnapshot item = new AuctionServiceGateway.ItemSnapshot(
+          itemJson.get("itemId").getAsLong(),
+          itemJson.get("ownerId").getAsLong(),
+          itemJson.get("name").getAsString(),
+          nullableString(itemJson, "description"),
+          itemJson.get("category").getAsString(),
+          nullableString(itemJson, "location"),
+          nullableString(itemJson, "imagePath"),
+          nullableString(itemJson, "ownerName"),
+          nullableString(itemJson, "ownerEmail"),
+          nullableString(itemJson, "ownerPhone"),
+          itemJson.get("createdAtUtc").getAsString(),
+          itemJson.get("active").getAsBoolean());
+      JsonElement highestBidder = auctionJson.get("highestBidderId");
+      JsonElement session = auctionJson.get("sessionId");
+      AuctionServiceGateway.AuctionSnapshot auction =
+          new AuctionServiceGateway.AuctionSnapshot(
+              auctionJson.get("auctionId").getAsLong(),
+              auctionJson.get("itemId").getAsLong(),
+              auctionJson.get("sellerId").getAsLong(),
+              auctionJson.get("startingPrice").getAsLong(),
+              auctionJson.get("currentPrice").getAsLong(),
+              auctionJson.get("status").getAsString(),
+              auctionJson.get("startTimeUtc").getAsString(),
+              auctionJson.get("endTimeUtc").getAsString(),
+              auctionJson.get("bidCount").getAsInt(),
+              highestBidder == null || highestBidder.isJsonNull()
+                  ? null
+                  : highestBidder.getAsLong(),
+              session == null || session.isJsonNull() ? null : session.getAsLong());
+      String responseSubmissionId = payload.get("submissionId").getAsString();
+      if (!submissionId.equalsIgnoreCase(responseSubmissionId)
+          || payload.get("itemId").getAsLong() != item.itemId()
+          || payload.get("auctionId").getAsLong() != auction.auctionId()) {
+        throw new IOException("Server returned inconsistent listing identifiers.");
+      }
+      return new AuctionServiceGateway.ListingSnapshot(responseSubmissionId, item, auction);
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException(
+          "Server returned an invalid listing-creation response.", malformedResponse);
+    }
+  }
+
+  private AuctionMessage sendListingRequest(
+      AuctionMessage request, MessageType expectedType)
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response;
+    try {
+      response = sendAndAwait(request, MEDIA_REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    } catch (ExecutionException failedRequest) {
+      Throwable cause = failedRequest.getCause();
+      if (cause instanceof IOException ioFailure) {
+        throw ioFailure;
+      }
+      throw new IOException("Listing creation request failed.", cause);
+    }
+    if (response.getType() == MessageType.ERROR) {
+      String code = response.getPayload().has("code")
+          ? response.getPayload().get("code").getAsString()
+          : AuctionMessage.ERR_INTERNAL_ERROR;
+      String message = response.getPayload().has("message")
+          ? response.getPayload().get("message").getAsString()
+          : "Listing creation failed.";
+      throw new ListingCreationException(code, message);
+    }
+    if (response.getType() != expectedType) {
+      throw new IOException("Server returned an unexpected listing response.");
+    }
+    return response;
+  }
+
+  private static String nullableString(JsonObject object, String field) {
+    JsonElement value = object.get(field);
+    return value == null || value.isJsonNull() ? null : value.getAsString();
   }
 
   private AuctionMessage sendWonLotsRequest(
@@ -758,6 +878,26 @@ public class AuctionClient implements AutoCloseable {
     private final String errorCode;
 
     public FavoriteException(String errorCode, String message) {
+      super(message);
+      this.errorCode = Objects.requireNonNull(errorCode, "errorCode");
+    }
+
+    public String getErrorCode() {
+      return errorCode;
+    }
+  }
+
+  /** Server-side rejection of an atomic listing request. */
+  public static final class ListingCreationException extends IOException {
+    private final String errorCode;
+
+    /**
+     * Creates a listing rejection exception.
+     *
+     * @param errorCode protocol error code
+     * @param message human-readable error message
+     */
+    public ListingCreationException(String errorCode, String message) {
       super(message);
       this.errorCode = Objects.requireNonNull(errorCode, "errorCode");
     }

@@ -18,7 +18,8 @@ public final class DatabaseInitializer {
   private static final int VERSION_FIVE = 5;
   private static final int VERSION_SIX = 6;
   private static final int VERSION_SEVEN = 7;
-  private static final int CURRENT_SCHEMA_VERSION = 8;
+  private static final int VERSION_EIGHT = 8;
+  private static final int CURRENT_SCHEMA_VERSION = 9;
   private static final String MEDIA_TABLE_SQL =
       """
       CREATE TABLE IF NOT EXISTS MEDIA (
@@ -145,6 +146,43 @@ public final class DatabaseInitializer {
   private static final String USER_FAVORITES_ORDER_INDEX_SQL =
       "CREATE INDEX IF NOT EXISTS idx_user_favorites_user_created_item "
           + "ON USER_FAVORITES (user_id, created_at_utc DESC, item_id ASC)";
+  private static final String LISTING_SUBMISSIONS_TABLE_SQL =
+      """
+      CREATE TABLE IF NOT EXISTS LISTING_SUBMISSIONS (
+          user_id INTEGER NOT NULL,
+          submission_id TEXT NOT NULL
+              CHECK (
+                  length(submission_id) = 36
+                  AND substr(submission_id, 9, 1) = '-'
+                  AND substr(submission_id, 14, 1) = '-'
+                  AND substr(submission_id, 19, 1) = '-'
+                  AND substr(submission_id, 24, 1) = '-'
+                  AND length(replace(submission_id, '-', '')) = 32
+                  AND replace(submission_id, '-', '') NOT GLOB '*[^0-9a-f]*'
+              ),
+          payload_sha256 TEXT NOT NULL
+              CHECK (
+                  length(payload_sha256) = 64
+                  AND payload_sha256 NOT GLOB '*[^0-9a-f]*'
+              ),
+          item_id INTEGER,
+          auction_id INTEGER,
+          created_at_utc TEXT NOT NULL CHECK (julianday(created_at_utc) IS NOT NULL),
+          PRIMARY KEY (user_id, submission_id),
+          UNIQUE (item_id),
+          UNIQUE (auction_id),
+          CHECK (
+              (item_id IS NULL AND auction_id IS NULL)
+              OR (
+                  typeof(item_id) = 'integer' AND item_id > 0
+                  AND typeof(auction_id) = 'integer' AND auction_id > 0
+              )
+          ),
+          FOREIGN KEY (user_id) REFERENCES USERS (user_id) ON DELETE RESTRICT,
+          FOREIGN KEY (item_id) REFERENCES ITEMS (item_id) ON DELETE RESTRICT,
+          FOREIGN KEY (auction_id) REFERENCES AUCTIONS (auction_id) ON DELETE RESTRICT
+      )
+      """;
   private static final String SESSION_TABLE_SQL =
       """
       CREATE TABLE AUCTION_SESSIONS (
@@ -488,6 +526,13 @@ public final class DatabaseInitializer {
       validateVersionSixSchema(connection);
       validateVersionSevenSchema(connection);
       migrateVersionSevenToEight(connection);
+    } else if (version == VERSION_EIGHT) {
+      validateCurrentSchema(connection, false, false);
+      validateVersionFourColumns(connection);
+      validateVersionFiveSchema(connection);
+      validateVersionSixSchema(connection);
+      validateVersionSevenSchema(connection);
+      validateVersionEightSchema(connection);
     } else if (version == CURRENT_SCHEMA_VERSION) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
@@ -495,6 +540,7 @@ public final class DatabaseInitializer {
       validateVersionSixSchema(connection);
       validateVersionSevenSchema(connection);
       validateVersionEightSchema(connection);
+      validateVersionNineSchema(connection);
     } else if (version == VERSION_SIX) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
@@ -505,6 +551,10 @@ public final class DatabaseInitializer {
     } else {
       throw incompatibleDatabase(
           "unsupported schema version " + version);
+    }
+
+    if (getUserVersion(connection) == VERSION_EIGHT) {
+      migrateVersionEightToNine(connection);
     }
   }
 
@@ -523,6 +573,7 @@ public final class DatabaseInitializer {
       validateVersionSixSchema(connection);
       validateVersionSevenSchema(connection);
       validateVersionEightSchema(connection);
+      validateVersionNineSchema(connection);
       setUserVersion(connection, CURRENT_SCHEMA_VERSION);
       connection.commit();
     } catch (SQLException exception) {
@@ -962,6 +1013,55 @@ public final class DatabaseInitializer {
         false,
         Set.of("user_id", "created_at_utc", "item_id"),
         USER_FAVORITES_ORDER_INDEX_SQL);
+  }
+
+  private static void validateVersionNineSchema(Connection connection)
+      throws SQLException {
+    if (!findAllTables(connection).contains("LISTING_SUBMISSIONS")) {
+      throw incompatibleDatabase("LISTING_SUBMISSIONS table is missing");
+    }
+
+    validateColumns(
+        connection,
+        "LISTING_SUBMISSIONS",
+        Set.of(
+            "user_id",
+            "submission_id",
+            "payload_sha256",
+            "item_id",
+            "auction_id",
+            "created_at_utc"));
+    validateCompositePrimaryKey(
+        connection, "LISTING_SUBMISSIONS", Set.of("user_id", "submission_id"));
+    validateNotNullColumns(
+        connection,
+        "LISTING_SUBMISSIONS",
+        Set.of("user_id", "submission_id", "payload_sha256", "created_at_utc"));
+    validateForeignKeyAction(
+        connection, "LISTING_SUBMISSIONS", "user_id", "USERS", "user_id", "RESTRICT");
+    validateForeignKeyAction(
+        connection, "LISTING_SUBMISSIONS", "item_id", "ITEMS", "item_id", "RESTRICT");
+    validateForeignKeyAction(
+        connection,
+        "LISTING_SUBMISSIONS",
+        "auction_id",
+        "AUCTIONS",
+        "auction_id",
+        "RESTRICT");
+
+    String submissionsSql =
+        normalizeSql(findCreateTableSql(connection, "LISTING_SUBMISSIONS"));
+    if (!submissionsSql.contains("check(length(submission_id)=36")
+        || !submissionsSql.contains("length(payload_sha256)=64")
+        || !submissionsSql.contains("julianday(created_at_utc)isnotnull")
+        || !submissionsSql.contains("item_idisnullandauction_idisnull")
+        || !submissionsSql.contains("unique(item_id)")
+        || !submissionsSql.contains("unique(auction_id)")) {
+      throw incompatibleDatabase(
+          "LISTING_SUBMISSIONS is missing required idempotency constraints");
+    }
+    validateUniqueIndexColumns(connection, "LISTING_SUBMISSIONS", Set.of("item_id"));
+    validateUniqueIndexColumns(connection, "LISTING_SUBMISSIONS", Set.of("auction_id"));
   }
 
   private static void validateColumns(
@@ -1593,6 +1693,40 @@ public final class DatabaseInitializer {
         }
 
         validateVersionEightSchema(connection);
+        validateForeignKeyIntegrity(connection);
+        setUserVersion(connection, VERSION_EIGHT);
+        connection.commit();
+      } catch (SQLException failure) {
+        rollback(connection, failure);
+        throw failure;
+      }
+    } finally {
+      connection.setAutoCommit(originalAutoCommit);
+    }
+  }
+
+  private static void migrateVersionEightToNine(Connection connection)
+      throws SQLException {
+    boolean originalAutoCommit = connection.getAutoCommit();
+    if (!originalAutoCommit) {
+      throw new SQLException("Schema migration requires an auto-commit connection");
+    }
+
+    try {
+      connection.setAutoCommit(false);
+      try {
+        validateCurrentSchema(connection, false, false);
+        validateVersionFourColumns(connection);
+        validateVersionFiveSchema(connection);
+        validateVersionSixSchema(connection);
+        validateVersionSevenSchema(connection);
+        validateVersionEightSchema(connection);
+
+        try (Statement statement = connection.createStatement()) {
+          statement.execute(LISTING_SUBMISSIONS_TABLE_SQL);
+        }
+
+        validateVersionNineSchema(connection);
         validateForeignKeyIntegrity(connection);
         setUserVersion(connection, CURRENT_SCHEMA_VERSION);
         connection.commit();

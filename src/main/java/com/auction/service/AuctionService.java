@@ -1,10 +1,13 @@
 package com.auction.service;
 
 import com.auction.database.SessionDAO;
+import com.auction.enums.ItemType;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
 import com.auction.model.Item;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -41,6 +44,11 @@ public interface AuctionService {
    * @param auction phiên đấu giá cần tạo
    */
   void createAuction(Auction auction);
+
+  /** Creates an item, its media gallery, and its auction atomically and idempotently. */
+  default ListingResult createListing(long sellerId, ListingCommand command) {
+    throw new UnsupportedOperationException("Atomic listing creation is not supported");
+  }
 
   /**
    * Tìm phiên đấu giá theo mã định danh.
@@ -125,6 +133,36 @@ public interface AuctionService {
    */
   default Item createItem(Item item) {
     throw new UnsupportedOperationException("createItem is not supported!!!");
+  }
+
+  /** Normalized fields for one logical listing submission. */
+  record ListingCommand(
+      String submissionId,
+      String name,
+      String description,
+      ItemType category,
+      String location,
+      List<Long> mediaIds,
+      long coverMediaId,
+      long startingPrice,
+      Instant startTimeUtc,
+      Instant endTimeUtc,
+      Long sessionId) {
+    public ListingCommand {
+      mediaIds = mediaIds == null
+          ? null
+          : Collections.unmodifiableList(new ArrayList<>(mediaIds));
+    }
+  }
+
+  /** Persisted models returned by the composite listing operation. */
+  record ListingResult(String submissionId, Item item, Auction auction) {}
+
+  /** Raised when a submission key is reused for different effective data. */
+  final class ListingConflictException extends RuntimeException {
+    public ListingConflictException() {
+      super("submissionId was already used for a different listing payload");
+    }
   }
 
   /**

@@ -109,8 +109,16 @@ public class ItemDAO {
   public Optional<Item> findById(Long id) throws SQLException {
     validateId(id, "Item id");
 
-    try (Connection connection = connectionProvider.getConnection();
-        PreparedStatement statement =
+    try (Connection connection = connectionProvider.getConnection()) {
+      return findById(connection, id);
+    }
+  }
+
+  /** Retrieves an item by ID using a caller-provided connection. */
+  public Optional<Item> findById(Connection connection, Long id) throws SQLException {
+    Objects.requireNonNull(connection, "connection");
+    validateId(id, "Item id");
+    try (PreparedStatement statement =
             connection.prepareStatement(
                 """
                 SELECT item_id, owner_id, name, description, location, image_path, category,

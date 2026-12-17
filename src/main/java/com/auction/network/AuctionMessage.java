@@ -3,6 +3,7 @@ package com.auction.network;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.Base64;
+import java.util.List;
 
 /**
  * Đại diện cho khung Envelope trao đổi giữa client và server.
@@ -207,6 +208,45 @@ public final class AuctionMessage {
     }
 
     return request(MessageType.CREATE_ITEM, requestId, payload);
+  }
+
+  /** Creates an atomic listing request; {@code submissionId} remains stable across retries. */
+  public static AuctionMessage createListing(
+      String requestId,
+      String submissionId,
+      String name,
+      String description,
+      String category,
+      String location,
+      List<Long> mediaIds,
+      long coverMediaId,
+      long startingPrice,
+      String startTimeUtc,
+      String endTimeUtc,
+      Long sessionId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("submissionId", submissionId);
+    payload.addProperty("name", name);
+    payload.addProperty("category", category);
+    if (description != null) {
+      payload.addProperty("description", description);
+    }
+    if (location != null) {
+      payload.addProperty("location", location);
+    }
+    JsonArray gallery = new JsonArray();
+    for (Long mediaId : mediaIds) {
+      gallery.add(mediaId);
+    }
+    payload.add("mediaIds", gallery);
+    payload.addProperty("coverMediaId", coverMediaId);
+    payload.addProperty("startingPrice", startingPrice);
+    payload.addProperty("startTimeUtc", startTimeUtc);
+    payload.addProperty("endTimeUtc", endTimeUtc);
+    if (sessionId != null) {
+      payload.addProperty("sessionId", sessionId);
+    }
+    return request(MessageType.CREATE_LISTING, requestId, payload);
   }
 
   /**
