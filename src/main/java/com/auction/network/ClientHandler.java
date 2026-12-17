@@ -28,6 +28,7 @@ public class ClientHandler implements Runnable, AutoCloseable {
   private final ConnectionWriter writer;
   private final ClientSession session;
   private final AtomicBoolean closed = new AtomicBoolean(false);
+  private final Object subscriptionLock = new Object();
   private volatile boolean running = true;
 
   /**
@@ -280,7 +281,12 @@ public class ClientHandler implements Runnable, AutoCloseable {
 
   private void handleUpdateCurrentUserAvatar(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
-    long mediaId = requirePositiveLong(payload, "mediaId");
+    long mediaId = requireLong(payload, "mediaId");
+    if (mediaId <= 0) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "Field mediaId must be a positive integer.");
+    }
     AuctionServiceGateway.UserProfile profile =
         gateway.updateCurrentUserAvatar(session.getUserId(), mediaId);
     sendSafe(AuctionMessage.response(MessageType.USER_PROFILE, requestId, profile.toJson()));
@@ -399,7 +405,15 @@ public class ClientHandler implements Runnable, AutoCloseable {
     AuctionMessage response = AuctionMessage.mediaChunkDownloaded(
         requestId, chunk.mediaId(), chunk.offset(), chunk.nextOffset(), chunk.data());
     // Encoding here applies the same actual UTF-8 envelope limit as all other responses.
-    codec.encode(response);
+    try {
+      codec.encode(response);
+    } catch (IllegalArgumentException oversizedResponse) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_CONFLICT,
+          "Media chunk exceeds the maximum response size."));
+      return;
+    }
     sendSafe(response);
   }
 
@@ -584,7 +598,15 @@ public class ClientHandler implements Runnable, AutoCloseable {
     payload.addProperty("added", added);
     AuctionMessage response =
         AuctionMessage.response(MessageType.FAVORITE_ADDED, requestId, payload);
-    codec.encode(response);
+    try {
+      codec.encode(response);
+    } catch (IllegalArgumentException oversizedResponse) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_CONFLICT,
+          "Favorite response exceeds the maximum response size."));
+      return;
+    }
     sendSafe(response);
   }
 
@@ -597,7 +619,15 @@ public class ClientHandler implements Runnable, AutoCloseable {
     payload.addProperty("removed", removed);
     AuctionMessage response =
         AuctionMessage.response(MessageType.FAVORITE_REMOVED, requestId, payload);
-    codec.encode(response);
+    try {
+      codec.encode(response);
+    } catch (IllegalArgumentException oversizedResponse) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_CONFLICT,
+          "Favorite response exceeds the maximum response size."));
+      return;
+    }
     sendSafe(response);
   }
 
@@ -667,17 +697,30 @@ public class ClientHandler implements Runnable, AutoCloseable {
   private void handleJoinAuction(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
     long auctionId = requireLong(payload, "auctionId");
-    final AuctionServiceGateway.AuctionSnapshot snapshot = gateway.getAuction(auctionId);
 
-    session.addSubscription(auctionId);
-    server.subscribe(auctionId, this);
+    synchronized (subscriptionLock) {
+      // Subscribe before taking the snapshot so no event can be missed in between.
+      session.addSubscription(auctionId);
+      server.subscribe(auctionId, this);
 
-    JsonObject responsePayload = new JsonObject();
-    responsePayload.addProperty("joined", true);
-    responsePayload.addProperty("auctionId", auctionId);
-    responsePayload.add("auction", snapshot.toJson());
+      final AuctionServiceGateway.AuctionSnapshot snapshot;
+      try {
+        snapshot = gateway.getAuction(auctionId);
+      } catch (AuctionServiceGateway.ServiceException | RuntimeException e) {
+        session.removeSubscription(auctionId);
+        server.unsubscribe(auctionId, this);
+        throw e;
+      }
 
-    sendSafe(AuctionMessage.response(MessageType.JOIN_RESULT, requestId, responsePayload));
+      JsonObject responsePayload = new JsonObject();
+      responsePayload.addProperty("joined", true);
+      responsePayload.addProperty("auctionId", auctionId);
+      responsePayload.add("auction", snapshot.toJson());
+
+      // sendEvent() uses the same lock, so realtime events wait until JOIN_RESULT is sent.
+      sendSafe(AuctionMessage.response(
+          MessageType.JOIN_RESULT, requestId, responsePayload));
+    }
   }
 
   private void handleLeaveAuction(String requestId, JsonObject payload)
@@ -711,7 +754,9 @@ public class ClientHandler implements Runnable, AutoCloseable {
    * @return {@code true} nếu gửi thành công, {@code false} nếu kết nối đã đóng hoặc gửi lỗi
    */
   public boolean sendEvent(AuctionMessage event) {
-    return sendSafe(event);
+    synchronized (subscriptionLock) {
+      return sendSafe(event);
+    }
   }
 
   private boolean sendSafe(AuctionMessage message) {

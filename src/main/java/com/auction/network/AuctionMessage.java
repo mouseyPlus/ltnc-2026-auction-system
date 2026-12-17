@@ -520,6 +520,20 @@ public final class AuctionMessage {
   }
 
   /**
+   * Creates a request to update the current user's avatar.
+   *
+   * @param requestId the unique identifier of the request
+   * @param mediaId the ID of the media file to use as the new avatar
+   * @return an {@link AuctionMessage} representing the avatar update request
+   */
+  public static AuctionMessage updateCurrentUserAvatar(String requestId, long mediaId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("mediaId", mediaId);
+    return request(MessageType.UPDATE_CURRENT_USER_AVATAR, requestId, payload);
+  }
+
+
+  /**
    * Creates a {@code CHANGE_PASSWORD} request.
    *
    * @param requestId unique request identifier
@@ -533,12 +547,6 @@ public final class AuctionMessage {
     payload.addProperty("currentPassword", currentPassword);
     payload.addProperty("newPassword", newPassword);
     return request(MessageType.CHANGE_PASSWORD, requestId, payload);
-  }
-
-  public static AuctionMessage updateCurrentUserAvatar(String requestId, long mediaId) {
-    JsonObject payload = new JsonObject();
-    payload.addProperty("mediaId", mediaId);
-    return new AuctionMessage(MessageType.UPDATE_CURRENT_USER_AVATAR, requestId, payload);
   }
 
   /**
