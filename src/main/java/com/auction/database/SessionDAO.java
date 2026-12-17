@@ -93,8 +93,17 @@ public class SessionDAO {
    */
   public Optional<AuctionSession> findById(Long id) throws SQLException {
     validateId(id);
-    try (Connection connection = connectionProvider.getConnection();
-         PreparedStatement statement =
+    try (Connection connection = connectionProvider.getConnection()) {
+      return findById(connection, id);
+    }
+  }
+
+  /** Finds an auction session using a caller-provided connection. */
+  public Optional<AuctionSession> findById(Connection connection, Long id)
+      throws SQLException {
+    Objects.requireNonNull(connection, "connection");
+    validateId(id);
+    try (PreparedStatement statement =
              connection.prepareStatement(
                  """
                  SELECT session_id, name, description, category, start_time_utc,

@@ -211,6 +211,7 @@ class UserDAOTest {
                     Instant.parse("2026-05-05T00:00:00Z"),
                     true,
                     Set.of(Role.BIDDER));
+    source.setAvatarMediaId(42L);
 
     Long id = dao.createUser(source);
 
@@ -233,6 +234,9 @@ class UserDAOTest {
     assertEquals(
             Set.of(Role.BIDDER),
             byUsername.orElseThrow().getRoles());
+    assertEquals(42L, byUsername.orElseThrow().getAvatarMediaId());
+    assertEquals(42L, byEmail.orElseThrow().getAvatarMediaId());
+    assertEquals(42L, byPhone.orElseThrow().getAvatarMediaId());
   }
 
   @Test

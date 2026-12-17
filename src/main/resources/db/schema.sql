@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS USERS (
     password_hash TEXT NOT NULL,
     display_name TEXT NOT NULL,
     created_at_utc TEXT NOT NULL,
-    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
+    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    avatar_media_id INTEGER
 );
 
 -- Assigns one or more roles to each user.
@@ -95,6 +96,152 @@ CREATE TABLE IF NOT EXISTS BIDS (
     FOREIGN KEY (bidder_id) REFERENCES USERS (user_id) ON DELETE RESTRICT
 );
 
+-- A user's saved items are independent of auction status and item activity.
+CREATE TABLE IF NOT EXISTS USER_FAVORITES (
+    user_id INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    created_at_utc TEXT NOT NULL
+        CHECK (julianday(created_at_utc) IS NOT NULL),
+    PRIMARY KEY (user_id, item_id),
+    FOREIGN KEY (user_id) REFERENCES USERS (user_id) ON DELETE RESTRICT,
+    FOREIGN KEY (item_id) REFERENCES ITEMS (item_id) ON DELETE RESTRICT
+);
+
+-- A stable client submission key maps to exactly one atomic item/auction result.
+CREATE TABLE IF NOT EXISTS LISTING_SUBMISSIONS (
+    user_id INTEGER NOT NULL,
+    submission_id TEXT NOT NULL
+        CHECK (
+            length(submission_id) = 36
+            AND substr(submission_id, 9, 1) = '-'
+            AND substr(submission_id, 14, 1) = '-'
+            AND substr(submission_id, 19, 1) = '-'
+            AND substr(submission_id, 24, 1) = '-'
+            AND length(replace(submission_id, '-', '')) = 32
+            AND replace(submission_id, '-', '') NOT GLOB '*[^0-9a-f]*'
+        ),
+    payload_sha256 TEXT NOT NULL
+        CHECK (
+            length(payload_sha256) = 64
+            AND payload_sha256 NOT GLOB '*[^0-9a-f]*'
+        ),
+    item_id INTEGER,
+    auction_id INTEGER,
+    created_at_utc TEXT NOT NULL CHECK (julianday(created_at_utc) IS NOT NULL),
+    PRIMARY KEY (user_id, submission_id),
+    UNIQUE (item_id),
+    UNIQUE (auction_id),
+    CHECK (
+        (item_id IS NULL AND auction_id IS NULL)
+        OR (
+            typeof(item_id) = 'integer' AND item_id > 0
+            AND typeof(auction_id) = 'integer' AND auction_id > 0
+        )
+    ),
+    FOREIGN KEY (user_id) REFERENCES USERS (user_id) ON DELETE RESTRICT,
+    FOREIGN KEY (item_id) REFERENCES ITEMS (item_id) ON DELETE RESTRICT,
+    FOREIGN KEY (auction_id) REFERENCES AUCTIONS (auction_id) ON DELETE RESTRICT
+);
+
+-- Media is PENDING until its complete upload is verified. PENDING rows have
+-- no verified metadata; READY rows have verified bytes and may be referenced.
+-- File writes are coordinated by the future storage service, not by SQLite.
+CREATE TABLE IF NOT EXISTS MEDIA (
+    media_id INTEGER PRIMARY KEY,
+    upload_id TEXT NOT NULL UNIQUE
+        CHECK (
+            length(upload_id) = 36
+            AND substr(upload_id, 9, 1) = '-'
+            AND substr(upload_id, 14, 1) = '-'
+            AND substr(upload_id, 19, 1) = '-'
+            AND substr(upload_id, 24, 1) = '-'
+            AND length(replace(upload_id, '-', '')) = 32
+            AND replace(upload_id, '-', '') NOT GLOB '*[^0-9a-f]*'
+        ),
+    uploaded_by_user_id INTEGER NOT NULL,
+    storage_key TEXT NOT NULL UNIQUE
+        CHECK (
+            length(storage_key) = 36
+            AND substr(storage_key, 9, 1) = '-'
+            AND substr(storage_key, 14, 1) = '-'
+            AND substr(storage_key, 19, 1) = '-'
+            AND substr(storage_key, 24, 1) = '-'
+            AND length(replace(storage_key, '-', '')) = 32
+            AND replace(storage_key, '-', '') NOT GLOB '*[^0-9a-f]*'
+        ),
+    state TEXT NOT NULL CHECK (state IN ('PENDING', 'READY')),
+    expected_size_bytes INTEGER NOT NULL
+        CHECK (
+            typeof(expected_size_bytes) = 'integer'
+            AND expected_size_bytes BETWEEN 1 AND 10485760
+        ),
+    next_offset INTEGER NOT NULL DEFAULT 0
+        CHECK (
+            typeof(next_offset) = 'integer'
+            AND next_offset BETWEEN 0 AND expected_size_bytes
+        ),
+    size_bytes INTEGER,
+    content_type TEXT,
+    sha256 TEXT,
+    created_at_utc TEXT NOT NULL,
+    expires_at_utc TEXT NOT NULL,
+    completed_at_utc TEXT,
+    CHECK (
+        (
+            state = 'PENDING'
+            AND size_bytes IS NULL
+            AND content_type IS NULL
+            AND sha256 IS NULL
+            AND completed_at_utc IS NULL
+        )
+        OR
+        (
+            state = 'READY'
+            AND next_offset = expected_size_bytes
+            AND typeof(size_bytes) = 'integer'
+            AND size_bytes = expected_size_bytes
+            AND content_type IS NOT NULL
+            AND content_type IN ('image/jpeg', 'image/png')
+            AND sha256 IS NOT NULL
+            AND length(sha256) = 64
+            AND sha256 NOT GLOB '*[^0-9a-f]*'
+            AND completed_at_utc IS NOT NULL
+        )
+    ),
+    FOREIGN KEY (uploaded_by_user_id) REFERENCES USERS (user_id) ON DELETE RESTRICT
+);
+
+-- A receipt and MEDIA.next_offset are committed together only after the
+-- future storage service has fsynced the corresponding staging-file bytes.
+CREATE TABLE IF NOT EXISTS MEDIA_UPLOAD_CHUNKS (
+    media_id INTEGER NOT NULL,
+    byte_offset INTEGER NOT NULL
+        CHECK (typeof(byte_offset) = 'integer' AND byte_offset >= 0),
+    byte_length INTEGER NOT NULL
+        CHECK (typeof(byte_length) = 'integer' AND byte_length BETWEEN 1 AND 24576),
+    sha256 TEXT NOT NULL
+        CHECK (
+            length(sha256) = 64
+            AND sha256 NOT GLOB '*[^0-9a-f]*'
+        ),
+    created_at_utc TEXT NOT NULL,
+    PRIMARY KEY (media_id, byte_offset),
+    FOREIGN KEY (media_id) REFERENCES MEDIA (media_id) ON DELETE CASCADE
+);
+
+-- Gallery rows are references; they do not change MEDIA.state.
+CREATE TABLE IF NOT EXISTS ITEM_MEDIA (
+    item_id INTEGER NOT NULL,
+    media_id INTEGER NOT NULL,
+    position INTEGER NOT NULL
+        CHECK (typeof(position) = 'integer' AND position BETWEEN 0 AND 5),
+    is_cover INTEGER NOT NULL
+        CHECK (typeof(is_cover) = 'integer' AND is_cover IN (0, 1)),
+    UNIQUE (item_id, media_id),
+    FOREIGN KEY (item_id) REFERENCES ITEMS (item_id) ON DELETE RESTRICT,
+    FOREIGN KEY (media_id) REFERENCES MEDIA (media_id) ON DELETE RESTRICT
+);
+
 -- Allows multiple historical auctions while permitting only one OPEN or
 -- RUNNING auction for an item at a time.
 CREATE UNIQUE INDEX IF NOT EXISTS ux_auctions_active_item
@@ -124,6 +271,23 @@ CREATE INDEX IF NOT EXISTS idx_bids_bidder_time
 -- Supports highest-bid lookup, with bid_id providing deterministic tie ordering.
 CREATE INDEX IF NOT EXISTS idx_bids_auction_amount
     ON BIDS (auction_id, amount_vnd DESC, bid_time_utc ASC, bid_id ASC);
+
+-- The position index enforces one gallery entry per item/position and supports
+-- deterministic gallery retrieval.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_item_media_position
+    ON ITEM_MEDIA (item_id, position);
+
+-- A gallery may have at most one cover; the item-creation service requires one.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_item_media_cover
+    ON ITEM_MEDIA (item_id)
+    WHERE is_cover = 1;
+
+-- Supports reverse-reference and cleanup checks for media.
+CREATE INDEX IF NOT EXISTS idx_item_media_media_id
+    ON ITEM_MEDIA (media_id);
+
+CREATE INDEX IF NOT EXISTS idx_media_owner_state_expiry
+    ON MEDIA (uploaded_by_user_id, state, expires_at_utc);
 
 -- V5 SESSION OBJECTS START
 -- Supports retrieving lots and counting capacity for a session.
@@ -260,3 +424,7 @@ BEGIN
     SELECT RAISE(ABORT, 'session lot registrations cannot be deleted');
 END;
 -- V5 SESSION OBJECTS END
+
+-- Supports ordered retrieval of each user's favorites.
+CREATE INDEX IF NOT EXISTS idx_user_favorites_user_created_item
+    ON USER_FAVORITES (user_id, created_at_utc DESC, item_id ASC);

@@ -541,6 +541,69 @@ class MultiClientTest {
     assertEquals(AuctionStatus.FINISHED, persisted.getStatus());
   }
 
+  @Test
+  void schedulerCloseNotificationAndWonLotsUseTheSameInstantWinner() throws Exception {
+    BlockingQueue<AuctionMessage> firstBidderInbox = new LinkedBlockingQueue<>();
+    BlockingQueue<AuctionMessage> secondBidderInbox = new LinkedBlockingQueue<>();
+    AuctionClient firstBidder = newClient(firstBidderInbox);
+    AuctionClient secondBidder = newClient(secondBidderInbox);
+    assertAuthenticated(firstBidder, "hung_bidder", "123456", bidder1Id);
+    assertAuthenticated(secondBidder, "khanh_bidder", "123456", bidder2Id);
+
+    Instant now = Instant.now();
+    Auction auction = new Auction(
+        null,
+        artItemId,
+        sellerId,
+        50_000L,
+        now.minusSeconds(10),
+        now.plusMillis(1_500),
+        AuctionStatus.RUNNING);
+    long auctionId = auctionDao.createAuction(auction);
+
+    Bid laterBid = new Bid(
+        null,
+        bidder2Id,
+        auctionId,
+        70_000L,
+        Instant.parse("2026-01-02T10:00:00.100Z"));
+    Long laterBidId = bidDao.createBid(laterBid);
+    Bid earlierBid = new Bid(
+        null,
+        bidder1Id,
+        auctionId,
+        70_000L,
+        Instant.parse("2026-01-02T10:00:00Z"));
+    Long earlierBidId = bidDao.createBid(earlierBid);
+    assertTrue(laterBidId < earlierBidId);
+
+    firstBidder.sendAndAwait(
+        AuctionMessage.joinAuction(firstBidder.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
+    secondBidder.sendAndAwait(
+        AuctionMessage.joinAuction(secondBidder.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
+
+    AuctionMessage closed =
+        awaitEvent(firstBidderInbox, MessageType.AUCTION_CLOSED);
+    AuctionMessage otherClosed =
+        awaitEvent(secondBidderInbox, MessageType.AUCTION_CLOSED);
+    assertNotNull(closed);
+    assertNotNull(otherClosed);
+    assertEquals(bidder1Id, closed.getPayload().get("winnerId").getAsLong());
+    assertEquals(earlierBidId, closed.getPayload().get("winningBidId").getAsLong());
+
+    List<AuctionClient.MyWonLot> wonLots = firstBidder.listMyWonLots();
+    assertEquals(List.of(auctionId), wonLots.stream()
+        .map(AuctionClient.MyWonLot::auctionId).toList());
+    assertEquals(70_000L, wonLots.getFirst().winningAmountVnd());
+    assertEquals("2026-01-02T10:00:00Z", wonLots.getFirst().winningBidTimeUtc());
+    assertTrue(secondBidder.listMyWonLots().stream()
+        .noneMatch(lot -> lot.auctionId() == auctionId));
+  }
+
   // HELPERS
   private static Connection openTestConnection(String jdbcUrl) throws SQLException {
     Connection connection = DriverManager.getConnection(jdbcUrl);

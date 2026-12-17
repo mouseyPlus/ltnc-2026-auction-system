@@ -12,6 +12,19 @@ public enum MessageType {
   REGISTER,                 // đăng ký
   AUTHENTICATE,             // đăng nhập
   GET_CURRENT_USER_PROFILE, // lấy thông tin tài khoản đang đăng nhập
+  UPDATE_CURRENT_USER_PROFILE, // cập nhật hồ sơ người dùng đang đăng nhập
+  CHANGE_PASSWORD,          // đổi mật khẩu tài khoản đang đăng nhập
+  START_MEDIA_UPLOAD,       // bắt đầu tải ảnh lên
+  APPEND_MEDIA_CHUNK,       // tải một phần dữ liệu ảnh lên
+  COMPLETE_MEDIA_UPLOAD,    // hoàn tất tải ảnh lên
+  GET_ITEM_MEDIA_GALLERY,   // lấy thư viện ảnh của vật phẩm
+  DOWNLOAD_MEDIA_CHUNK,     // tải một phần dữ liệu ảnh
+  LIST_MY_SELLING,          // lấy kho vật phẩm của người bán đang đăng nhập
+  ADD_FAVORITE,             // lưu vật phẩm vào danh sách yêu thích
+  REMOVE_FAVORITE,          // xóa vật phẩm khỏi danh sách yêu thích
+  LIST_MY_FAVORITES,        // lấy danh sách yêu thích của người dùng đang đăng nhập
+  LIST_MY_WON_LOTS,         // lấy các phiên đấu giá đã thắng của người dùng đang đăng nhập
+  CREATE_LISTING,           // tạo vật phẩm, thư viện ảnh và phiên đấu giá nguyên tử
   CREATE_ITEM,              // tạo vật phẩm đấu giá
   CREATE_AUCTION,           // tạo phiên đấu giá
   GET_AUCTION,              // xem thông tin phiên đấu giá
@@ -25,6 +38,18 @@ public enum MessageType {
   REGISTER_RESULT,          // báo đăng ký thành công, hay không đúng format
   AUTH_RESULT,              // báo đăng nhập thành công, hay sai mật khẩu/ tài khoản
   USER_PROFILE,     // trả về thông tin hồ sơ người dùng hiện tại
+  CHANGE_PASSWORD_RESULT,   // báo đổi mật khẩu thành công
+  MEDIA_UPLOAD_STARTED,     // trả về thông tin upload mới
+  MEDIA_CHUNK_APPENDED,     // xác nhận offset đã lưu
+  MEDIA_UPLOAD_COMPLETED,   // trả về metadata ảnh đã xác minh
+  ITEM_MEDIA_GALLERY,       // trả về metadata ảnh theo thứ tự thư viện
+  MEDIA_CHUNK_DOWNLOADED,   // trả về một phần dữ liệu ảnh đã mã hóa Base64
+  MY_SELLING_LIST,          // trả về kho vật phẩm và lịch sử đấu giá của người bán
+  FAVORITE_ADDED,           // xác nhận thêm vật phẩm yêu thích
+  FAVORITE_REMOVED,         // xác nhận xóa vật phẩm yêu thích
+  MY_FAVORITES_LIST,        // trả về danh sách vật phẩm yêu thích
+  MY_WON_LOTS_LIST,         // trả về danh sách các phiên đấu giá đã thắng
+  LISTING_CREATED,          // trả về kết quả tạo listing nguyên tử
   ITEM_CREATED,             // trả về vật phẩm vừa tạo kèm thông tin owner
   AUCTION_CREATED,          // trả về phiên đấu giá vừa tạo
   AUCTION_STATE,            // trả về trạng thái, thông tin đấu giá

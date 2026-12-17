@@ -438,6 +438,8 @@ class AuctionNetworkTest {
     assertEquals("kiettt2two", payload.get("displayName").getAsString());
     assertEquals("kiet.seller@example.com", payload.get("email").getAsString());
     assertEquals("0901111111", payload.get("phone").getAsString());
+    assertTrue(payload.has("avatarMediaId"));
+    assertTrue(payload.get("avatarMediaId").isJsonNull());
     JsonArray roles = payload.getAsJsonArray("roles");
     assertEquals(1, roles.size());
     assertEquals("SELLER", roles.get(0).getAsString());
@@ -448,7 +450,187 @@ class AuctionNetworkTest {
     assertEquals("kiettt2two", profile.displayName());
     assertEquals("kiet.seller@example.com", profile.email());
     assertEquals("0901111111", profile.phone());
+    assertNull(profile.avatarMediaId());
     assertEquals(List.of("SELLER"), profile.roles());
+  }
+
+  @Test
+  void authenticatedClientCanUpdateOnlyItsOwnProfile() throws Exception {
+    AuctionClient client = newClient(new LinkedBlockingQueue<>());
+    gateway.setAvatarMediaId(2L, 812L);
+    AuctionMessage authResponse = client.sendAndAwait(
+        AuctionMessage.authenticate(client.nextRequestId(), "Hung", "123456"),
+        5,
+        TimeUnit.SECONDS);
+    assertTrue(authResponse.getPayload().get("authenticated").getAsBoolean());
+
+    JsonObject payload = new JsonObject();
+    payload.addProperty("userId", 1L);
+    payload.addProperty("avatarMediaId", 999999L);
+    payload.addProperty("displayName", "Updated bidder");
+    AuctionMessage response = client.sendAndAwait(
+        AuctionMessage.request(
+            MessageType.UPDATE_CURRENT_USER_PROFILE, client.nextRequestId(), payload),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.USER_PROFILE, response.getType());
+    assertEquals(2L, response.getPayload().get("userId").getAsLong());
+    assertEquals("Updated bidder", response.getPayload().get("displayName").getAsString());
+    assertEquals(812L, response.getPayload().get("avatarMediaId").getAsLong());
+    assertEquals(
+        "kiettt2two",
+        gateway.getCurrentUserProfile(1L).displayName());
+  }
+
+  @Test
+  void updateProfileRequestFactoryOnlySendsDisplayName() {
+    AuctionMessage request =
+        AuctionMessage.updateCurrentUserProfile("profile-update", "New display name");
+
+    assertEquals(MessageType.UPDATE_CURRENT_USER_PROFILE, request.getType());
+    assertEquals("New display name", request.getPayload().get("displayName").getAsString());
+    assertEquals(1, request.getPayload().size());
+  }
+
+  @Test
+  void socketProfileLookupReturnsExistingAvatarId() throws Exception {
+    AuctionClient client = newClient(new LinkedBlockingQueue<>());
+    gateway.setAvatarMediaId(2L, 812L);
+    AuctionMessage authResponse = client.sendAndAwait(
+        AuctionMessage.authenticate(client.nextRequestId(), "Hung", "123456"),
+        5,
+        TimeUnit.SECONDS);
+    assertTrue(authResponse.getPayload().get("authenticated").getAsBoolean());
+
+    UserProfile profile = SocketAuctionService.getCurrentUserProfile(client);
+
+    assertEquals(2L, profile.userId());
+    assertEquals(812L, profile.avatarMediaId());
+  }
+
+  @Test
+  void blankDisplayNameIsRejected() throws Exception {
+    AuctionClient client = newClient(new LinkedBlockingQueue<>());
+    AuctionMessage authResponse = client.sendAndAwait(
+        AuctionMessage.authenticate(client.nextRequestId(), "Hung", "123456"),
+        5,
+        TimeUnit.SECONDS);
+    assertTrue(authResponse.getPayload().get("authenticated").getAsBoolean());
+
+    AuctionMessage response = client.sendAndAwait(
+        AuctionMessage.updateCurrentUserProfile(client.nextRequestId(), "  "),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, response.getType());
+    assertEquals(
+        AuctionMessage.ERR_INVALID_REQUEST,
+        response.getPayload().get("code").getAsString());
+  }
+
+  @Test
+  void unauthenticatedClientCannotUpdateProfile() throws Exception {
+    AuctionClient client = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage response = client.sendAndAwait(
+        AuctionMessage.updateCurrentUserProfile(client.nextRequestId(), "Unauthorized"),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, response.getType());
+    assertEquals(
+        AuctionMessage.ERR_UNAUTHENTICATED,
+        response.getPayload().get("code").getAsString());
+  }
+
+  @Test
+  void overlongDisplayNameIsRejected() throws Exception {
+    AuctionClient client = newClient(new LinkedBlockingQueue<>());
+    AuctionMessage authResponse = client.sendAndAwait(
+        AuctionMessage.authenticate(client.nextRequestId(), "Hung", "123456"),
+        5,
+        TimeUnit.SECONDS);
+    assertTrue(authResponse.getPayload().get("authenticated").getAsBoolean());
+
+    AuctionMessage response = client.sendAndAwait(
+        AuctionMessage.updateCurrentUserProfile(
+            client.nextRequestId(), "x".repeat(101)),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, response.getType());
+    assertEquals(
+        AuctionMessage.ERR_INVALID_REQUEST,
+        response.getPayload().get("code").getAsString());
+  }
+
+  @Test
+  void authenticatedClientCanChangePasswordAndWrongCurrentPasswordIsRejected()
+      throws Exception {
+    AuctionClient client = newClient(new LinkedBlockingQueue<>());
+    AuctionMessage authResponse = client.sendAndAwait(
+        AuctionMessage.authenticate(client.nextRequestId(), "Hung", "123456"),
+        5,
+        TimeUnit.SECONDS);
+    assertTrue(authResponse.getPayload().get("authenticated").getAsBoolean());
+
+    AuctionMessage wrongPasswordResponse = client.sendAndAwait(
+        AuctionMessage.changePassword(
+            client.nextRequestId(), "wrong-password", "new-password"),
+        5,
+        TimeUnit.SECONDS);
+    assertEquals(MessageType.ERROR, wrongPasswordResponse.getType());
+    assertEquals(
+        AuctionMessage.ERR_UNAUTHENTICATED,
+        wrongPasswordResponse.getPayload().get("code").getAsString());
+
+    AuctionMessage changedResponse = client.sendAndAwait(
+        AuctionMessage.changePassword(
+            client.nextRequestId(), "123456", "new-password"),
+        5,
+        TimeUnit.SECONDS);
+    assertEquals(MessageType.CHANGE_PASSWORD_RESULT, changedResponse.getType());
+    assertTrue(changedResponse.getPayload().get("changed").getAsBoolean());
+    assertTrue(gateway.authenticate("Hung", "new-password").isAuthenticated());
+  }
+
+  @Test
+  void concurrentPasswordChangeReturnsConflict() throws Exception {
+    AuctionClient client = newClient(new LinkedBlockingQueue<>());
+    AuctionMessage authResponse = client.sendAndAwait(
+        AuctionMessage.authenticate(client.nextRequestId(), "Hung", "123456"),
+        5,
+        TimeUnit.SECONDS);
+    assertTrue(authResponse.getPayload().get("authenticated").getAsBoolean());
+    gateway.forcePasswordConflict = true;
+
+    AuctionMessage response = client.sendAndAwait(
+        AuctionMessage.changePassword(client.nextRequestId(), "123456", "new-password"),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, response.getType());
+    assertEquals(
+        AuctionMessage.ERR_CONFLICT,
+        response.getPayload().get("code").getAsString());
+    assertTrue(gateway.authenticate("Hung", "123456").isAuthenticated());
+  }
+
+  @Test
+  void unauthenticatedClientCannotChangePassword() throws Exception {
+    AuctionClient client = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage response = client.sendAndAwait(
+        AuctionMessage.changePassword(
+            client.nextRequestId(), "current-password", "new-password"),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, response.getType());
+    assertEquals(
+        AuctionMessage.ERR_UNAUTHENTICATED,
+        response.getPayload().get("code").getAsString());
   }
 
   /** CREATE_ITEM requires all three seller contact fields. */
@@ -1017,6 +1199,58 @@ class AuctionNetworkTest {
     }
   }
 
+  @Test
+  void oversizedRequestIdIsNotEchoedAndConnectionRemainsUsable() throws Exception {
+    MessageCodec codec = new MessageCodec();
+    String oversizedId = "r".repeat(MessageCodec.MAX_REQUEST_ID_BYTES + 1);
+    String maximumId = "m".repeat(MessageCodec.MAX_REQUEST_ID_BYTES);
+
+    try (Socket rawSocket = new Socket("127.0.0.1", server.getLocalPort())) {
+      rawSocket.setSoTimeout(3000);
+      OutputStream out = rawSocket.getOutputStream();
+      InputStream in = rawSocket.getInputStream();
+
+      out.write(requestJson("GET_AUCTION", oversizedId, "{}")
+          .getBytes(StandardCharsets.UTF_8));
+      out.flush();
+
+      AuctionMessage invalidIdError = codec.readMessage(in);
+      assertNotNull(invalidIdError);
+      assertEquals(MessageType.ERROR, invalidIdError.getType());
+      assertNull(invalidIdError.getRequestId());
+      assertEquals(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          invalidIdError.getPayload().get("code").getAsString());
+
+      out.write(requestJson("GET_AUCTION", maximumId, "{}")
+          .getBytes(StandardCharsets.UTF_8));
+      out.flush();
+
+      AuctionMessage correlatedError = codec.readMessage(in);
+      assertNotNull(correlatedError);
+      assertEquals(MessageType.ERROR, correlatedError.getType());
+      assertEquals(maximumId, correlatedError.getRequestId());
+      assertEquals(
+          AuctionMessage.ERR_UNAUTHENTICATED,
+          correlatedError.getPayload().get("code").getAsString());
+
+      String uuid = "123e4567-e89b-12d3-a456-426614174000";
+      out.write(requestJson("LIST_AUCTIONS", uuid, "{}")
+          .getBytes(StandardCharsets.UTF_8));
+      out.flush();
+
+      AuctionMessage response = codec.readMessage(in);
+      assertNotNull(response);
+      assertEquals(MessageType.AUCTION_LIST, response.getType());
+      assertEquals(uuid, response.getRequestId());
+    }
+  }
+
+  private static String requestJson(String type, String requestId, String payload) {
+    return "{\"version\":1,\"type\":\"" + type + "\",\"requestId\":\""
+        + requestId + "\",\"payload\":" + payload + "}\n";
+  }
+
   private AuctionMessage awaitEvent(BlockingQueue<AuctionMessage> inbox, MessageType expectedType)
       throws InterruptedException {
     long deadline = System.currentTimeMillis() + 3000L;
@@ -1118,6 +1352,16 @@ class AuctionNetworkTest {
             "OPEN")));
     private final Map<Long, CopyOnWriteArrayList<AuctionEventListener>> listenersByAuction
         = new ConcurrentHashMap<>();
+    private volatile boolean forcePasswordConflict;
+
+    private void setAvatarMediaId(long userId, Long avatarMediaId) {
+      for (FakeAccount account : accounts.values()) {
+        if (account.userId == userId) {
+          account.avatarMediaId = avatarMediaId;
+          return;
+        }
+      }
+    }
 
     @Override
     public synchronized RegisterResult register(
@@ -1185,11 +1429,50 @@ class AuctionNetworkTest {
               account.displayName,
               account.email,
               account.phone,
+              account.avatarMediaId,
               account.roles);
         }
       }
       throw new ServiceException(
           AuctionMessage.ERR_NOT_FOUND, "User not found: " + userId);
+    }
+
+    @Override
+    public UserProfile updateCurrentUserProfile(
+        long userId, String displayName) throws ServiceException {
+      for (Map.Entry<String, FakeAccount> entry : accounts.entrySet()) {
+        FakeAccount account = entry.getValue();
+        if (account.userId == userId) {
+          if (displayName == null || displayName.isBlank() || displayName.length() > 100) {
+            throw new ServiceException(
+                AuctionMessage.ERR_INVALID_REQUEST, "Invalid display name");
+          }
+          account.displayName = displayName.trim();
+          return getCurrentUserProfile(userId);
+        }
+      }
+      throw new ServiceException(
+          AuctionMessage.ERR_NOT_FOUND, "User not found");
+    }
+
+    @Override
+    public boolean changePassword(long userId, String currentPassword, String newPassword)
+        throws ServiceException {
+      for (FakeAccount account : accounts.values()) {
+        if (account.userId == userId) {
+          if (!PasswordHasher.verify(currentPassword, account.passwordHash)) {
+            throw new ServiceException(
+                AuctionMessage.ERR_UNAUTHENTICATED, "Invalid current password");
+          }
+          if (forcePasswordConflict) {
+            return false;
+          }
+          account.passwordHash = PasswordHasher.hash(newPassword);
+          return true;
+        }
+      }
+      throw new ServiceException(
+          AuctionMessage.ERR_UNAUTHENTICATED, "Invalid current password");
     }
 
     @Override
@@ -1387,11 +1670,12 @@ class AuctionNetworkTest {
     private static class FakeAccount {
       private final long userId;
       private final String role;
-      private final String displayName;
+      private String displayName;
       private final String email;
       private final String phone;
       private final List<String> roles;
-      private final String passwordHash;
+      private String passwordHash;
+      private Long avatarMediaId;
       private final boolean active;
 
       public FakeAccount(

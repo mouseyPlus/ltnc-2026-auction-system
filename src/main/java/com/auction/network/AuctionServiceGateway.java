@@ -53,6 +53,21 @@ public interface AuctionServiceGateway {
       String imagePath)
       throws ServiceException;
 
+  /**
+   * Creates an item and returns it with the supplied owner profile fields.
+   *
+   * @param ownerId authenticated owner's user ID
+   * @param name item display name
+   * @param description optional item description
+   * @param category item category name
+   * @param location optional item location
+   * @param imagePath optional cover image path
+   * @param ownerName owner display name
+   * @param ownerEmail owner email address
+   * @param ownerPhone owner phone number
+   * @return snapshot of the persisted item including owner profile fields
+   * @throws ServiceException if validation fails or persistence encounters an error
+   */
   default ItemSnapshot createItem(
       long ownerId,
       String name,
@@ -101,6 +116,25 @@ public interface AuctionServiceGateway {
       String endTimeUtc)
       throws ServiceException;
 
+  /** Creates an item, its uploaded-media gallery, and its auction atomically. */
+  default ListingSnapshot createListing(
+      long sellerId,
+      String submissionId,
+      String name,
+      String description,
+      String category,
+      String location,
+      List<Long> mediaIds,
+      long coverMediaId,
+      long startingPrice,
+      String startTimeUtc,
+      String endTimeUtc,
+      Long sessionId)
+      throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "Atomic listing creation is not supported.");
+  }
+
   /**
    * Lấy trạng thái hiện tại của một phiên đấu giá theo mã định danh.
    *
@@ -117,6 +151,43 @@ public interface AuctionServiceGateway {
    * @throws ServiceException nếu xảy ra lỗi trong quá trình truy vấn ở tầng dịch vụ
    */
   List<AuctionListItem> listAuctions() throws ServiceException;
+
+  /**
+   * Lists every item owned by the authenticated seller with its auction history.
+   *
+   * @param ownerId authenticated user ID from the active session
+   * @return owned inventory, including items without auctions
+   * @throws ServiceException if querying inventory fails
+   */
+  default List<MySellingItem> listMySelling(long ownerId) throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR,
+        "listMySelling is not supported by this gateway.");
+  }
+
+  /** Adds an item to the authenticated user's favorites. */
+  default boolean addFavorite(long userId, long itemId) throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "addFavorite is not supported by this gateway.");
+  }
+
+  /** Removes an item from the authenticated user's favorites. */
+  default boolean removeFavorite(long userId, long itemId) throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "removeFavorite is not supported by this gateway.");
+  }
+
+  /** Lists the authenticated user's favorites, including inactive items. */
+  default List<MyFavoriteItem> listMyFavorites(long userId) throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "listMyFavorites is not supported by this gateway.");
+  }
+
+  /** Lists finished auctions won by the authenticated user's session identity. */
+  default List<MyWonLot> listMyWonLots(long userId) throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "listMyWonLots is not supported by this gateway.");
+  }
 
   /**
    * Lists all auction sessions with their current lot capacity and schedule.
@@ -152,6 +223,141 @@ public interface AuctionServiceGateway {
     throw new ServiceException(
         AuctionMessage.ERR_INTERNAL_ERROR,
         "getCurrentUserProfile is not supported by this gateway.");
+  }
+
+  /**
+   * Updates profile fields for the authenticated user.
+   *
+   * @param userId authenticated user ID from the active session
+   * @param displayName new display name
+   * @return updated profile snapshot
+   * @throws ServiceException if validation or persistence fails
+   */
+  default UserProfile updateCurrentUserProfile(long userId, String displayName)
+      throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR,
+        "updateCurrentUserProfile is not supported by this gateway.");
+  }
+
+  /**
+   * Changes the authenticated user's password.
+   *
+   * @param userId authenticated user ID from the active session
+   * @param currentPassword current raw password
+   * @param newPassword replacement raw password
+   * @return {@code true} if changed, {@code false} if a concurrent update won
+   * @throws ServiceException if credentials are invalid or persistence fails
+   */
+  default boolean changePassword(
+      long userId, String currentPassword, String newPassword) throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR,
+        "changePassword is not supported by this gateway.");
+  }
+
+  /**
+   * Starts image storage for the authenticated seller.
+   *
+   * @param userId authenticated session user ID
+   * @param expectedSizeBytes declared image size
+   * @return upload identifiers and initial offset
+   * @throws ServiceException if authorization or storage initialization fails
+   */
+  default MediaUploadSession startMediaUpload(long userId, long expectedSizeBytes)
+      throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "Media uploads are not configured.");
+  }
+
+  /**
+   * Appends a raw upload chunk for the authenticated seller.
+   *
+   * @param userId authenticated session user ID
+   * @param uploadId opaque server-generated upload ID
+   * @param byteOffset required byte offset
+   * @param bytes raw uploaded bytes
+   * @return committed upload progress
+   * @throws ServiceException if ownership, offset, or storage validation fails
+   */
+  default MediaChunkProgress appendMediaChunk(
+      long userId, String uploadId, long byteOffset, byte[] bytes) throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "Media uploads are not configured.");
+  }
+
+  /**
+   * Completes and verifies an uploaded image.
+   *
+   * @param userId authenticated session user ID
+   * @param uploadId opaque server-generated upload ID
+   * @return verified media metadata
+   * @throws ServiceException if ownership, image validation, or storage fails
+   */
+  default CompletedMedia completeMediaUpload(long userId, String uploadId)
+      throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "Media uploads are not configured.");
+  }
+
+  /**
+   * Retrieves authorized READY media metadata for an item.
+   *
+   * @param itemId item identifier
+   * @param requestingUserId authenticated session ID, or null for a public request
+   * @param requestingRole authenticated role, or null for a public request
+   * @return gallery entries ordered by position
+   * @throws ServiceException if the item is invalid, missing, or storage metadata fails
+   */
+  default List<GalleryMedia> getItemMediaGallery(
+      long itemId, Long requestingUserId, String requestingRole) throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "Media retrieval is not configured.");
+  }
+
+  /**
+   * Retrieves one authorized fixed-size chunk from managed media storage.
+   *
+   * @param mediaId media identifier
+   * @param offset byte offset
+   * @param requestingUserId authenticated session ID, or null for a public request
+   * @param requestingRole authenticated role, or null for a public request
+   * @return media chunk
+   * @throws ServiceException if access or storage validation fails
+   */
+  default MediaDownloadChunk downloadMediaChunk(
+      long mediaId, long offset, Long requestingUserId, String requestingRole)
+      throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "Media retrieval is not configured.");
+  }
+
+  /** Upload initialization DTO returned by the service gateway. */
+  record MediaUploadSession(
+      long mediaId, String uploadId, long expectedSizeBytes, long nextOffset) {
+  }
+
+  /** Committed chunk progress DTO returned by the service gateway. */
+  record MediaChunkProgress(String uploadId, long nextOffset) {
+  }
+
+  /** Verified media metadata DTO returned by the service gateway. */
+  record CompletedMedia(
+      long mediaId, String uploadId, long sizeBytes, String contentType, String sha256) {
+  }
+
+  /** Authorized gallery metadata returned without internal storage identifiers. */
+  record GalleryMedia(
+      long mediaId,
+      int position,
+      boolean isCover,
+      String contentType,
+      long sizeBytes,
+      String sha256) {
+  }
+
+  /** One sequential media download chunk. */
+  record MediaDownloadChunk(long mediaId, long offset, long nextOffset, byte[] data) {
   }
 
   // [SỬA] Khôi phục 2 phương thức đăng ký/hủy listener bị mất khỏi interface
@@ -470,6 +676,20 @@ public interface AuctionServiceGateway {
     }
   }
 
+  /** Result of a completed atomic listing submission. */
+  record ListingSnapshot(
+      String submissionId, ItemSnapshot item, AuctionSnapshot auction) {
+    public JsonObject toJson() {
+      JsonObject result = new JsonObject();
+      result.addProperty("submissionId", submissionId);
+      result.addProperty("itemId", item.itemId());
+      result.addProperty("auctionId", auction.auctionId());
+      result.add("item", item.toJson());
+      result.add("auction", auction.toJson());
+      return result;
+    }
+  }
+
   /**
    * DTO chứa ảnh chụp trạng thái hiện tại của một phiên đấu giá.
    */
@@ -590,6 +810,118 @@ public interface AuctionServiceGateway {
       obj.addProperty("currentLots", currentLots);
       obj.addProperty("status", status);
       return obj;
+    }
+  }
+
+  /** One seller-owned item and its complete, seller-validated auction history. */
+  record MySellingItem(
+      long itemId,
+      String name,
+      String description,
+      String category,
+      String location,
+      boolean isActive,
+      String createdAtUtc,
+      List<MySellingAuction> auctions) {
+
+    public MySellingItem {
+      auctions = List.copyOf(auctions);
+    }
+
+    public JsonObject toJson() {
+      JsonObject item = new JsonObject();
+      item.addProperty("itemId", itemId);
+      item.addProperty("name", name);
+      item.addProperty("description", description);
+      item.addProperty("category", category);
+      item.addProperty("location", location);
+      item.addProperty("isActive", isActive);
+      item.addProperty("createdAtUtc", createdAtUtc);
+      JsonArray auctionArray = new JsonArray();
+      auctions.forEach(auction -> auctionArray.add(auction.toJson()));
+      item.add("auctions", auctionArray);
+      return item;
+    }
+  }
+
+  /** Auction fields displayed in the seller inventory. */
+  record MySellingAuction(
+      long auctionId,
+      String status,
+      long startingPriceVnd,
+      String startTimeUtc,
+      String endTimeUtc,
+      Long sessionId) {
+
+    public JsonObject toJson() {
+      JsonObject auction = new JsonObject();
+      auction.addProperty("auctionId", auctionId);
+      auction.addProperty("status", status);
+      auction.addProperty("startingPriceVnd", startingPriceVnd);
+      auction.addProperty("startTimeUtc", startTimeUtc);
+      auction.addProperty("endTimeUtc", endTimeUtc);
+      auction.addProperty("sessionId", sessionId);
+      return auction;
+    }
+  }
+
+  /** Item data and timestamp returned for a favorite relationship. */
+  record MyFavoriteItem(
+      long itemId,
+      String name,
+      String description,
+      String category,
+      String location,
+      boolean isActive,
+      String createdAtUtc,
+      String favoritedAtUtc) {
+
+    public JsonObject toJson() {
+      JsonObject item = new JsonObject();
+      item.addProperty("itemId", itemId);
+      item.addProperty("name", name);
+      item.addProperty("description", description);
+      item.addProperty("category", category);
+      item.addProperty("location", location);
+      item.addProperty("isActive", isActive);
+      item.addProperty("createdAtUtc", createdAtUtc);
+      item.addProperty("favoritedAtUtc", favoritedAtUtc);
+      return item;
+    }
+  }
+
+  /** A finished auction won by the authenticated user, without bidder-history details. */
+  record MyWonLot(
+      long auctionId,
+      long itemId,
+      String status,
+      long winningAmountVnd,
+      String winningBidTimeUtc,
+      String startTimeUtc,
+      String endTimeUtc,
+      Long sessionId,
+      String itemName,
+      String description,
+      String category,
+      String location,
+      boolean isActive) {
+
+    public JsonObject toJson() {
+      JsonObject lot = new JsonObject();
+      lot.addProperty("auctionId", auctionId);
+      lot.addProperty("itemId", itemId);
+      lot.addProperty("status", status);
+      lot.addProperty("winningAmountVnd", winningAmountVnd);
+      lot.addProperty("winningBidTimeUtc", winningBidTimeUtc);
+      lot.addProperty("startTimeUtc", startTimeUtc);
+      lot.addProperty("endTimeUtc", endTimeUtc);
+      lot.addProperty("sessionId", sessionId);
+      lot.addProperty("itemName", itemName);
+      lot.addProperty("description", description);
+      lot.addProperty("category", category);
+      lot.addProperty("location", location);
+      lot.addProperty("isActive", isActive);
+      return lot;
     }
   }
 
@@ -790,6 +1122,7 @@ public interface AuctionServiceGateway {
    * @param displayName user display name
    * @param email registered email address
    * @param phone registered phone number
+   * @param avatarMediaId nullable uploaded avatar media ID
    * @param roles list of roles assigned to the user
    */
   record UserProfile(
@@ -798,7 +1131,19 @@ public interface AuctionServiceGateway {
       String displayName,
       String email,
       String phone,
+      Long avatarMediaId,
       List<String> roles) {
+
+    /** Retains source compatibility for profile snapshots created before avatar support. */
+    public UserProfile(
+        long userId,
+        String username,
+        String displayName,
+        String email,
+        String phone,
+        List<String> roles) {
+      this(userId, username, displayName, email, phone, null, roles);
+    }
 
     /** Normalizes the roles list to an unmodifiable copy. */
     public UserProfile {
@@ -808,7 +1153,7 @@ public interface AuctionServiceGateway {
     /**
      * Converts this profile into a JSON payload for {@code USER_PROFILE}.
      *
-     * @return JSON representation containing all six profile fields
+     * @return JSON representation of the profile, including a nullable avatar media ID
      */
     public JsonObject toJson() {
       JsonObject obj = new JsonObject();
@@ -817,6 +1162,7 @@ public interface AuctionServiceGateway {
       obj.addProperty("displayName", displayName);
       obj.addProperty("email", email);
       obj.addProperty("phone", phone);
+      obj.addProperty("avatarMediaId", avatarMediaId);
       JsonArray rolesArray = new JsonArray();
       for (String role : roles) {
         if (role != null && !role.isBlank()) {

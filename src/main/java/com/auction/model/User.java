@@ -16,6 +16,7 @@ public class User {
   private String phone;
   private final String passwordHash;
   private String displayName;
+  private Long avatarMediaId;
   private final Instant createdAtUtc;
   private boolean isActive;
   private Set<Role> roles;
@@ -178,6 +179,10 @@ public class User {
     return displayName;
   }
 
+  public Long getAvatarMediaId() {
+    return avatarMediaId;
+  }
+
   public Instant getCreatedAtUtc() {
     return createdAtUtc;
   }
@@ -205,6 +210,18 @@ public class User {
   public void setDisplayName(String displayName) {
     this.displayName =
         Objects.requireNonNull(displayName, "displayName");
+  }
+
+  /**
+   * Assigns the uploaded avatar media ID.
+   *
+   * @param avatarMediaId nullable positive media ID
+   */
+  public void setAvatarMediaId(Long avatarMediaId) {
+    if (avatarMediaId != null && avatarMediaId <= 0) {
+      throw new IllegalArgumentException("Avatar media id must be positive");
+    }
+    this.avatarMediaId = avatarMediaId;
   }
 
   /**

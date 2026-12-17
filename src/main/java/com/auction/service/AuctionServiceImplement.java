@@ -2,22 +2,35 @@ package com.auction.service;
 
 import com.auction.database.AuctionDAO;
 import com.auction.database.BidDAO;
+import com.auction.database.ConnectionProvider;
+import com.auction.database.FavoriteDAO;
 import com.auction.database.ItemDAO;
+import com.auction.database.ItemMediaDAO;
+import com.auction.database.ListingSubmissionDAO;
+import com.auction.database.MediaDAO;
 import com.auction.database.SessionDAO;
 import com.auction.enums.AuctionStatus;
+import com.auction.enums.ItemType;
 import com.auction.exceptions.AuctionClosedException;
 import com.auction.exceptions.InvalidBidException;
+import com.auction.factory.ItemFactory;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
 import com.auction.model.Item;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -39,6 +52,11 @@ public class AuctionServiceImplement implements AuctionService {
   private final AuctionDAO auctionDao;
   private final BidDAO bidDao;
   private final ItemDAO itemDao;
+  private final FavoriteDAO favoriteDao;
+  private final ConnectionProvider connectionProvider;
+  private final MediaDAO mediaDao;
+  private final ItemMediaDAO itemMediaDao;
+  private final ListingSubmissionDAO listingSubmissionDao;
   private final Map<Long, Auction> auctionCache = new ConcurrentHashMap<>();
 
   // CONSTRUCTORS
@@ -49,7 +67,12 @@ public class AuctionServiceImplement implements AuctionService {
     this.auctionDao = null;
     this.bidDao = null;
     this.itemDao = null;
+    this.favoriteDao = null;
     this.sessionDao = null;
+    this.connectionProvider = null;
+    this.mediaDao = null;
+    this.itemMediaDao = null;
+    this.listingSubmissionDao = null;
   }
 
   /**
@@ -63,7 +86,12 @@ public class AuctionServiceImplement implements AuctionService {
     this.auctionDao = Objects.requireNonNull(auctionDao, "auctionDao");
     this.bidDao = Objects.requireNonNull(bidDao, "bidDao");
     this.itemDao = null;
+    this.favoriteDao = null;
     this.sessionDao = null;
+    this.connectionProvider = null;
+    this.mediaDao = null;
+    this.itemMediaDao = null;
+    this.listingSubmissionDao = null;
   }
 
   /**
@@ -77,7 +105,30 @@ public class AuctionServiceImplement implements AuctionService {
     this.auctionDao = Objects.requireNonNull(auctionDao, "auctionDao");
     this.bidDao = Objects.requireNonNull(bidDao, "bidDao");
     this.itemDao = Objects.requireNonNull(itemDao, "itemDao");
+    this.favoriteDao = null;
     this.sessionDao = null;
+    this.connectionProvider = null;
+    this.mediaDao = null;
+    this.itemMediaDao = null;
+    this.listingSubmissionDao = null;
+  }
+
+  /** Initializes the service with optional session and required favorite persistence. */
+  public AuctionServiceImplement(
+      AuctionDAO auctionDao,
+      BidDAO bidDao,
+      ItemDAO itemDao,
+      SessionDAO sessionDao,
+      FavoriteDAO favoriteDao) {
+    this.auctionDao = Objects.requireNonNull(auctionDao, "auctionDao");
+    this.bidDao = Objects.requireNonNull(bidDao, "bidDao");
+    this.itemDao = Objects.requireNonNull(itemDao, "itemDao");
+    this.favoriteDao = Objects.requireNonNull(favoriteDao, "favoriteDao");
+    this.sessionDao = sessionDao;
+    this.connectionProvider = null;
+    this.mediaDao = null;
+    this.itemMediaDao = null;
+    this.listingSubmissionDao = null;
   }
 
   /**
@@ -96,7 +147,35 @@ public class AuctionServiceImplement implements AuctionService {
     this.auctionDao = Objects.requireNonNull(auctionDao, "auctionDao");
     this.bidDao = Objects.requireNonNull(bidDao, "bidDao");
     this.itemDao = Objects.requireNonNull(itemDao, "itemDao");
+    this.favoriteDao = null;
     this.sessionDao = Objects.requireNonNull(sessionDao, "sessionDao");
+    this.connectionProvider = null;
+    this.mediaDao = null;
+    this.itemMediaDao = null;
+    this.listingSubmissionDao = null;
+  }
+
+  /** Initializes all persistence required by atomic listing creation. */
+  public AuctionServiceImplement(
+      AuctionDAO auctionDao,
+      BidDAO bidDao,
+      ItemDAO itemDao,
+      SessionDAO sessionDao,
+      FavoriteDAO favoriteDao,
+      ConnectionProvider connectionProvider,
+      MediaDAO mediaDao,
+      ItemMediaDAO itemMediaDao,
+      ListingSubmissionDAO listingSubmissionDao) {
+    this.auctionDao = Objects.requireNonNull(auctionDao, "auctionDao");
+    this.bidDao = Objects.requireNonNull(bidDao, "bidDao");
+    this.itemDao = Objects.requireNonNull(itemDao, "itemDao");
+    this.sessionDao = Objects.requireNonNull(sessionDao, "sessionDao");
+    this.favoriteDao = Objects.requireNonNull(favoriteDao, "favoriteDao");
+    this.connectionProvider = Objects.requireNonNull(connectionProvider, "connectionProvider");
+    this.mediaDao = Objects.requireNonNull(mediaDao, "mediaDao");
+    this.itemMediaDao = Objects.requireNonNull(itemMediaDao, "itemMediaDao");
+    this.listingSubmissionDao =
+        Objects.requireNonNull(listingSubmissionDao, "listingSubmissionDao");
   }
 
   @Override
@@ -164,8 +243,7 @@ public class AuctionServiceImplement implements AuctionService {
 
     try {
       return auction.getBids().stream()
-          .max(Comparator.comparing(Bid::getAmount)
-              .thenComparing(Bid::getTimestamp, Comparator.reverseOrder()))
+          .min(BidDAO.highestBidOrder())
           .orElse(null);
     } finally {
       lock.unlock();
@@ -318,6 +396,102 @@ public class AuctionServiceImplement implements AuctionService {
     }
   }
 
+  @Override
+  public List<SellerInventoryItem> listSellerInventory(long ownerId) {
+    if (ownerId <= 0) {
+      throw new IllegalArgumentException("Owner ID must be positive");
+    }
+    if (itemDao == null || auctionDao == null) {
+      throw new IllegalStateException("Seller inventory persistence is not configured");
+    }
+
+    try {
+      List<Item> items = itemDao.findByOwnerId(ownerId);
+      if (items.isEmpty()) {
+        return List.of();
+      }
+
+      Map<Long, List<Auction>> auctionsByItem = new HashMap<>();
+      for (Auction auction : auctionDao.findBySellerId(ownerId)) {
+        if (Objects.equals(auction.getSellerId(), ownerId)) {
+          auctionsByItem.computeIfAbsent(auction.getItemId(), ignored -> new ArrayList<>())
+              .add(auction);
+        }
+      }
+      return items.stream()
+          .map(item -> new SellerInventoryItem(
+              item, auctionsByItem.getOrDefault(item.getId(), List.of())))
+          .toList();
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to load seller inventory", e);
+    }
+  }
+
+  @Override
+  public boolean addFavorite(long userId, long itemId) {
+    if (favoriteDao == null) {
+      throw new IllegalStateException("Favorite persistence is not configured");
+    }
+    try {
+      return favoriteDao.addFavorite(userId, itemId);
+    } catch (FavoriteDAO.ItemNotFoundException e) {
+      throw new ItemNotFoundException(itemId);
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to add favorite", e);
+    }
+  }
+
+  @Override
+  public boolean removeFavorite(long userId, long itemId) {
+    if (favoriteDao == null) {
+      throw new IllegalStateException("Favorite persistence is not configured");
+    }
+    try {
+      return favoriteDao.removeFavorite(userId, itemId);
+    } catch (FavoriteDAO.ItemNotFoundException e) {
+      throw new ItemNotFoundException(itemId);
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to remove favorite", e);
+    }
+  }
+
+  @Override
+  public List<FavoriteEntry> listFavorites(long userId) {
+    if (favoriteDao == null) {
+      throw new IllegalStateException("Favorite persistence is not configured");
+    }
+    try {
+      return favoriteDao.findFavoritesByUserId(userId).stream()
+          .map(favorite -> new FavoriteEntry(
+              favorite.item(), favorite.favoritedAtUtc()))
+          .toList();
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to list favorites", e);
+    }
+  }
+
+  @Override
+  public List<WonLotEntry> listWonLots(long bidderId) {
+    if (bidderId <= 0) {
+      throw new IllegalArgumentException("Bidder ID must be positive");
+    }
+    if (auctionDao == null) {
+      throw new IllegalStateException("Won-lot persistence is not configured");
+    }
+
+    try {
+      return auctionDao.findWonLotsByBidderId(bidderId).stream()
+          .map(wonLot -> new WonLotEntry(
+              wonLot.auction(),
+              wonLot.item(),
+              wonLot.winningBid().getAmount(),
+              wonLot.winningBid().getTimestamp()))
+          .toList();
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to load won lots", e);
+    }
+  }
+
   /**
    * Tìm thông tin sản phẩm theo mã định danh để phục vụ hiển thị danh sách phiên đấu giá.
    *
@@ -354,6 +528,320 @@ public class AuctionServiceImplement implements AuctionService {
       return item;
     } catch (SQLException e) {
       throw new IllegalStateException("Failed to create item: " + e.getMessage(), e);
+    }
+  }
+
+  @Override
+  public ListingResult createListing(long sellerId, ListingCommand command) {
+    if (connectionProvider == null
+        || mediaDao == null
+        || itemMediaDao == null
+        || listingSubmissionDao == null) {
+      throw new IllegalStateException("Atomic listing persistence is not configured");
+    }
+    ListingCommand normalized = normalizeListingCommand(sellerId, command);
+    String fingerprint = fingerprint(normalized);
+
+    Long sessionId = normalized.sessionId();
+    ReentrantLock sessionLock = sessionId == null
+        ? null
+        : sessionLocks.computeIfAbsent(sessionId, ignored -> new ReentrantLock());
+    if (sessionLock != null) {
+      sessionLock.lock();
+    }
+    try {
+      SQLException lastBusyFailure = null;
+      for (int attempt = 0; attempt < 3; attempt++) {
+        try {
+          return createListingAttempt(sellerId, normalized, fingerprint);
+        } catch (SQLException failure) {
+          if (!isSqliteBusy(failure) || attempt == 2) {
+            throw new IllegalStateException("Atomic listing creation failed.", failure);
+          }
+          lastBusyFailure = failure;
+          try {
+            Thread.sleep(25L * (attempt + 1));
+          } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(
+                "Atomic listing creation was interrupted.", interrupted);
+          }
+        }
+      }
+      throw new IllegalStateException("Atomic listing creation failed.", lastBusyFailure);
+    } finally {
+      if (sessionLock != null) {
+        sessionLock.unlock();
+      }
+    }
+  }
+
+  private ListingResult createListingAttempt(
+      long sellerId, ListingCommand command, String fingerprint) throws SQLException {
+    try (Connection connection = connectionProvider.getConnection()) {
+      connection.setAutoCommit(false);
+      boolean committed = false;
+      try {
+        String now = Instant.now().toString();
+        boolean claimed = listingSubmissionDao.insertClaim(
+            connection,
+            sellerId,
+            command.submissionId(),
+            fingerprint,
+            now);
+
+        if (!claimed) {
+          ListingSubmissionDAO.SubmissionRecord existing =
+              listingSubmissionDao.find(connection, sellerId, command.submissionId())
+                  .orElseThrow(() -> new SQLException("Listing submission claim disappeared"));
+          if (!MessageDigest.isEqual(
+              existing.payloadSha256().getBytes(java.nio.charset.StandardCharsets.US_ASCII),
+              fingerprint.getBytes(java.nio.charset.StandardCharsets.US_ASCII))) {
+            throw new ListingConflictException();
+          }
+          if (existing.itemId() == null || existing.auctionId() == null) {
+            throw new SQLException("Committed listing submission is incomplete");
+          }
+          final Item item = itemDao.findById(connection, existing.itemId())
+              .orElseThrow(() -> new SQLException("Listing item is missing"));
+          Auction auction = auctionDao.findById(connection, existing.auctionId())
+              .orElseThrow(() -> new SQLException("Listing auction is missing"));
+          auction.loadBidHistory(bidDao.findByAuctionId(connection, existing.auctionId()));
+          connection.commit();
+          committed = true;
+          return cacheListing(command.submissionId(), item, auction);
+        }
+
+        validateSessionForListing(connection, sellerId, command);
+        if (!mediaDao.areReadyAndOwnedBy(connection, sellerId, command.mediaIds())) {
+          throw new IllegalArgumentException(
+              "Every gallery image must be READY and owned by the authenticated seller.");
+        }
+
+        Item item = ItemFactory.createItem(
+            null,
+            command.name(),
+            sellerId,
+            command.description(),
+            command.category(),
+            Instant.now(),
+            true,
+            command.location(),
+            null);
+        long itemId = itemDao.insert(connection, item);
+        itemMediaDao.insertOrderedGallery(
+            connection, itemId, command.mediaIds(), command.coverMediaId());
+
+        Auction auction = new Auction(
+            null,
+            itemId,
+            sellerId,
+            command.startingPrice(),
+            command.startTimeUtc(),
+            command.endTimeUtc(),
+            AuctionStatus.OPEN,
+            command.sessionId());
+        long auctionId = auctionDao.insert(connection, auction, command.sessionId());
+        listingSubmissionDao.complete(
+            connection,
+            sellerId,
+            command.submissionId(),
+            itemId,
+            auctionId);
+
+        connection.commit();
+        committed = true;
+        item.setItemId(itemId);
+        auction.setSessionId(command.sessionId());
+        auction.assignGeneratedId(auctionId);
+        return cacheListing(command.submissionId(), item, auction);
+      } catch (SQLException | RuntimeException failure) {
+        if (!committed) {
+          rollback(connection, failure);
+        }
+        throw failure;
+      }
+    }
+  }
+
+  private ListingResult cacheListing(String submissionId, Item item, Auction auction) {
+    ReentrantLock lock = lockFor(auction.getId());
+    lock.lock();
+    try {
+      Auction existing = auctionCache.putIfAbsent(auction.getId(), auction);
+      Auction managed = existing == null ? auction : existing;
+      return new ListingResult(submissionId, item, managed);
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  private void validateSessionForListing(
+      Connection connection, long sellerId, ListingCommand command) throws SQLException {
+    if (sellerId <= 0) {
+      throw new IllegalArgumentException("Authenticated seller ID must be positive.");
+    }
+    if (command.sessionId() == null) {
+      if (!command.endTimeUtc().isAfter(command.startTimeUtc())) {
+        throw new IllegalArgumentException("endTimeUtc must be after startTimeUtc");
+      }
+      return;
+    }
+    if (sessionDao == null) {
+      throw new IllegalStateException("SessionDAO is not configured.");
+    }
+    SessionDAO.AuctionSession session = sessionDao.findById(connection, command.sessionId())
+        .orElseThrow(() -> new IllegalArgumentException("Auction session was not found."));
+    if (!"OPEN".equalsIgnoreCase(session.status())) {
+      throw new IllegalStateException("Auction session is not open.");
+    }
+    Instant now = Instant.now();
+    if (!now.isBefore(session.submissionDeadlineUtc())
+        || !now.isBefore(session.startTimeUtc())) {
+      throw new IllegalStateException("Auction session submission deadline has passed.");
+    }
+    if (!session.category().equalsIgnoreCase(command.category().name())) {
+      throw new IllegalArgumentException("Item category does not match auction session.");
+    }
+    if (!session.startTimeUtc().equals(command.startTimeUtc())
+        || !session.endTimeUtc().equals(command.endTimeUtc())) {
+      throw new IllegalArgumentException("Auction schedule must match auction session.");
+    }
+    int capacity = session.maxLots() == null ? DEFAULT_MAX_LOTS : session.maxLots();
+    if (auctionDao.countBySessionId(connection, command.sessionId()) >= capacity) {
+      throw new IllegalStateException("Auction session is full.");
+    }
+  }
+
+  private static ListingCommand normalizeListingCommand(long sellerId, ListingCommand command) {
+    if (sellerId <= 0 || command == null) {
+      throw new IllegalArgumentException("Authenticated seller and listing are required.");
+    }
+    String submissionId;
+    try {
+      UUID parsed = UUID.fromString(command.submissionId());
+      submissionId = parsed.toString();
+      if (!submissionId.equalsIgnoreCase(command.submissionId())) {
+        throw new IllegalArgumentException("submissionId must be a UUID.");
+      }
+    } catch (NullPointerException | IllegalArgumentException invalidId) {
+      throw new IllegalArgumentException("submissionId must be a UUID.", invalidId);
+    }
+    final String name = requiredTrimmed(command.name(), "name", 160);
+    final String description = optionalTrimmed(command.description(), "description", 4_000);
+    final String location = optionalTrimmed(command.location(), "location", 250);
+    if (command.category() == null
+        || command.mediaIds() == null
+        || command.mediaIds().size() < 3
+        || command.mediaIds().size() > 6
+        || command.startTimeUtc() == null
+        || command.endTimeUtc() == null
+        || command.startingPrice() < 0
+        || (command.sessionId() != null && command.sessionId() <= 0)
+        || !command.endTimeUtc().isAfter(command.startTimeUtc())) {
+      throw new IllegalArgumentException("Listing fields are invalid.");
+    }
+    Set<Long> uniqueMediaIds = new HashSet<>();
+    for (Long mediaId : command.mediaIds()) {
+      if (mediaId == null || mediaId <= 0 || !uniqueMediaIds.add(mediaId)) {
+        throw new IllegalArgumentException("Gallery media IDs must be unique positive IDs.");
+      }
+    }
+    if (!uniqueMediaIds.contains(command.coverMediaId())) {
+      throw new IllegalArgumentException("Cover media ID must be in the gallery.");
+    }
+    return new ListingCommand(
+        submissionId,
+        name,
+        description,
+        command.category(),
+        location,
+        command.mediaIds(),
+        command.coverMediaId(),
+        command.startingPrice(),
+        command.startTimeUtc(),
+        command.endTimeUtc(),
+        command.sessionId());
+  }
+
+  private static String requiredTrimmed(String value, String field, int maxLength) {
+    if (value == null || value.isBlank()) {
+      throw new IllegalArgumentException(field + " must not be blank.");
+    }
+    String normalized = value.trim();
+    if (normalized.length() > maxLength) {
+      throw new IllegalArgumentException(field + " exceeds the maximum length.");
+    }
+    return normalized;
+  }
+
+  private static String optionalTrimmed(String value, String field, int maxLength) {
+    if (value == null || value.isBlank()) {
+      return null;
+    }
+    String normalized = value.trim();
+    if (normalized.length() > maxLength) {
+      throw new IllegalArgumentException(field + " exceeds the maximum length.");
+    }
+    return normalized;
+  }
+
+  private static String fingerprint(ListingCommand command) {
+    try {
+      java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+      try (java.io.DataOutputStream output = new java.io.DataOutputStream(bytes)) {
+        output.writeUTF(command.name());
+        writeNullableString(output, command.description());
+        output.writeUTF(command.category().name());
+        writeNullableString(output, command.location());
+        output.writeLong(command.startingPrice());
+        output.writeUTF(command.startTimeUtc().toString());
+        output.writeUTF(command.endTimeUtc().toString());
+        output.writeBoolean(command.sessionId() != null);
+        if (command.sessionId() != null) {
+          output.writeLong(command.sessionId());
+        }
+        output.writeInt(command.mediaIds().size());
+        for (Long mediaId : command.mediaIds()) {
+          output.writeLong(mediaId);
+        }
+        output.writeLong(command.coverMediaId());
+      }
+      byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray());
+      return java.util.HexFormat.of().formatHex(digest);
+    } catch (java.io.IOException | NoSuchAlgorithmException impossible) {
+      throw new IllegalStateException("Unable to fingerprint listing.", impossible);
+    }
+  }
+
+  private static void writeNullableString(
+      java.io.DataOutputStream output, String value) throws java.io.IOException {
+    output.writeBoolean(value != null);
+    if (value != null) {
+      output.writeUTF(value);
+    }
+  }
+
+  private static boolean isSqliteBusy(SQLException failure) {
+    for (SQLException current = failure; current != null; current = current.getNextException()) {
+      int primaryCode = current.getErrorCode() & 0xff;
+      String message = current.getMessage() == null
+          ? ""
+          : current.getMessage().toLowerCase(java.util.Locale.ROOT);
+      if (primaryCode == 5 || primaryCode == 6
+          || message.contains("database is locked")
+          || message.contains("database is busy")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static void rollback(Connection connection, Throwable failure) {
+    try {
+      connection.rollback();
+    } catch (SQLException rollbackFailure) {
+      failure.addSuppressed(rollbackFailure);
     }
   }
 

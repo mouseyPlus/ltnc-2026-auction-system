@@ -1,11 +1,16 @@
 package com.auction.service;
 
 import com.auction.database.SessionDAO;
+import com.auction.enums.ItemType;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
 import com.auction.model.Item;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** Định nghĩa các nghiệp vụ cốt lõi quản lý phiên đấu giá và lượt đặt giá. */
 public interface AuctionService {
@@ -40,6 +45,11 @@ public interface AuctionService {
    */
   void createAuction(Auction auction);
 
+  /** Creates an item, its media gallery, and its auction atomically and idempotently. */
+  default ListingResult createListing(long sellerId, ListingCommand command) {
+    throw new UnsupportedOperationException("Atomic listing creation is not supported");
+  }
+
   /**
    * Tìm phiên đấu giá theo mã định danh.
    *
@@ -55,6 +65,36 @@ public interface AuctionService {
    */
   default List<Auction> getAllAuctions() {
     return List.of();
+  }
+
+  /**
+   * Lists every item owned by a seller with its auction history.
+   *
+   * @param ownerId authenticated seller user ID
+   * @return owned inventory with zero or more seller-owned auctions per item
+   */
+  default List<SellerInventoryItem> listSellerInventory(long ownerId) {
+    throw new UnsupportedOperationException("Seller inventory is not supported");
+  }
+
+  /** Adds an item to a user's favorites; returns false when it was already saved. */
+  default boolean addFavorite(long userId, long itemId) {
+    throw new UnsupportedOperationException("Favorites are not supported");
+  }
+
+  /** Removes an item from a user's favorites; returns false when it was not saved. */
+  default boolean removeFavorite(long userId, long itemId) {
+    throw new UnsupportedOperationException("Favorites are not supported");
+  }
+
+  /** Lists the current items saved by a user, including inactive items. */
+  default List<FavoriteEntry> listFavorites(long userId) {
+    throw new UnsupportedOperationException("Favorites are not supported");
+  }
+
+  /** Lists finished auctions won by the supplied authenticated user. */
+  default List<WonLotEntry> listWonLots(long bidderId) {
+    throw new UnsupportedOperationException("Won lots are not supported");
   }
 
   /**
@@ -93,6 +133,36 @@ public interface AuctionService {
    */
   default Item createItem(Item item) {
     throw new UnsupportedOperationException("createItem is not supported!!!");
+  }
+
+  /** Normalized fields for one logical listing submission. */
+  record ListingCommand(
+      String submissionId,
+      String name,
+      String description,
+      ItemType category,
+      String location,
+      List<Long> mediaIds,
+      long coverMediaId,
+      long startingPrice,
+      Instant startTimeUtc,
+      Instant endTimeUtc,
+      Long sessionId) {
+    public ListingCommand {
+      mediaIds = mediaIds == null
+          ? null
+          : Collections.unmodifiableList(new ArrayList<>(mediaIds));
+    }
+  }
+
+  /** Persisted models returned by the composite listing operation. */
+  record ListingResult(String submissionId, Item item, Auction auction) {}
+
+  /** Raised when a submission key is reused for different effective data. */
+  final class ListingConflictException extends RuntimeException {
+    public ListingConflictException() {
+      super("submissionId was already used for a different listing payload");
+    }
   }
 
   /**
@@ -147,6 +217,39 @@ public interface AuctionService {
      * @param committedPrice mức giá đã chốt tại thời điểm commit
      */
     void onBidCommitted(Auction auction, Bid bid, long committedPrice);
+  }
+
+  /** One seller-owned item and its associated auction history. */
+  record SellerInventoryItem(Item item, List<Auction> auctions) {
+    public SellerInventoryItem {
+      Objects.requireNonNull(item, "item");
+      auctions = List.copyOf(auctions);
+    }
+  }
+
+  /** One favorited item and its original favorite timestamp. */
+  record FavoriteEntry(Item item, String favoritedAtUtc) {
+    public FavoriteEntry {
+      Objects.requireNonNull(item, "item");
+      Objects.requireNonNull(favoritedAtUtc, "favoritedAtUtc");
+    }
+  }
+
+  /** A finished auction won by the supplied user, with its winning bid summary. */
+  record WonLotEntry(
+      Auction auction, Item item, long winningAmountVnd, Instant winningBidTimeUtc) {
+    public WonLotEntry {
+      Objects.requireNonNull(auction, "auction");
+      Objects.requireNonNull(item, "item");
+      Objects.requireNonNull(winningBidTimeUtc, "winningBidTimeUtc");
+    }
+  }
+
+  /** Indicates that a favorite operation referenced a missing item. */
+  final class ItemNotFoundException extends IllegalArgumentException {
+    public ItemNotFoundException(long itemId) {
+      super("Item " + itemId + " does not exist.");
+    }
   }
 
   /**

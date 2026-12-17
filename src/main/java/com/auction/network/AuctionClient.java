@@ -1,9 +1,21 @@
 package com.auction.network;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Socket;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -17,6 +29,9 @@ import java.util.function.Consumer;
 
 /** Client kết nối TCP tới server đấu giá, hỗ trợ gửi tin và nhận sự kiện bất đồng bộ. */
 public class AuctionClient implements AutoCloseable {
+  private static final long MEDIA_REQUEST_TIMEOUT_SECONDS = 30;
+  private static final int MEDIA_CHUNK_BYTES = 24 * 1024;
+
   private final MessageCodec codec = new MessageCodec();
   private final AtomicLong requestCounter = new AtomicLong(0);
   private final Map<String, CompletableFuture<AuctionMessage>> pendingRequests
@@ -110,6 +125,799 @@ public class AuctionClient implements AutoCloseable {
       return future.get(timeout, unit);
     } finally {
       pendingRequests.remove(requestId);
+    }
+  }
+
+  /**
+   * Retrieves the authenticated seller's complete inventory and auction history.
+   *
+   * @return owned items, including items without auction records
+   * @throws IOException if the request fails or the response is malformed
+   * @throws InterruptedException if interrupted while waiting
+   * @throws TimeoutException if the server does not respond
+   */
+  public List<MySellingItem> listMySelling()
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response =
+        sendMediaRequest(
+            AuctionMessage.listMySelling(nextRequestId()), MessageType.MY_SELLING_LIST);
+    try {
+      JsonArray itemArray = response.getPayload().getAsJsonArray("items");
+      List<MySellingItem> result = new ArrayList<>(itemArray.size());
+      for (JsonElement element : itemArray) {
+        JsonObject item = element.getAsJsonObject();
+        JsonArray auctionArray = item.getAsJsonArray("auctions");
+        List<MySellingAuction> auctions = new ArrayList<>(auctionArray.size());
+        for (JsonElement auctionElement : auctionArray) {
+          JsonObject auction = auctionElement.getAsJsonObject();
+          auctions.add(new MySellingAuction(
+              auction.get("auctionId").getAsLong(),
+              auction.get("status").getAsString(),
+              auction.get("startingPriceVnd").getAsLong(),
+              auction.get("startTimeUtc").getAsString(),
+              auction.get("endTimeUtc").getAsString(),
+              auction.get("sessionId").isJsonNull()
+                  ? null
+                  : auction.get("sessionId").getAsLong()));
+        }
+        result.add(new MySellingItem(
+            item.get("itemId").getAsLong(),
+            item.get("name").getAsString(),
+            item.get("description").isJsonNull()
+                ? null
+                : item.get("description").getAsString(),
+            item.get("category").getAsString(),
+            item.get("location").isJsonNull()
+                ? null
+                : item.get("location").getAsString(),
+            item.get("isActive").getAsBoolean(),
+            item.get("createdAtUtc").getAsString(),
+            auctions));
+      }
+      return List.copyOf(result);
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid seller inventory response.",
+          malformedResponse);
+    }
+  }
+
+  /** Adds an item to the authenticated user's favorites. */
+  public boolean addFavorite(long itemId)
+      throws IOException, InterruptedException, TimeoutException {
+    validateFavoriteItemId(itemId);
+    AuctionMessage response = sendFavoriteRequest(
+        AuctionMessage.addFavorite(nextRequestId(), itemId), MessageType.FAVORITE_ADDED);
+    try {
+      if (response.getPayload().get("itemId").getAsLong() != itemId) {
+        throw new IOException("Server returned a favorite response for another item.");
+      }
+      return response.getPayload().get("added").getAsBoolean();
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid add-favorite response.",
+          malformedResponse);
+    }
+  }
+
+  /** Removes an item from the authenticated user's favorites. */
+  public boolean removeFavorite(long itemId)
+      throws IOException, InterruptedException, TimeoutException {
+    validateFavoriteItemId(itemId);
+    AuctionMessage response = sendFavoriteRequest(
+        AuctionMessage.removeFavorite(nextRequestId(), itemId), MessageType.FAVORITE_REMOVED);
+    try {
+      if (response.getPayload().get("itemId").getAsLong() != itemId) {
+        throw new IOException("Server returned a favorite response for another item.");
+      }
+      return response.getPayload().get("removed").getAsBoolean();
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid remove-favorite response.",
+          malformedResponse);
+    }
+  }
+
+  /** Lists the authenticated user's saved items in server-defined deterministic order. */
+  public List<MyFavoriteItem> listMyFavorites()
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response = sendFavoriteRequest(
+        AuctionMessage.listMyFavorites(nextRequestId()), MessageType.MY_FAVORITES_LIST);
+    try {
+      JsonArray itemArray = response.getPayload().getAsJsonArray("items");
+      List<MyFavoriteItem> favorites = new ArrayList<>(itemArray.size());
+      for (JsonElement element : itemArray) {
+        JsonObject item = element.getAsJsonObject();
+        favorites.add(new MyFavoriteItem(
+            item.get("itemId").getAsLong(),
+            item.get("name").getAsString(),
+            item.get("description").isJsonNull() ? null : item.get("description").getAsString(),
+            item.get("category").getAsString(),
+            item.get("location").isJsonNull() ? null : item.get("location").getAsString(),
+            item.get("isActive").getAsBoolean(),
+            item.get("createdAtUtc").getAsString(),
+            item.get("favoritedAtUtc").getAsString()));
+      }
+      return List.copyOf(favorites);
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid favorites response.",
+          malformedResponse);
+    }
+  }
+
+  /** Lists the authenticated user's finished auctions won by their bids. */
+  public List<MyWonLot> listMyWonLots()
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response = sendWonLotsRequest(
+        AuctionMessage.listMyWonLots(nextRequestId()), MessageType.MY_WON_LOTS_LIST);
+    try {
+      JsonArray lotsArray = response.getPayload().getAsJsonArray("items");
+      List<MyWonLot> wonLots = new ArrayList<>(lotsArray.size());
+      for (JsonElement element : lotsArray) {
+        JsonObject lot = element.getAsJsonObject();
+        wonLots.add(new MyWonLot(
+            lot.get("auctionId").getAsLong(),
+            lot.get("itemId").getAsLong(),
+            lot.get("status").getAsString(),
+            lot.get("winningAmountVnd").getAsLong(),
+            lot.get("winningBidTimeUtc").getAsString(),
+            lot.get("startTimeUtc").getAsString(),
+            lot.get("endTimeUtc").getAsString(),
+            lot.get("sessionId").isJsonNull() ? null : lot.get("sessionId").getAsLong(),
+            lot.get("itemName").getAsString(),
+            lot.get("description").isJsonNull() ? null : lot.get("description").getAsString(),
+            lot.get("category").getAsString(),
+            lot.get("location").isJsonNull() ? null : lot.get("location").getAsString(),
+            lot.get("isActive").getAsBoolean()));
+      }
+      return List.copyOf(wonLots);
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid won-lots response.", malformedResponse);
+    }
+  }
+
+  /**
+   * Creates an item, its uploaded-media gallery, and its auction atomically.
+   *
+   * <p>The caller must retain and reuse {@code submissionId} when retrying after a timeout.
+   * This key is independent from the per-request TCP correlation ID.</p>
+   */
+  public AuctionServiceGateway.ListingSnapshot createListing(
+      String submissionId,
+      String name,
+      String description,
+      String category,
+      String location,
+      List<Long> mediaIds,
+      long coverMediaId,
+      long startingPrice,
+      Instant startTimeUtc,
+      Instant endTimeUtc,
+      Long sessionId)
+      throws IOException, InterruptedException, TimeoutException {
+    Objects.requireNonNull(submissionId, "submissionId");
+    Objects.requireNonNull(startTimeUtc, "startTimeUtc");
+    Objects.requireNonNull(endTimeUtc, "endTimeUtc");
+    AuctionMessage response = sendListingRequest(
+        AuctionMessage.createListing(
+            nextRequestId(),
+            submissionId,
+            name,
+            description,
+            category,
+            location,
+            mediaIds,
+            coverMediaId,
+            startingPrice,
+            startTimeUtc.toString(),
+            endTimeUtc.toString(),
+            sessionId),
+        MessageType.LISTING_CREATED);
+
+    try {
+      JsonObject payload = response.getPayload();
+      JsonObject itemJson = payload.getAsJsonObject("item");
+      JsonObject auctionJson = payload.getAsJsonObject("auction");
+      AuctionServiceGateway.ItemSnapshot item = new AuctionServiceGateway.ItemSnapshot(
+          itemJson.get("itemId").getAsLong(),
+          itemJson.get("ownerId").getAsLong(),
+          itemJson.get("name").getAsString(),
+          nullableString(itemJson, "description"),
+          itemJson.get("category").getAsString(),
+          nullableString(itemJson, "location"),
+          nullableString(itemJson, "imagePath"),
+          nullableString(itemJson, "ownerName"),
+          nullableString(itemJson, "ownerEmail"),
+          nullableString(itemJson, "ownerPhone"),
+          itemJson.get("createdAtUtc").getAsString(),
+          itemJson.get("active").getAsBoolean());
+      JsonElement highestBidder = auctionJson.get("highestBidderId");
+      JsonElement session = auctionJson.get("sessionId");
+      AuctionServiceGateway.AuctionSnapshot auction =
+          new AuctionServiceGateway.AuctionSnapshot(
+              auctionJson.get("auctionId").getAsLong(),
+              auctionJson.get("itemId").getAsLong(),
+              auctionJson.get("sellerId").getAsLong(),
+              auctionJson.get("startingPrice").getAsLong(),
+              auctionJson.get("currentPrice").getAsLong(),
+              auctionJson.get("status").getAsString(),
+              auctionJson.get("startTimeUtc").getAsString(),
+              auctionJson.get("endTimeUtc").getAsString(),
+              auctionJson.get("bidCount").getAsInt(),
+              highestBidder == null || highestBidder.isJsonNull()
+                  ? null
+                  : highestBidder.getAsLong(),
+              session == null || session.isJsonNull() ? null : session.getAsLong());
+      String responseSubmissionId = payload.get("submissionId").getAsString();
+      if (!submissionId.equalsIgnoreCase(responseSubmissionId)
+          || payload.get("itemId").getAsLong() != item.itemId()
+          || payload.get("auctionId").getAsLong() != auction.auctionId()) {
+        throw new IOException("Server returned inconsistent listing identifiers.");
+      }
+      return new AuctionServiceGateway.ListingSnapshot(responseSubmissionId, item, auction);
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException(
+          "Server returned an invalid listing-creation response.", malformedResponse);
+    }
+  }
+
+  private AuctionMessage sendListingRequest(
+      AuctionMessage request, MessageType expectedType)
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response;
+    try {
+      response = sendAndAwait(request, MEDIA_REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    } catch (ExecutionException failedRequest) {
+      Throwable cause = failedRequest.getCause();
+      if (cause instanceof IOException ioFailure) {
+        throw ioFailure;
+      }
+      throw new IOException("Listing creation request failed.", cause);
+    }
+    if (response.getType() == MessageType.ERROR) {
+      String code = response.getPayload().has("code")
+          ? response.getPayload().get("code").getAsString()
+          : AuctionMessage.ERR_INTERNAL_ERROR;
+      String message = response.getPayload().has("message")
+          ? response.getPayload().get("message").getAsString()
+          : "Listing creation failed.";
+      throw new ListingCreationException(code, message);
+    }
+    if (response.getType() != expectedType) {
+      throw new IOException("Server returned an unexpected listing response.");
+    }
+    return response;
+  }
+
+  private static String nullableString(JsonObject object, String field) {
+    JsonElement value = object.get(field);
+    return value == null || value.isJsonNull() ? null : value.getAsString();
+  }
+
+  private AuctionMessage sendWonLotsRequest(
+      AuctionMessage request, MessageType expectedType)
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response;
+    try {
+      response = sendAndAwait(request, MEDIA_REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    } catch (ExecutionException failedRequest) {
+      Throwable cause = failedRequest.getCause();
+      if (cause instanceof IOException ioFailure) {
+        throw ioFailure;
+      }
+      throw new IOException("Won-lots request failed.", cause);
+    }
+    if (response.getType() == MessageType.ERROR) {
+      String code = response.getPayload().has("code")
+          ? response.getPayload().get("code").getAsString()
+          : AuctionMessage.ERR_INTERNAL_ERROR;
+      String message = response.getPayload().has("message")
+          ? response.getPayload().get("message").getAsString()
+          : "Won-lots request failed.";
+      throw new WonLotsException(code, message);
+    }
+    if (response.getType() != expectedType) {
+      throw new IOException("Server returned an unexpected won-lots response.");
+    }
+    return response;
+  }
+
+  private AuctionMessage sendFavoriteRequest(AuctionMessage request, MessageType expectedType)
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response;
+    try {
+      response = sendAndAwait(request, MEDIA_REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    } catch (ExecutionException failedRequest) {
+      Throwable cause = failedRequest.getCause();
+      if (cause instanceof IOException ioFailure) {
+        throw ioFailure;
+      }
+      throw new IOException("Favorite request failed.", cause);
+    }
+    if (response.getType() == MessageType.ERROR) {
+      String code = response.getPayload().has("code")
+          ? response.getPayload().get("code").getAsString()
+          : AuctionMessage.ERR_INTERNAL_ERROR;
+      String message = response.getPayload().has("message")
+          ? response.getPayload().get("message").getAsString()
+          : "Favorite request failed.";
+      throw new FavoriteException(code, message);
+    }
+    if (response.getType() != expectedType) {
+      throw new IOException("Server returned an unexpected favorite response.");
+    }
+    return response;
+  }
+
+  private static void validateFavoriteItemId(long itemId) {
+    if (itemId <= 0) {
+      throw new IllegalArgumentException("Item ID must be positive.");
+    }
+  }
+
+  /**
+   * Starts an image upload using this authenticated TCP connection.
+   *
+   * @param expectedSizeBytes image size in bytes
+   * @return server-generated media and upload identifiers with initial offset
+   * @throws IOException if the request fails or the server rejects it
+   * @throws InterruptedException if interrupted while waiting for the response
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public MediaUploadSession startMediaUpload(long expectedSizeBytes)
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response =
+        sendMediaRequest(
+            AuctionMessage.startMediaUpload(nextRequestId(), expectedSizeBytes),
+            MessageType.MEDIA_UPLOAD_STARTED);
+    try {
+      MediaUploadSession upload = new MediaUploadSession(
+          response.getPayload().get("mediaId").getAsLong(),
+          response.getPayload().get("uploadId").getAsString(),
+          response.getPayload().get("expectedSizeBytes").getAsLong(),
+          response.getPayload().get("nextOffset").getAsLong());
+      if (upload.expectedSizeBytes() != expectedSizeBytes
+          || upload.nextOffset() < 0
+          || upload.nextOffset() > upload.expectedSizeBytes()) {
+        throw new IOException("Server returned inconsistent media upload progress.");
+      }
+      return upload;
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid media upload response.", malformedResponse);
+    }
+  }
+
+  /**
+   * Sends one raw chunk and returns the server's committed next offset.
+   *
+   * @param uploadId opaque server-generated upload ID
+   * @param byteOffset exact byte offset
+   * @param bytes raw chunk data
+   * @return server-acknowledged progress
+   * @throws IOException if the request fails or is rejected
+   * @throws InterruptedException if interrupted while waiting for the response
+   * @throws TimeoutException if the acknowledgement is not received
+   */
+  public MediaChunkProgress appendMediaChunk(String uploadId, long byteOffset, byte[] bytes)
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response =
+        sendMediaRequest(
+            AuctionMessage.appendMediaChunk(
+                nextRequestId(), uploadId, byteOffset, bytes),
+            MessageType.MEDIA_CHUNK_APPENDED);
+    try {
+      return new MediaChunkProgress(
+          response.getPayload().get("uploadId").getAsString(),
+          response.getPayload().get("nextOffset").getAsLong());
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid media chunk acknowledgement.",
+          malformedResponse);
+    }
+  }
+
+  /**
+   * Completes an upload and returns metadata verified by the server.
+   *
+   * @param uploadId opaque server-generated upload ID
+   * @return verified media metadata
+   * @throws IOException if the request fails or is rejected
+   * @throws InterruptedException if interrupted while waiting for the response
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public CompletedMedia completeMediaUpload(String uploadId)
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response =
+        sendMediaRequest(
+            AuctionMessage.completeMediaUpload(nextRequestId(), uploadId),
+            MessageType.MEDIA_UPLOAD_COMPLETED);
+    try {
+      return new CompletedMedia(
+          response.getPayload().get("mediaId").getAsLong(),
+          response.getPayload().get("uploadId").getAsString(),
+          response.getPayload().get("sizeBytes").getAsLong(),
+          response.getPayload().get("contentType").getAsString(),
+          response.getPayload().get("sha256").getAsString());
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned invalid completed media metadata.",
+          malformedResponse);
+    }
+  }
+
+  /**
+   * Retrieves authorized gallery metadata for an item.
+   *
+   * @param itemId item identifier
+   * @return gallery metadata in position order
+   * @throws IOException if the request fails or the response is malformed
+   * @throws InterruptedException if interrupted while waiting
+   * @throws TimeoutException if the server does not respond
+   */
+  public List<MediaMetadata> getItemMediaGallery(long itemId)
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response = sendMediaRequest(
+        AuctionMessage.getItemMediaGallery(nextRequestId(), itemId),
+        MessageType.ITEM_MEDIA_GALLERY);
+    try {
+      JsonArray media = response.getPayload().getAsJsonArray("media");
+      List<MediaMetadata> result = new ArrayList<>(media.size());
+      int previousPosition = -1;
+      for (JsonElement element : media) {
+        JsonObject item = element.getAsJsonObject();
+        MediaMetadata metadata = new MediaMetadata(
+            item.get("mediaId").getAsLong(),
+            item.get("position").getAsInt(),
+            item.get("isCover").getAsBoolean(),
+            item.get("contentType").getAsString(),
+            item.get("sizeBytes").getAsLong(),
+            item.get("sha256").getAsString());
+        if (metadata.mediaId() <= 0
+            || metadata.position() <= previousPosition
+            || metadata.sizeBytes() < 1
+            || metadata.sizeBytes() > 10L * 1024 * 1024
+            || !isSupportedMediaType(metadata.contentType())
+            || !metadata.sha256().matches("[0-9a-f]{64}")) {
+          throw new IOException("Server returned inconsistent media gallery metadata.");
+        }
+        previousPosition = metadata.position();
+        result.add(metadata);
+      }
+      return List.copyOf(result);
+    } catch (IOException malformedMetadata) {
+      throw malformedMetadata;
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid media gallery response.",
+          malformedResponse);
+    }
+  }
+
+  /**
+   * Downloads and verifies one image sequentially using server-confirmed byte offsets.
+   *
+   * @param metadata READY media metadata obtained from the gallery API
+   * @return complete verified image bytes and metadata
+   * @throws IOException if a response is malformed, incomplete, or fails SHA-256 verification
+   * @throws InterruptedException if interrupted while waiting for a chunk
+   * @throws TimeoutException if a chunk request times out
+   */
+  public DownloadedMedia downloadMedia(MediaMetadata metadata)
+      throws IOException, InterruptedException, TimeoutException {
+    Objects.requireNonNull(metadata, "metadata");
+    if (metadata.mediaId() <= 0
+        || metadata.sizeBytes() < 1
+        || metadata.sizeBytes() > 10L * 1024 * 1024
+        || !metadata.sha256().matches("[0-9a-f]{64}")) {
+      throw new IllegalArgumentException("Invalid media metadata.");
+    }
+
+    ByteArrayOutputStream output = new ByteArrayOutputStream(
+        Math.toIntExact(metadata.sizeBytes()));
+    long offset = 0;
+    while (offset < metadata.sizeBytes()) {
+      MediaChunk chunk = downloadMediaChunk(metadata.mediaId(), offset);
+      byte[] chunkBytes = chunk.bytes();
+      if (chunkBytes.length == 0
+          || chunk.nextOffset() > metadata.sizeBytes()) {
+        throw new IOException("Server returned inconsistent media download progress.");
+      }
+      output.write(chunkBytes);
+      offset = chunk.nextOffset();
+    }
+
+    byte[] bytes = output.toByteArray();
+    if (bytes.length != metadata.sizeBytes()) {
+      throw new IOException("Media download ended before the declared size.");
+    }
+    if (!metadata.sha256().equals(sha256(bytes))) {
+      throw new IOException("Downloaded media failed SHA-256 verification.");
+    }
+    return new DownloadedMedia(metadata, bytes);
+  }
+
+  /**
+   * Retrieves one fixed-size chunk. Normally callers should use {@link #downloadMedia} to
+   * reassemble and verify the complete file.
+   *
+   * @param mediaId media identifier
+   * @param offset exact requested byte offset
+   * @return the correlated chunk and progress
+   * @throws IOException if the request fails or the response is malformed
+   * @throws InterruptedException if interrupted while waiting
+   * @throws TimeoutException if the server does not respond
+   */
+  public MediaChunk downloadMediaChunk(long mediaId, long offset)
+      throws IOException, InterruptedException, TimeoutException {
+    if (mediaId <= 0 || offset < 0) {
+      throw new IllegalArgumentException("Media ID and offset must be valid.");
+    }
+    AuctionMessage response = sendMediaRequest(
+        AuctionMessage.downloadMediaChunk(nextRequestId(), mediaId, offset),
+        MessageType.MEDIA_CHUNK_DOWNLOADED);
+    try {
+      JsonObject payload = response.getPayload();
+      long responseMediaId = payload.get("mediaId").getAsLong();
+      long responseOffset = payload.get("offset").getAsLong();
+      long nextOffset = payload.get("nextOffset").getAsLong();
+      String encoded = payload.get("dataBase64").getAsString();
+      byte[] bytes = Base64.getDecoder().decode(encoded);
+      long expectedNextOffset = Math.addExact(offset, bytes.length);
+      if (responseMediaId != mediaId
+          || responseOffset != offset
+          || bytes.length == 0
+          || bytes.length > MEDIA_CHUNK_BYTES
+          || !Base64.getEncoder().encodeToString(bytes).equals(encoded)
+          || nextOffset != expectedNextOffset) {
+        throw new IOException("Server returned inconsistent media download progress.");
+      }
+      return new MediaChunk(responseMediaId, responseOffset, nextOffset, bytes);
+    } catch (IOException malformedChunk) {
+      throw malformedChunk;
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid media chunk response.",
+          malformedResponse);
+    }
+  }
+
+  private static String sha256(byte[] bytes) throws IOException {
+    try {
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    } catch (NoSuchAlgorithmException impossible) {
+      throw new IOException("SHA-256 is unavailable.", impossible);
+    }
+  }
+
+  private static boolean isSupportedMediaType(String contentType) {
+    return "image/jpeg".equals(contentType) || "image/png".equals(contentType);
+  }
+
+  /**
+   * Uploads and completes an image sequentially, retrying one timed-out chunk with the same
+   * offset and bytes. Acknowledged offsets, not send completion, drive progress.
+   *
+   * @param imageBytes complete image contents, at most 10 MiB
+   * @return verified completed media metadata
+   * @throws IOException if an upload step fails or is rejected
+   * @throws InterruptedException if interrupted while waiting for a response
+   * @throws TimeoutException if the start, retry, or completion request times out
+   */
+  public CompletedMedia uploadMedia(byte[] imageBytes)
+      throws IOException, InterruptedException, TimeoutException {
+    Objects.requireNonNull(imageBytes, "imageBytes");
+    if (imageBytes.length == 0 || imageBytes.length > 10 * 1024 * 1024) {
+      throw new IllegalArgumentException("Image size must be between 1 byte and 10 MiB");
+    }
+    MediaUploadSession upload = startMediaUpload(imageBytes.length);
+    long acknowledgedOffset = upload.nextOffset();
+    while (acknowledgedOffset < upload.expectedSizeBytes()) {
+      int chunkLength =
+          (int) Math.min(MEDIA_CHUNK_BYTES, upload.expectedSizeBytes() - acknowledgedOffset);
+      byte[] chunk =
+          Arrays.copyOfRange(
+              imageBytes, Math.toIntExact(acknowledgedOffset),
+              Math.toIntExact(acknowledgedOffset) + chunkLength);
+      MediaChunkProgress progress;
+      try {
+        progress = appendMediaChunk(upload.uploadId(), acknowledgedOffset, chunk);
+      } catch (TimeoutException lostAcknowledgement) {
+        progress = appendMediaChunk(upload.uploadId(), acknowledgedOffset, chunk);
+      }
+
+      long expectedNextOffset = acknowledgedOffset + chunkLength;
+      if (!upload.uploadId().equals(progress.uploadId())
+          || progress.nextOffset() != expectedNextOffset) {
+        throw new IOException("Server acknowledged an unexpected media upload offset.");
+      }
+      acknowledgedOffset = progress.nextOffset();
+    }
+    return completeMediaUpload(upload.uploadId());
+  }
+
+  private AuctionMessage sendMediaRequest(AuctionMessage request, MessageType expectedType)
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response;
+    try {
+      response =
+          sendAndAwait(request, MEDIA_REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    } catch (ExecutionException failedRequest) {
+      Throwable cause = failedRequest.getCause();
+      if (cause instanceof IOException ioFailure) {
+        throw ioFailure;
+      }
+      throw new IOException("Media request failed.", cause);
+    }
+    if (response.getType() == MessageType.ERROR) {
+      String code = response.getPayload().has("code")
+          ? response.getPayload().get("code").getAsString()
+          : AuctionMessage.ERR_INTERNAL_ERROR;
+      String message = response.getPayload().has("message")
+          ? response.getPayload().get("message").getAsString()
+          : "Media request failed.";
+      throw new MediaUploadException(code, message);
+    }
+    if (response.getType() != expectedType) {
+      throw new IOException("Server returned an unexpected media response.");
+    }
+    return response;
+  }
+
+  /** Start-upload response returned by the TCP API. */
+  public record MediaUploadSession(
+      long mediaId, String uploadId, long expectedSizeBytes, long nextOffset) {
+  }
+
+  /** Chunk acknowledgement returned by the TCP API. */
+  public record MediaChunkProgress(String uploadId, long nextOffset) {
+  }
+
+  /** Verified metadata returned by the TCP API after completion. */
+  public record CompletedMedia(
+      long mediaId, String uploadId, long sizeBytes, String contentType, String sha256) {
+  }
+
+  /** Gallery metadata returned by the item-media API. */
+  public record MediaMetadata(
+      long mediaId,
+      int position,
+      boolean isCover,
+      String contentType,
+      long sizeBytes,
+      String sha256) {
+  }
+
+  /** Complete image bytes verified against their gallery metadata. */
+  public record DownloadedMedia(MediaMetadata metadata, byte[] bytes) {
+    public DownloadedMedia {
+      Objects.requireNonNull(metadata, "metadata");
+      bytes = bytes.clone();
+    }
+
+    @Override
+    public byte[] bytes() {
+      return bytes.clone();
+    }
+  }
+
+  /** One correlated download response chunk. */
+  public record MediaChunk(long mediaId, long offset, long nextOffset, byte[] bytes) {
+    public MediaChunk {
+      bytes = bytes.clone();
+    }
+
+    @Override
+    public byte[] bytes() {
+      return bytes.clone();
+    }
+  }
+
+  /** Seller-owned item and its auction history. */
+  public record MySellingItem(
+      long itemId,
+      String name,
+      String description,
+      String category,
+      String location,
+      boolean isActive,
+      String createdAtUtc,
+      List<MySellingAuction> auctions) {
+    public MySellingItem {
+      auctions = List.copyOf(auctions);
+    }
+  }
+
+  /** Auction summary included in seller inventory responses. */
+  public record MySellingAuction(
+      long auctionId,
+      String status,
+      long startingPriceVnd,
+      String startTimeUtc,
+      String endTimeUtc,
+      Long sessionId) {
+  }
+
+  /** Item data returned by the authenticated favorites API. */
+  public record MyFavoriteItem(
+      long itemId,
+      String name,
+      String description,
+      String category,
+      String location,
+      boolean isActive,
+      String createdAtUtc,
+      String favoritedAtUtc) {
+  }
+
+  /** A finished auction won by the authenticated user. */
+  public record MyWonLot(
+      long auctionId,
+      long itemId,
+      String status,
+      long winningAmountVnd,
+      String winningBidTimeUtc,
+      String startTimeUtc,
+      String endTimeUtc,
+      Long sessionId,
+      String itemName,
+      String description,
+      String category,
+      String location,
+      boolean isActive) {
+  }
+
+  /** Server-side rejection of a won-lots request, preserving its protocol error code. */
+  public static final class WonLotsException extends IOException {
+    private final String errorCode;
+
+    public WonLotsException(String errorCode, String message) {
+      super(message);
+      this.errorCode = Objects.requireNonNull(errorCode, "errorCode");
+    }
+
+    public String getErrorCode() {
+      return errorCode;
+    }
+  }
+
+  /** Server-side rejection of a favorite request, preserving its protocol error code. */
+  public static final class FavoriteException extends IOException {
+    private final String errorCode;
+
+    public FavoriteException(String errorCode, String message) {
+      super(message);
+      this.errorCode = Objects.requireNonNull(errorCode, "errorCode");
+    }
+
+    public String getErrorCode() {
+      return errorCode;
+    }
+  }
+
+  /** Server-side rejection of an atomic listing request. */
+  public static final class ListingCreationException extends IOException {
+    private final String errorCode;
+
+    /**
+     * Creates a listing rejection exception.
+     *
+     * @param errorCode protocol error code
+     * @param message human-readable error message
+     */
+    public ListingCreationException(String errorCode, String message) {
+      super(message);
+      this.errorCode = Objects.requireNonNull(errorCode, "errorCode");
+    }
+
+    public String getErrorCode() {
+      return errorCode;
+    }
+  }
+
+  /** Server-side rejection of a media request, preserving its protocol error code. */
+  public static final class MediaUploadException extends IOException {
+    private final String errorCode;
+
+    public MediaUploadException(String errorCode, String message) {
+      super(message);
+      this.errorCode = errorCode;
+    }
+
+    public String getErrorCode() {
+      return errorCode;
     }
   }
 

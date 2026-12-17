@@ -61,6 +61,58 @@ class ItemDAOTest {
   }
 
   @Test
+  void insertUsesCallerTransactionAndLeavesItemUnassignedOnRollback(
+      @TempDir Path temporaryDirectory) throws Exception {
+    DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
+    ItemDAO dao = new ItemDAO(support::openConnection);
+    insertUser(support, 1);
+    Item item = createItem(1L, "Transactional painting", null, "ART", true);
+    long generatedId;
+
+    try (Connection connection = support.openConnection()) {
+      connection.setAutoCommit(false);
+      generatedId = dao.insert(connection, item);
+
+      assertTrue(generatedId > 0);
+      assertNull(item.getId());
+      try (var statement = connection.prepareStatement(
+          "SELECT COUNT(*) FROM ITEMS WHERE item_id = ?")) {
+        statement.setLong(1, generatedId);
+        try (ResultSet resultSet = statement.executeQuery()) {
+          assertTrue(resultSet.next());
+          assertEquals(1, resultSet.getInt(1));
+        }
+      }
+
+      connection.rollback();
+      assertNull(item.getId());
+    }
+
+    assertTrue(dao.findById(generatedId).isEmpty());
+  }
+
+  @Test
+  void insertDoesNotCommitOrMutateItemAfterReturningGeneratedId(
+      @TempDir Path temporaryDirectory) throws Exception {
+    DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
+    ItemDAO dao = new ItemDAO(support::openConnection);
+    insertUser(support, 1);
+    Item item = createItem(1L, "Uncommitted painting", null, "ART", true);
+
+    try (Connection connection = support.openConnection()) {
+      connection.setAutoCommit(false);
+      long generatedId = dao.insert(connection, item);
+
+      assertTrue(generatedId > 0);
+      assertFalse(connection.getAutoCommit());
+      assertNull(item.getId());
+      connection.commit();
+      assertNull(item.getId());
+      assertTrue(dao.findById(generatedId).isPresent());
+    }
+  }
+
+  @Test
   void createItemRejectsNullAndPreassignedId(
       @TempDir Path temporaryDirectory) throws Exception {
     ItemDAO dao = new ItemDAO(new DatabaseTestSupport(temporaryDirectory)::openConnection);

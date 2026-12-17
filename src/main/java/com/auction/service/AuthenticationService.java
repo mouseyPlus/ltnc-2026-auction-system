@@ -37,4 +37,26 @@ public interface AuthenticationService {
    * @throws SQLException if a database error occurs
    */
   Optional<User> findById(long userId) throws SQLException;
+
+  /**
+   * Updates the authenticated user's display name.
+   *
+   * @param userId authenticated user ID
+   * @param displayName new display name
+   * @return the updated user
+   * @throws SQLException if persistence fails
+   */
+  User updateCurrentUserProfile(long userId, String displayName) throws SQLException;
+
+  /**
+   * Changes a user's password after verifying the current password.
+   *
+   * @param userId authenticated user ID
+   * @param currentPassword current raw password
+   * @param newPassword replacement raw password
+   * @return {@code true} if the compare-and-set update succeeds, or {@code false} on conflict
+   * @throws SQLException if persistence fails
+   */
+  boolean changePassword(long userId, String currentPassword, String newPassword)
+      throws SQLException;
 }

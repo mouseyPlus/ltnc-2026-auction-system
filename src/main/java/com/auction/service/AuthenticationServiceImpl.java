@@ -110,4 +110,48 @@ public class AuthenticationServiceImpl implements AuthenticationService {
   public Optional<User> findById(long userId) throws SQLException {
     return userDao.findById(userId);
   }
+
+  @Override
+  public User updateCurrentUserProfile(long userId, String displayName) throws SQLException {
+    if (userId <= 0) {
+      throw new IllegalArgumentException("User id must be positive");
+    }
+    if (displayName == null || displayName.isBlank()) {
+      throw new IllegalArgumentException("Display name must not be blank");
+    }
+    String normalizedDisplayName = displayName.trim();
+    if (normalizedDisplayName.length() > 100) {
+      throw new IllegalArgumentException("Display name must not exceed 100 characters");
+    }
+    if (!userDao.updateProfile(userId, normalizedDisplayName)) {
+      throw new SQLException("User profile was not updated");
+    }
+    return userDao.findById(userId)
+        .orElseThrow(() -> new SQLException("User profile was not found after update"));
+  }
+
+  @Override
+  public boolean changePassword(long userId, String currentPassword, String newPassword)
+      throws SQLException {
+    if (userId <= 0) {
+      throw new IllegalArgumentException("User id must be positive");
+    }
+    if (newPassword == null || newPassword.isBlank()) {
+      throw new IllegalArgumentException("Password must not be empty");
+    }
+
+    User user = userDao.findById(userId)
+        .orElseThrow(() -> new AuthenticationException("Invalid current password"));
+    String currentPasswordHash = user.getPasswordHash();
+    boolean currentPasswordMatches =
+        currentPasswordHash.startsWith("pbkdf2_sha256$")
+            ? PasswordHasher.verify(currentPassword, currentPasswordHash)
+            : currentPasswordHash.equals(currentPassword);
+    if (!currentPasswordMatches) {
+      throw new AuthenticationException("Invalid current password");
+    }
+
+    String newPasswordHash = PasswordHasher.hash(newPassword);
+    return userDao.updatePasswordHash(userId, currentPasswordHash, newPasswordHash);
+  }
 }
