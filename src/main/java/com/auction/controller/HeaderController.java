@@ -1,6 +1,7 @@
 package com.auction.controller;
 
 import com.auction.ui.navigation.NavigationManager;
+import com.auction.ui.service.MockSellingService;
 import com.auction.ui.service.SocketClientManager;
 import com.auction.ui.session.UserSession;
 import java.io.IOException;
@@ -80,8 +81,28 @@ public class HeaderController {
   }
 
   private void handleSell() {
-    if (!"sell.fxml".equals(currentPage)) {
-      navigate("sell.fxml", "Online Auction - Sell");
+    try {
+      boolean hasSubmissions =
+          UserSession.isLoggedIn()
+              && MockSellingService.hasItems(
+              UserSession.getUserId()
+          );
+
+      if (hasSubmissions) {
+        NavigationManager.navigate(
+            "my-selling.fxml",
+            "Online Auction - My Selling"
+        );
+      } else {
+        NavigationManager.navigate(
+            "sell.fxml",
+            "Online Auction - Sell"
+        );
+      }
+    } catch (IOException e) {
+      throw new IllegalStateException(
+          "Cannot open selling page.", e
+      );
     }
   }
 
@@ -144,6 +165,12 @@ public class HeaderController {
             updateAccountAvatar();
           }
         });
+
+    cartButton.setOnAction(
+        event -> handleShoppingCart());
+
+    favoritesButton.setOnAction(
+        event -> handleFavorites());
   }
 
   private void updateAccountAvatar() {
@@ -286,7 +313,9 @@ public class HeaderController {
     }
   }
 
-  /** Opens the selling page. */
+  /**
+   * Opens the appropriate selling page.
+   */
   public void openMySelling() {
     handleSell();
   }
@@ -296,8 +325,43 @@ public class HeaderController {
     favoritesButton.fire();
   }
 
-  /** Opens the shopping cart action. */
+  /**
+   * Opens the shopping cart page.
+   */
   public void openShoppingCart() {
-    cartButton.fire();
+    handleShoppingCart();
+  }
+
+  private void handleShoppingCart() {
+    try {
+      NavigationManager.navigateProtected(
+          "shopping-cart.fxml",
+          "Online Auction - Shopping Cart",
+          currentPage,
+          currentTitle);
+
+    } catch (IOException e) {
+      throw new IllegalStateException(
+          "Cannot open shopping cart.", e);
+    }
+  }
+
+  private void handleFavorites() {
+    if ("my-favorites.fxml".equals(currentPage)
+        && UserSession.isLoggedIn()) {
+      return;
+    }
+
+    try {
+      NavigationManager.navigateProtected(
+          "my-favorites.fxml",
+          "Online Auction - My Favorites",
+          currentPage,
+          currentTitle);
+
+    } catch (IOException e) {
+      throw new IllegalStateException(
+          "Cannot open My Favorites.", e);
+    }
   }
 }

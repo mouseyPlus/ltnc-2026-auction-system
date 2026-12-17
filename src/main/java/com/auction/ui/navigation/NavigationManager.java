@@ -4,6 +4,7 @@ package com.auction.ui.navigation;
 import com.auction.ui.session.UserSession;
 import java.io.IOException;
 import java.util.Objects;
+import java.util.function.Consumer;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
@@ -30,27 +31,50 @@ public final class NavigationManager {
   }
 
   /**
-   * Navigates to the specified application screen.
+   * Navigates to the requested page.
    *
-   * @param page the FXML file name
+   * @param page the FXML file
    * @param title the window title
-   * @throws IOException if the FXML cannot be loaded
+   * @throws IOException if the page cannot be loaded
    */
   public static void navigate(String page, String title)
       throws IOException {
+    navigate(page, title, null);
+  }
 
+  /**
+   * Navigates to a page and configures its controller.
+   *
+   * @param <T> the controller type
+   * @param page the FXML file
+   * @param title the window title
+   * @param controllerSetup the controller configuration
+   * @throws IOException if the page cannot be loaded
+   */
+  public static <T> void navigate(
+      String page,
+      String title,
+      Consumer<T> controllerSetup
+  ) throws IOException {
     if (stage == null || stage.getScene() == null) {
       throw new IllegalStateException(
-          "NavigationManager is not initialized.");
+          "NavigationManager is not initialized."
+      );
     }
 
     FXMLLoader loader = new FXMLLoader(
         NavigationManager.class.getResource(
-            "/com/auction/fxml/" + page));
+            "/com/auction/fxml/" + page
+        )
+    );
 
     Parent root = loader.load();
-    Scene scene = stage.getScene();
 
+    if (controllerSetup != null) {
+      controllerSetup.accept(loader.getController());
+    }
+
+    Scene scene = stage.getScene();
     scene.setRoot(root);
     stage.setTitle(title);
   }

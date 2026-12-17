@@ -280,3 +280,26 @@
     -fx-background-color: #142B50;
     -fx-text-fill: white;
 }
+
+/* =========================
+   MY FAVORITES
+   ========================= */
+
+.favorites-empty-box {
+    -fx-alignment: center;
+    -fx-padding: 64px 24px;
+    -fx-background-color: #FFFFFF;
+}
+
+.favorites-empty-title {
+    -fx-font-family: "Bodoni Moda 28pt Medium";
+    -fx-font-size: 30px;
+    -fx-text-fill: #142B50;
+}
+
+.favorites-empty-description {
+    -fx-font-family: "Inter 18pt";
+    -fx-font-size: 14px;
+    -fx-text-fill: #888888;
+    -fx-text-alignment: center;
+}

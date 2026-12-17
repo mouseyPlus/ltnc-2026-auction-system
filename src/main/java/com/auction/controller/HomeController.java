@@ -2,6 +2,7 @@ package com.auction.controller;
 
 import com.auction.enums.AuctionStatus;
 import com.auction.ui.model.Auction;
+import com.auction.ui.service.MockFavoritesService;
 import com.auction.ui.service.SocketAuctionService;
 import com.auction.ui.service.SocketClientManager;
 import java.io.IOException;
@@ -47,7 +48,6 @@ import javafx.scene.paint.CycleMethod;
 import javafx.scene.paint.LinearGradient;
 import javafx.scene.paint.Stop;
 import javafx.scene.shape.Circle;
-import javafx.scene.shape.Rectangle;
 import javafx.util.Duration;
 
 /**
@@ -370,7 +370,8 @@ public class HomeController {
         .toList();
 
     for (int i = 0; i < auctions.size(); i++) {
-      VBox card = createAuctionCard(auctions.get(i));
+      VBox card = AuctionCardFactory.createAuctionCard(
+          auctions.get(i), null);
 
       auctionGrid.add(card, i % 2, i / 2);
     }
@@ -387,133 +388,6 @@ public class HomeController {
       );
 
       auctionGrid.add(emptyLabel, 0, 0, 2, 1);
-    }
-  }
-
-  private VBox createAuctionCard(Auction auction) {
-    try {
-      FXMLLoader loader = new FXMLLoader(
-          getClass().getResource(
-              "/com/auction/fxml/auction-card.fxml"
-          )
-      );
-
-      final VBox card = loader.load();
-
-      final ImageView imageView = (ImageView)
-          loader.getNamespace().get("auctionImageView");
-
-      final Label statusLabel = (Label)
-          loader.getNamespace().get("statusLabel");
-
-      Label codeLabel = (Label)
-          loader.getNamespace().get("auctionCodeLabel");
-
-      final Label dateLabel = (Label)
-          loader.getNamespace().get("auctionDateLabel");
-
-      Label titleLabel = (Label)
-          loader.getNamespace().get("auctionTitleLabel");
-
-      Label locationLabel = (Label)
-          loader.getNamespace().get("locationLabel");
-
-      codeLabel.setText("ONLINE AUCTION " + auction.id());
-
-      titleLabel.setText(auction.title());
-
-      locationLabel.setText(
-          auction.location().toUpperCase(Locale.ENGLISH)
-      );
-
-      dateLabel.setText(
-          auction.startTime().format(DATE_FORMAT)
-              + " – "
-              + auction.endTime().format(DATE_FORMAT)
-      );
-
-      statusLabel.setVisible(auction.isHappeningNow());
-      statusLabel.setManaged(auction.isHappeningNow());
-
-      Image image = new Image(
-          getClass().getResource(
-              auction.imagePath()
-          ).toExternalForm()
-      );
-
-      imageView.setImage(image);
-
-      card.setMinWidth(0);
-      card.setMaxWidth(Double.MAX_VALUE);
-
-      card.widthProperty().addListener(
-          (observable, oldWidth, newWidth) -> {
-            double width = newWidth.doubleValue()
-                - card.getInsets().getLeft()
-                - card.getInsets().getRight();
-
-            if (width > 0) {
-              fitAuctionImage(imageView, image, width);
-            }
-          }
-      );
-
-      fitAuctionImage(imageView, image, 508);
-
-      return card;
-
-    } catch (IOException e) {
-      throw new IllegalStateException(
-          "Cannot load auction-card.fxml", e
-      );
-    }
-  }
-
-  private void fitAuctionImage(
-      ImageView imageView,
-      Image image,
-      double width
-  ) {
-    double height = width * 10.0 / 16.0;
-
-    double imageWidth = image.getWidth();
-    double imageHeight = image.getHeight();
-
-    double targetRatio = width / height;
-    double imageRatio = imageWidth / imageHeight;
-
-    double cropWidth = imageWidth;
-    double cropHeight = imageHeight;
-
-    if (imageRatio > targetRatio) {
-      cropWidth = imageHeight * targetRatio;
-    } else {
-      cropHeight = imageWidth / targetRatio;
-    }
-
-    double x = (imageWidth - cropWidth) / 2;
-    double y = (imageHeight - cropHeight) / 2;
-
-    imageView.setViewport(
-        new Rectangle2D(x, y, cropWidth, cropHeight)
-    );
-
-    imageView.setFitWidth(width);
-    imageView.setFitHeight(height);
-    imageView.setPreserveRatio(true);
-    imageView.setSmooth(true);
-
-    Rectangle clip = new Rectangle(width, height);
-
-    clip.setArcWidth(16);
-    clip.setArcHeight(16);
-
-    imageView.setClip(clip);
-
-    if (imageView.getParent() instanceof Region container) {
-      container.setMinHeight(height);
-      container.setPrefHeight(height);
-      container.setMaxHeight(height);
     }
   }
 
@@ -666,6 +540,9 @@ public class HomeController {
 
     task.setOnSucceeded(event -> {
       allAuctions = task.getValue();
+
+      MockFavoritesService.refreshAuctions(allAuctions);
+
       loadingAuctions = false;
       renderAuctions();
     });

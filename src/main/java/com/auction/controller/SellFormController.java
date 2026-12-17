@@ -1,7 +1,10 @@
 package com.auction.controller;
 
+import com.auction.ui.model.AuctionSession;
 import com.auction.ui.navigation.NavigationManager;
+import com.auction.ui.service.MockSellingService;
 import com.auction.ui.session.UserSession;
+import java.io.File;
 import java.io.IOException;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
@@ -12,6 +15,7 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.image.Image;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
@@ -193,14 +197,80 @@ public class SellFormController {
           return;
         }
 
-        showInformation(
-            "Validation successful. "
-                + "Actual submission is not available yet.");
+        submitMockLot();
       }
 
       default -> {
         // Additional steps will be implemented later.
       }
+    }
+  }
+
+  private void submitMockLot() {
+    if (!sellTypeController.isValid()
+        || !sellDetailsController.isValid()
+        || !sellAuctionController.isValid()) {
+      showWarning("Please review your submission details.");
+      return;
+    }
+
+    final String category = sellTypeController.getCategory();
+
+    final String itemName = sellDetailsController.getItemName();
+
+    final long startingPrice =
+        sellDetailsController.getStartingPrice();
+
+    final AuctionSession session =
+        sellAuctionController.getSelectedSession();
+
+    File coverPhoto = sellDetailsController.getCoverPhoto();
+
+    if (coverPhoto == null || !coverPhoto.isFile()) {
+      showWarning("Please select a valid cover photograph.");
+      return;
+    }
+
+    String imagePath = coverPhoto.toURI().toString();
+
+    Image coverImage = new Image(
+        imagePath, 1024, 1024, true, true);
+
+    if (coverImage.isError()) {
+      showWarning("Unable to load the cover photograph.");
+      return;
+    }
+
+    long userId = UserSession.getUserId();
+
+    continueButton.setDisable(true);
+
+    try {
+      NavigationManager
+          .<SubmissionSuccessController>navigate(
+              "submission-success.fxml",
+              "Online Auction - Submission Successful",
+              controller -> {
+                controller.setSubmissionData(
+                    category,
+                    itemName,
+                    session.name(),
+                    startingPrice,
+                    coverImage);
+
+                MockSellingService.submitItem(
+                    userId,
+                    itemName,
+                    category,
+                    session.name(),
+                    imagePath,
+                    startingPrice);
+              });
+
+    } catch (IOException e) {
+      e.printStackTrace();
+      continueButton.setDisable(false);
+      showWarning("Unable to complete the submission.");
     }
   }
 
@@ -269,10 +339,6 @@ public class SellFormController {
     showAlert(Alert.AlertType.WARNING, message);
   }
 
-  private void showInformation(String message) {
-    showAlert(Alert.AlertType.INFORMATION, message);
-  }
-
   private void showAlert(
       Alert.AlertType type, String message) {
 
@@ -285,9 +351,23 @@ public class SellFormController {
   }
 
   @FXML
-  private void handleClose(ActionEvent event) throws IOException {
-    NavigationManager.navigate(
-        "sell.fxml", "Online Auction - Sell");
+  private void handleClose(ActionEvent event)
+      throws IOException {
+
+    boolean hasSubmissions =
+        UserSession.isLoggedIn()
+            && MockSellingService.hasItems(
+            UserSession.getUserId());
+
+    if (hasSubmissions) {
+      NavigationManager.navigate(
+          "my-selling.fxml",
+          "Online Auction - My Selling");
+    } else {
+      NavigationManager.navigate(
+          "sell.fxml",
+          "Online Auction - Sell");
+    }
   }
 
   private void loadReviewStep() throws IOException {
