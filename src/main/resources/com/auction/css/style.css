@@ -774,3 +774,174 @@
     -fx-border-color: #142B50;
     -fx-border-width: 2;
 }
+
+/* =========================
+   ACCOUNT DROPDOWN MENU
+   ========================= */
+
+.account-menu {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 10;
+    -fx-background-insets: 0;
+    -fx-border-color: #D6D2C9;
+    -fx-border-radius: 10;
+    -fx-border-width: 1;
+    -fx-border-insets: 0;
+    -fx-padding: 8 0 8 0;
+    -fx-min-width: 260px;
+    -fx-effect: null;
+}
+
+.account-menu .menu-item {
+    -fx-padding: 12 20 12 20;
+    -fx-background-color: transparent;
+}
+
+.account-menu .menu-item .label {
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 14px;
+    -fx-text-fill: #171717;
+}
+
+.account-menu .menu-item:focused {
+    -fx-background-color: #F5F2EB;
+    -fx-background-radius: 5;
+    -fx-background-insets: 0 6 0 6;
+}
+
+.account-menu .menu-item:focused .label {
+    -fx-text-fill: #142B50;
+}
+
+.account-menu .separator {
+    -fx-padding: 4 16 4 16;
+}
+
+.account-menu .separator .line {
+    -fx-border-color: #E5E5E5;
+    -fx-border-width: 1 0 0 0;
+}
+
+.account-menu-info {
+    -fx-padding: 4 0 4 0;
+}
+
+.account-menu .account-menu-name {
+    -fx-font-family: "Inter 18pt SemiBold";
+    -fx-font-size: 17px;
+    -fx-text-fill: #142B50;
+}
+
+.account-menu .account-menu-subtitle {
+    -fx-font-size: 12px;
+    -fx-text-fill: #888888;
+}
+
+/* =========================
+   ACCOUNT SIDEBAR
+   ========================= */
+
+.account-nav-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 15px;
+    -fx-text-fill: #142B50;
+    -fx-alignment: center-left;
+    -fx-padding: 0 24 0 28;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 0 3;
+    -fx-cursor: hand;
+}
+
+.account-nav-button:hover {
+    -fx-background-color: #EAE7DF;
+}
+
+.account-nav-active,
+.account-nav-active:hover {
+    -fx-background-color: #E1E5EC;
+    -fx-border-color: transparent transparent transparent #142B50;
+    -fx-font-family: "Inter 18pt Medium";
+}
+
+.account-nav-signout {
+    -fx-text-fill: #9B4545;
+}
+
+.account-nav-signout:hover {
+    -fx-background-color: #EFE3DF;
+}
+
+/* =========================
+   ACCOUNT PROFILE
+   ========================= */
+
+.profile-outline-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-border-color: #142B50;
+    -fx-border-width: 1;
+    -fx-font-family: "Inter 18pt Medium";
+    -fx-font-size: 13px;
+    -fx-text-fill: #142B50;
+    -fx-cursor: hand;
+}
+
+.profile-outline-button:hover {
+    -fx-background-color: #F5F2EB;
+}
+
+.profile-text-field {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 0;
+    -fx-border-color: #D6D2C9;
+    -fx-border-radius: 0;
+    -fx-border-width: 1;
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 15px;
+    -fx-text-fill: #171717;
+    -fx-padding: 0 14 0 14;
+}
+
+.profile-text-field:focused {
+    -fx-border-color: #142B50;
+}
+
+.profile-password-link {
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 14px;
+    -fx-text-fill: #142B50;
+    -fx-border-color: transparent;
+    -fx-padding: 0;
+    -fx-underline: false;
+    -fx-cursor: hand;
+}
+
+.profile-password-link:hover {
+    -fx-underline: true;
+}
+
+.profile-save-button {
+    -fx-background-color: #142B50;
+    -fx-background-radius: 0;
+    -fx-font-family: "Inter 18pt Medium";
+    -fx-font-size: 14px;
+    -fx-text-fill: #FFFFFF;
+    -fx-cursor: hand;
+}
+
+.profile-save-button:hover {
+    -fx-background-color: #29466B;
+}
+
+.account-scroll-pane {
+    -fx-background-color: #FFFFFF;
+    -fx-background: #FFFFFF;
+    -fx-border-width: 0;
+    -fx-padding: 0;
+}
+
+.account-scroll-pane > .viewport {
+    -fx-background-color: #FFFFFF;
+}

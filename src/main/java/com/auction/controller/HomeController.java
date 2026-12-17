@@ -2,10 +2,8 @@ package com.auction.controller;
 
 import com.auction.enums.AuctionStatus;
 import com.auction.ui.model.Auction;
-import com.auction.ui.navigation.NavigationManager;
 import com.auction.ui.service.SocketAuctionService;
 import com.auction.ui.service.SocketClientManager;
-import com.auction.ui.session.UserSession;
 import java.io.IOException;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
@@ -21,7 +19,6 @@ import javafx.animation.SequentialTransition;
 import javafx.animation.Timeline;
 import javafx.animation.TranslateTransition;
 import javafx.concurrent.Task;
-import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.geometry.Insets;
@@ -119,7 +116,7 @@ public class HomeController {
   private MenuButton categoryMenuButton;
 
   @FXML
-  private Button accountButton;
+  private HeaderController headerController;
 
   @FXML
   private Region bannerGradient;
@@ -158,7 +155,8 @@ public class HomeController {
     renderAuctions();
     setupStickyScroll();
 
-    accountButton.setOnAction(event -> handleAccount());
+    headerController.setCurrentPage(
+        "home.fxml", "Online Auction - Home");
     loadAuctions();
   }
 
@@ -644,30 +642,6 @@ public class HomeController {
     );
 
     menuButton.getItems().add(item);
-  }
-
-  @FXML
-  private void handleAccount() {
-    if (UserSession.isLoggedIn()) {
-      return;
-    }
-
-    try {
-      NavigationManager.navigateProtected(
-          "home.fxml",
-          "Online Auction - Home",
-          "home.fxml",
-          "Online Auction - Home");
-    } catch (IOException e) {
-      throw new IllegalStateException(
-          "Cannot open Sign In.", e);
-    }
-  }
-
-  @FXML
-  private void handleSell(ActionEvent event) throws IOException {
-    NavigationManager.navigate(
-        "sell.fxml", "Online Auction - Sell");
   }
 
   private void loadAuctions() {

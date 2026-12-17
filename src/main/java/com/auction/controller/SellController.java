@@ -10,9 +10,12 @@ import javafx.fxml.FXML;
 public class SellController {
 
   @FXML
-  private void handleAuctions(ActionEvent event) throws IOException {
-    NavigationManager.navigate(
-        "home.fxml", "Online Auction - Home");
+  private HeaderController headerController;
+
+  @FXML
+  private void initialize() {
+    headerController.setCurrentPage(
+        "sell.fxml", "Online Auction - Sell");
   }
 
   @FXML
