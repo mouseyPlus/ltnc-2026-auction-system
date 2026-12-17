@@ -1,13 +1,13 @@
 package com.auction.controller;
 
+import com.auction.ui.navigation.NavigationManager;
+import com.auction.ui.session.UserSession;
 import java.io.IOException;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
-import javafx.scene.Node;
 import javafx.scene.Parent;
-import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -180,6 +180,12 @@ public class SellFormController {
       }
 
       case 4 -> {
+        if (!UserSession.isLoggedIn()) {
+          showWarning(
+              "Please sign in before submitting your lot.");
+          return;
+        }
+
         String error = reviewController.getValidationError();
 
         if (error != null) {
@@ -279,17 +285,9 @@ public class SellFormController {
   }
 
   @FXML
-  private void handleClose(ActionEvent event)
-      throws IOException {
-
-    FXMLLoader loader = new FXMLLoader(
-        getClass().getResource(
-            "/com/auction/fxml/sell.fxml"));
-
-    Parent root = loader.load();
-
-    Scene scene = ((Node) event.getSource()).getScene();
-    scene.setRoot(root);
+  private void handleClose(ActionEvent event) throws IOException {
+    NavigationManager.navigate(
+        "sell.fxml", "Online Auction - Sell");
   }
 
   private void loadReviewStep() throws IOException {

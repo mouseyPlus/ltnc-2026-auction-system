@@ -53,6 +53,7 @@ public interface AuctionServiceGateway {
       String imagePath)
       throws ServiceException;
 
+  /** Creates and persists a new auction item. */
   default ItemSnapshot createItem(
       long ownerId,
       String name,
