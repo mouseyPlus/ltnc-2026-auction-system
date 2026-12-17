@@ -133,7 +133,7 @@ class MultiClientTest {
         true);
     otherOwnerItemId = itemDao.createItem(otherItem);
 
-  // 4. Nối toàn bộ stack thật: Service -> Scheduler -> Gateway -> Server
+    // 4. Nối toàn bộ stack thật: Service -> Scheduler -> Gateway -> Server
     AuthenticationService authService = new AuthenticationServiceImpl(userDao);
     AuctionService auctionService = new AuctionServiceImplement(auctionDao, bidDao, itemDao);
     scheduler = new AuctionScheduler(auctionService, auctionDao);
@@ -502,14 +502,14 @@ class MultiClientTest {
     assertAuthenticated(khanh, "khanh_bidder", "123456", bidder2Id);
 
     AuctionMessage created = seller.sendAndAwait(
-            AuctionMessage.createAuction(
-                seller.nextRequestId(),
-                artItemId,
-                50_000L,
-                Instant.now().minusSeconds(1).toString(),
-                Instant.now().plusMillis(1200).toString()),
-            3,
-            TimeUnit.SECONDS);
+        AuctionMessage.createAuction(
+            seller.nextRequestId(),
+            artItemId,
+            50_000L,
+            Instant.now().minusSeconds(1).toString(),
+            Instant.now().plusMillis(1200).toString()),
+        3,
+        TimeUnit.SECONDS);
     long auctionId = created.getPayload().get("auctionId").getAsLong();
 
     hung.sendAndAwait(
@@ -541,7 +541,148 @@ class MultiClientTest {
     assertEquals(AuctionStatus.FINISHED, persisted.getStatus());
   }
 
+  @Test
+  void schedulerCloseNotificationAndWonLotsUseTheSameInstantWinner() throws Exception {
+    // Pause background polling while the auction and its complete bid history are seeded.
+    scheduler.close();
+
+    BlockingQueue<AuctionMessage> firstBidderInbox = new LinkedBlockingQueue<>();
+    BlockingQueue<AuctionMessage> secondBidderInbox = new LinkedBlockingQueue<>();
+    AuctionClient firstBidder = newClient(firstBidderInbox);
+    AuctionClient secondBidder = newClient(secondBidderInbox);
+    assertAuthenticated(firstBidder, "hung_bidder", "123456", bidder1Id);
+    assertAuthenticated(secondBidder, "khanh_bidder", "123456", bidder2Id);
+
+    Instant now = Instant.now();
+    Auction auction = new Auction(
+        null,
+        artItemId,
+        sellerId,
+        50_000L,
+        now.minusSeconds(10),
+        now.plusSeconds(60),
+        AuctionStatus.RUNNING);
+    long auctionId = auctionDao.createAuction(auction);
+
+    Bid laterBid = new Bid(
+        null,
+        bidder2Id,
+        auctionId,
+        70_000L,
+        Instant.parse("2026-01-02T10:00:00.100Z"));
+    Long laterBidId = bidDao.createBid(laterBid);
+    Bid earlierBid = new Bid(
+        null,
+        bidder1Id,
+        auctionId,
+        70_000L,
+        Instant.parse("2026-01-02T10:00:00Z"));
+    Long earlierBidId = bidDao.createBid(earlierBid);
+    assertTrue(laterBidId < earlierBidId);
+
+    firstBidder.sendAndAwait(
+        AuctionMessage.joinAuction(firstBidder.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
+    secondBidder.sendAndAwait(
+        AuctionMessage.joinAuction(secondBidder.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
+
+    // Finish only after both clients have subscribed and all persisted bids are loaded.
+    Auction auctionToFinish = new Auction(
+        auctionId,
+        artItemId,
+        sellerId,
+        50_000L,
+        now.minusSeconds(10),
+        now.minusSeconds(1),
+        AuctionStatus.RUNNING);
+    auctionToFinish.loadBidHistory(bidDao.findByAuctionId(auctionId));
+    scheduler.syncIfDue(auctionToFinish);
+
+    AuctionMessage closed =
+        awaitEvent(firstBidderInbox, MessageType.AUCTION_CLOSED);
+    AuctionMessage otherClosed =
+        awaitEvent(secondBidderInbox, MessageType.AUCTION_CLOSED);
+    assertNotNull(closed);
+    assertNotNull(otherClosed);
+    assertEquals(bidder1Id, closed.getPayload().get("winnerId").getAsLong());
+    assertEquals(earlierBidId, closed.getPayload().get("winningBidId").getAsLong());
+
+    List<AuctionClient.MyWonLot> wonLots = firstBidder.listMyWonLots();
+    assertEquals(List.of(auctionId), wonLots.stream()
+        .map(AuctionClient.MyWonLot::auctionId).toList());
+    assertEquals(70_000L, wonLots.getFirst().winningAmountVnd());
+    assertEquals("2026-01-02T10:00:00Z", wonLots.getFirst().winningBidTimeUtc());
+    assertTrue(secondBidder.listMyWonLots().stream()
+        .noneMatch(lot -> lot.auctionId() == auctionId));
+  }
+
   // HELPERS
+  /**
+   * Verifies that owner contact information is persisted through
+   * the complete TCP -> Gateway -> Service -> DAO -> SQLite flow.
+   */
+  @Test
+  void createItemPersistsOwnerContactDetailsThroughNetworkGateway()
+      throws Exception {
+
+    AuctionClient seller = newClient(new LinkedBlockingQueue<>());
+
+    // Authenticate as the existing SELLER account.
+    assertAuthenticated(seller, "kiet_seller", "123456", sellerId);
+
+    String ownerName = "Company Contact";
+    String ownerEmail = "contact@company.example";
+    String ownerPhone = "0901234567";
+
+    // Create an item through the real TCP server.
+    AuctionMessage response = seller.sendAndAwait(
+        AuctionMessage.createItem(
+            seller.nextRequestId(),
+            "Company Artwork",
+            "Artwork sold on behalf of a company",
+            "ART",
+            "Hanoi",
+            null,
+            ownerName,
+            ownerEmail,
+            ownerPhone),
+        5,
+        TimeUnit.SECONDS);
+
+    // Verify the network response.
+    assertEquals(MessageType.ITEM_CREATED, response.getType());
+
+    long createdItemId = response.getPayload().get("itemId").getAsLong();
+
+    assertTrue(createdItemId > 0);
+    assertEquals(sellerId, response.getPayload().get("ownerId").getAsLong());
+
+    assertEquals(
+        ownerName,
+        response.getPayload().get("ownerName").getAsString());
+
+    assertEquals(
+        ownerEmail,
+        response.getPayload().get("ownerEmail").getAsString());
+
+    assertEquals(
+        ownerPhone,
+        response.getPayload().get("ownerPhone").getAsString());
+
+    // Read the item back from the real SQLite database.
+    Item persistedItem = itemDao.findById(createdItemId).orElseThrow();
+
+    // Verify authenticated account ownership remains unchanged.
+    assertEquals(sellerId, persistedItem.getOwnerId());
+
+    // Verify all owner contact fields were actually persisted.
+    assertEquals(ownerName, persistedItem.getOwnerName());
+    assertEquals(ownerEmail, persistedItem.getOwnerEmail());
+    assertEquals(ownerPhone, persistedItem.getOwnerPhone());
+  }
   private static Connection openTestConnection(String jdbcUrl) throws SQLException {
     Connection connection = DriverManager.getConnection(jdbcUrl);
     try (Statement statement = connection.createStatement()) {
@@ -561,10 +702,10 @@ class MultiClientTest {
   private void assertAuthenticated(
       AuctionClient client, String username, String password, long expectedUserId)
       throws Exception {
-   AuctionMessage respond = client.sendAndAwait(
-       AuctionMessage.authenticate(client.nextRequestId(), username, password),
-       3,
-       TimeUnit.SECONDS);
+    AuctionMessage respond = client.sendAndAwait(
+        AuctionMessage.authenticate(client.nextRequestId(), username, password),
+        3,
+        TimeUnit.SECONDS);
 
     assertEquals(MessageType.AUTH_RESULT, respond.getType());
     assertTrue(respond.getPayload().get("authenticated").getAsBoolean());

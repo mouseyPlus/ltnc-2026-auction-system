@@ -261,6 +261,12 @@
             <Font name="Inter 18pt Regular" size="14.0" />
          </font>
       </Label>
+      <Label fx:id="reviewStatusLabel"
+             text=""
+             textFill="#666666"
+             wrapText="true"
+             visible="false"
+             managed="false" />
       <VBox prefHeight="200.0" prefWidth="100.0" spacing="20.0">
          <children>
             <VBox maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="696.0" spacing="8.0" VBox.vgrow="NEVER">

@@ -37,6 +37,17 @@ public class ClientSession {
     this.authenticated = true;
   }
 
+  /**
+   * Cập nhật tên hiển thị hiện tại trong phiên kết nối sau khi hồ sơ thay đổi.
+   *
+   * @param displayName tên hiển thị mới
+   */
+  public synchronized void updateDisplayName(String displayName) {
+    if (displayName != null && !displayName.isBlank()) {
+      this.displayName = displayName;
+    }
+  }
+
   // Getters
   public String getSessionId() {
     return sessionId;

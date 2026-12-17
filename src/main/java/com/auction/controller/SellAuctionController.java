@@ -2,7 +2,7 @@ package com.auction.controller;
 
 import com.auction.ui.model.AuctionSession;
 import com.auction.ui.service.AuctionSessionService;
-import com.auction.ui.service.MockAuctionSessionService;
+import com.auction.ui.service.SocketAuctionSessionService;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -43,7 +43,7 @@ public class SellAuctionController {
   @FXML private Label selectedSessionDateLabel;
 
   private final AuctionSessionService sessionService =
-      new MockAuctionSessionService();
+      new SocketAuctionSessionService();
 
   private final ToggleGroup sessionToggleGroup = new ToggleGroup();
 

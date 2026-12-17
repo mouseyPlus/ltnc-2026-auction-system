@@ -1,6 +1,11 @@
 package com.auction.network;
 
+import com.auction.model.ItemDetails;
+import com.auction.model.ListingContact;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import java.util.Base64;
+import java.util.List;
 
 /**
  * Đại diện cho khung Envelope trao đổi giữa client và server.
@@ -13,6 +18,7 @@ public final class AuctionMessage {
   public static final String ERR_UNSUPPORTED_VERSION = "UNSUPPORTED_VERSION";
   public static final String ERR_UNAUTHENTICATED = "UNAUTHENTICATED";
   public static final String ERR_FORBIDDEN = "FORBIDDEN";
+  public static final String ERR_CONFLICT = "CONFLICT";
   public static final String ERR_NOT_FOUND = "NOT_FOUND";
   public static final String ERR_AUCTION_NOT_OPEN = "AUCTION_NOT_OPEN";
   public static final String ERR_AUCTION_NOT_RUNNING = "AUCTION_NOT_RUNNING";
@@ -207,6 +213,166 @@ public final class AuctionMessage {
   }
 
   /**
+   * Creates an {@code UPDATE_ITEM} request to replace an owned item's editable fields.
+   *
+   * @param requestId unique request identifier
+   * @param itemId persisted item ID
+   * @param name replacement display name
+   * @param description replacement description, or {@code null} to clear
+   * @param category replacement category name ({@code ART}, {@code JEWELRY}, or {@code VEHICLE})
+   * @param location replacement location, or {@code null} to clear
+   * @param imagePath replacement cover image path, or {@code null} to clear
+   * @param ownerName replacement owner contact name
+   * @param ownerEmail replacement owner contact email
+   * @param ownerPhone replacement owner contact phone number
+   * @return the constructed {@code UPDATE_ITEM} request message
+   */
+  public static AuctionMessage updateItem(
+      String requestId,
+      long itemId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath,
+      String ownerName,
+      String ownerEmail,
+      String ownerPhone) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("itemId", itemId);
+    payload.addProperty("name", name);
+    payload.addProperty("category", category);
+    if (description != null) {
+      payload.addProperty("description", description);
+    }
+    if (location != null) {
+      payload.addProperty("location", location);
+    }
+    if (imagePath != null) {
+      payload.addProperty("imagePath", imagePath);
+    }
+    if (ownerName != null) {
+      payload.addProperty("ownerName", ownerName);
+    }
+    if (ownerEmail != null) {
+      payload.addProperty("ownerEmail", ownerEmail);
+    }
+    if (ownerPhone != null) {
+      payload.addProperty("ownerPhone", ownerPhone);
+    }
+    return request(MessageType.UPDATE_ITEM, requestId, payload);
+  }
+
+  /**
+   * Creates a {@code DELETE_ITEM} request for an owned item (safe soft-deactivation).
+   *
+   * @param requestId unique request identifier
+   * @param itemId persisted item ID
+   * @return the constructed {@code DELETE_ITEM} request message
+   */
+  public static AuctionMessage deleteItem(String requestId, long itemId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("itemId", itemId);
+    return request(MessageType.DELETE_ITEM, requestId, payload);
+  }
+
+  /** Creates an atomic listing request; {@code submissionId} remains stable across retries. */
+  public static AuctionMessage createListing(
+      String requestId,
+      String submissionId,
+      String name,
+      String description,
+      String category,
+      String location,
+      List<Long> mediaIds,
+      long coverMediaId,
+      long startingPrice,
+      String startTimeUtc,
+      String endTimeUtc,
+      Long sessionId) {
+    return createListing(
+        requestId,
+        submissionId,
+        name,
+        description,
+        category,
+        location,
+        mediaIds,
+        coverMediaId,
+        startingPrice,
+        startTimeUtc,
+        endTimeUtc,
+        sessionId,
+        null,
+        null);
+  }
+
+  /** Creates an atomic listing request with optional item details and seller contact. */
+  public static AuctionMessage createListing(
+      String requestId,
+      String submissionId,
+      String name,
+      String description,
+      String category,
+      String location,
+      List<Long> mediaIds,
+      long coverMediaId,
+      long startingPrice,
+      String startTimeUtc,
+      String endTimeUtc,
+      Long sessionId,
+      ItemDetails details,
+      ListingContact contact) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("submissionId", submissionId);
+    payload.addProperty("name", name);
+    payload.addProperty("category", category);
+    if (description != null) {
+      payload.addProperty("description", description);
+    }
+    if (location != null) {
+      payload.addProperty("location", location);
+    }
+    JsonArray gallery = new JsonArray();
+    for (Long mediaId : mediaIds) {
+      gallery.add(mediaId);
+    }
+    payload.add("mediaIds", gallery);
+    payload.addProperty("coverMediaId", coverMediaId);
+    payload.addProperty("startingPrice", startingPrice);
+    payload.addProperty("startTimeUtc", startTimeUtc);
+    payload.addProperty("endTimeUtc", endTimeUtc);
+    if (sessionId != null) {
+      payload.addProperty("sessionId", sessionId);
+    }
+    if (details != null) {
+      JsonObject detailsJson = new JsonObject();
+      if (details.categoryDetail() != null) {
+        detailsJson.addProperty("categoryDetail", details.categoryDetail());
+      }
+      if (details.signature() != null) {
+        detailsJson.addProperty("signature", details.signature());
+      }
+      if (details.provenance() != null) {
+        detailsJson.addProperty("provenance", details.provenance());
+      }
+      if (details.condition() != null) {
+        detailsJson.addProperty("condition", details.condition());
+      }
+      payload.add("details", detailsJson);
+    }
+    if (contact != null) {
+      JsonObject contactJson = new JsonObject();
+      contactJson.addProperty("fullName", contact.fullName());
+      contactJson.addProperty("email", contact.email());
+      contactJson.addProperty("countryCode", contact.countryCode());
+      contactJson.addProperty("phone", contact.phone());
+      payload.add("contact", contactJson);
+    }
+    return request(MessageType.CREATE_LISTING, requestId, payload);
+  }
+
+  /**
    * Tạo request {@code CREATE_AUCTION} để khởi tạo phiên đấu giá mới không gắn session.
    *
    * @param requestId mã định danh request
@@ -289,6 +455,35 @@ public final class AuctionMessage {
     return request(MessageType.LIST_AUCTION_SESSIONS, requestId, new JsonObject());
   }
 
+  /** Creates a request for the authenticated seller's complete item inventory. */
+  public static AuctionMessage listMySelling(String requestId) {
+    return request(MessageType.LIST_MY_SELLING, requestId, new JsonObject());
+  }
+
+  /** Creates an {@code ADD_FAVORITE} request for an item. */
+  public static AuctionMessage addFavorite(String requestId, long itemId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("itemId", itemId);
+    return request(MessageType.ADD_FAVORITE, requestId, payload);
+  }
+
+  /** Creates a {@code REMOVE_FAVORITE} request for an item. */
+  public static AuctionMessage removeFavorite(String requestId, long itemId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("itemId", itemId);
+    return request(MessageType.REMOVE_FAVORITE, requestId, payload);
+  }
+
+  /** Creates a request for the authenticated user's favorites. */
+  public static AuctionMessage listMyFavorites(String requestId) {
+    return request(MessageType.LIST_MY_FAVORITES, requestId, new JsonObject());
+  }
+
+  /** Creates a request for the authenticated user's completed winning auctions. */
+  public static AuctionMessage listMyWonLots(String requestId) {
+    return request(MessageType.LIST_MY_WON_LOTS, requestId, new JsonObject());
+  }
+
   /**
    * Tạo request {@code JOIN_AUCTION} để tham gia theo dõi phiên đấu giá.
    *
@@ -341,6 +536,213 @@ public final class AuctionMessage {
    */
   public static AuctionMessage getCurrentUserProfile(String requestId) {
     return request(MessageType.GET_CURRENT_USER_PROFILE, requestId, new JsonObject());
+  }
+
+  /**
+   * Creates an {@code UPDATE_CURRENT_USER_PROFILE} request.
+   *
+   * @param requestId unique request identifier
+   * @param displayName new display name
+   * @return the profile update request
+   */
+  public static AuctionMessage updateCurrentUserProfile(String requestId, String displayName) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("displayName", displayName);
+    return request(MessageType.UPDATE_CURRENT_USER_PROFILE, requestId, payload);
+  }
+
+  /**
+   * Creates an {@code UPDATE_CURRENT_USER_PROFILE} request with optional profile fields.
+   *
+   * @param requestId unique request identifier
+   * @param displayName optional new display name, or {@code null} to keep current
+   * @param email optional new email address, or {@code null} to keep current
+   * @param phone optional new phone number, or {@code null} to keep current
+   * @param avatarMediaId optional new avatar media ID, or {@code null} to keep current
+   * @return the profile update request
+   */
+  public static AuctionMessage updateCurrentUserProfile(
+      String requestId,
+      String displayName,
+      String email,
+      String phone,
+      Long avatarMediaId) {
+    JsonObject payload = new JsonObject();
+    if (displayName != null) {
+      payload.addProperty("displayName", displayName);
+    }
+    if (email != null) {
+      payload.addProperty("email", email);
+    }
+    if (phone != null) {
+      payload.addProperty("phone", phone);
+    }
+    if (avatarMediaId != null) {
+      payload.addProperty("avatarMediaId", avatarMediaId);
+    }
+    return request(MessageType.UPDATE_CURRENT_USER_PROFILE, requestId, payload);
+  }
+
+  /**
+   * Creates a request to update the current user's avatar.
+   *
+   * @param requestId the unique identifier of the request
+   * @param mediaId the ID of the media file to use as the new avatar
+   * @return an {@link AuctionMessage} representing the avatar update request
+   */
+  public static AuctionMessage updateCurrentUserAvatar(String requestId, long mediaId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("mediaId", mediaId);
+    return request(MessageType.UPDATE_CURRENT_USER_AVATAR, requestId, payload);
+  }
+
+  /**
+   * Creates a {@code CHANGE_USERNAME} request.
+   *
+   * @param requestId unique request identifier
+   * @param username new username
+   *
+   * @return the password change request
+   */
+  public static AuctionMessage changeUsername(String requestId, String username) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("username", username);
+    return request(MessageType.CHANGE_USERNAME, requestId, payload);
+  }
+
+  /**
+   * Creates a {@code CHANGE_PASSWORD} request.
+   *
+   * @param requestId unique request identifier
+   * @param currentPassword current raw password
+   * @param newPassword replacement raw password
+   * @return the password change request
+   */
+  public static AuctionMessage changePassword(
+      String requestId, String currentPassword, String newPassword) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("currentPassword", currentPassword);
+    payload.addProperty("newPassword", newPassword);
+    return request(MessageType.CHANGE_PASSWORD, requestId, payload);
+  }
+
+  /**
+   * Creates a {@code START_MEDIA_UPLOAD} request.
+   *
+   * @param requestId request correlation ID
+   * @param expectedSizeBytes expected image size
+   * @return the start-upload request
+   */
+  public static AuctionMessage startMediaUpload(String requestId, long expectedSizeBytes) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("expectedSizeBytes", expectedSizeBytes);
+    return request(MessageType.START_MEDIA_UPLOAD, requestId, payload);
+  }
+
+  /**
+   * Creates an {@code APPEND_MEDIA_CHUNK} request with Base64-encoded bytes.
+   *
+   * @param requestId request correlation ID
+   * @param uploadId opaque server-generated upload ID
+   * @param byteOffset exact byte offset
+   * @param bytes raw chunk bytes
+   * @return the chunk request
+   */
+  public static AuctionMessage appendMediaChunk(
+      String requestId, String uploadId, long byteOffset, byte[] bytes) {
+    if (bytes == null || bytes.length == 0 || bytes.length > 24 * 1024) {
+      throw new IllegalArgumentException("Media chunk size must be between 1 and 24576 bytes");
+    }
+    JsonObject payload = new JsonObject();
+    payload.addProperty("uploadId", uploadId);
+    payload.addProperty("byteOffset", byteOffset);
+    payload.addProperty("dataBase64", Base64.getEncoder().encodeToString(bytes));
+    return request(MessageType.APPEND_MEDIA_CHUNK, requestId, payload);
+  }
+
+  /**
+   * Creates a {@code COMPLETE_MEDIA_UPLOAD} request.
+   *
+   * @param requestId request correlation ID
+   * @param uploadId opaque server-generated upload ID
+   * @return the completion request
+   */
+  public static AuctionMessage completeMediaUpload(String requestId, String uploadId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("uploadId", uploadId);
+    return request(MessageType.COMPLETE_MEDIA_UPLOAD, requestId, payload);
+  }
+
+  /** Creates a request for ordered metadata of an item's attached media. */
+  public static AuctionMessage getItemMediaGallery(String requestId, long itemId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("itemId", itemId);
+    return request(MessageType.GET_ITEM_MEDIA_GALLERY, requestId, payload);
+  }
+
+  /** Creates a request for the next fixed-size media download chunk. */
+  public static AuctionMessage downloadMediaChunk(
+      String requestId, long mediaId, long offset) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("mediaId", mediaId);
+    payload.addProperty("offset", offset);
+    return request(MessageType.DOWNLOAD_MEDIA_CHUNK, requestId, payload);
+  }
+
+  /** Creates a correlated start-upload response. */
+  public static AuctionMessage mediaUploadStarted(
+      String requestId, long mediaId, String uploadId, long expectedSizeBytes, long nextOffset) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("mediaId", mediaId);
+    payload.addProperty("uploadId", uploadId);
+    payload.addProperty("expectedSizeBytes", expectedSizeBytes);
+    payload.addProperty("nextOffset", nextOffset);
+    return response(MessageType.MEDIA_UPLOAD_STARTED, requestId, payload);
+  }
+
+  /** Creates a correlated chunk-acknowledgement response. */
+  public static AuctionMessage mediaChunkAppended(
+      String requestId, String uploadId, long nextOffset) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("uploadId", uploadId);
+    payload.addProperty("nextOffset", nextOffset);
+    return response(MessageType.MEDIA_CHUNK_APPENDED, requestId, payload);
+  }
+
+  /** Creates a correlated verified-upload response. */
+  public static AuctionMessage mediaUploadCompleted(
+      String requestId,
+      long mediaId,
+      String uploadId,
+      long sizeBytes,
+      String contentType,
+      String sha256) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("mediaId", mediaId);
+    payload.addProperty("uploadId", uploadId);
+    payload.addProperty("sizeBytes", sizeBytes);
+    payload.addProperty("contentType", contentType);
+    payload.addProperty("sha256", sha256);
+    return response(MessageType.MEDIA_UPLOAD_COMPLETED, requestId, payload);
+  }
+
+  /** Creates a correlated ordered gallery response. */
+  public static AuctionMessage itemMediaGallery(
+      String requestId, JsonArray media) {
+    JsonObject payload = new JsonObject();
+    payload.add("media", media);
+    return response(MessageType.ITEM_MEDIA_GALLERY, requestId, payload);
+  }
+
+  /** Creates a correlated media download chunk response. */
+  public static AuctionMessage mediaChunkDownloaded(
+      String requestId, long mediaId, long offset, long nextOffset, byte[] bytes) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("mediaId", mediaId);
+    payload.addProperty("offset", offset);
+    payload.addProperty("nextOffset", nextOffset);
+    payload.addProperty("dataBase64", Base64.getEncoder().encodeToString(bytes));
+    return response(MessageType.MEDIA_CHUNK_DOWNLOADED, requestId, payload);
   }
 
   /**

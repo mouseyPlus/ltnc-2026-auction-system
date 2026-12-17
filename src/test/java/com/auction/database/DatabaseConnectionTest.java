@@ -44,4 +44,14 @@ class DatabaseConnectionTest {
             assertNotSame(first, second);
         }
     }
+
+    @Test
+    void configuresBoundedBusyTimeoutForEachConnection() throws Exception {
+        try (Connection connection = DatabaseConnection.getConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery("PRAGMA busy_timeout")) {
+            assertTrue(resultSet.next());
+            assertEquals(3_000, resultSet.getInt(1));
+        }
+    }
 }

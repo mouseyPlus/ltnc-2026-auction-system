@@ -37,4 +37,54 @@ public interface AuthenticationService {
    * @throws SQLException if a database error occurs
    */
   Optional<User> findById(long userId) throws SQLException;
+
+  /**
+   * Updates the authenticated user's display name.
+   *
+   * @param userId authenticated user ID
+   * @param displayName new display name
+   * @return the updated user
+   * @throws SQLException if persistence fails
+   */
+  User updateCurrentUserProfile(long userId, String displayName) throws SQLException;
+
+  /**
+   * Updates editable profile fields for the authenticated user.
+   *
+   * @param userId authenticated user ID
+   * @param displayName optional new display name, or {@code null} to keep current
+   * @param email optional new email address, or {@code null} to keep current
+   * @param phone optional new phone number, or {@code null} to keep current
+   * @param avatarMediaId optional new avatar media ID, or {@code null} to keep current
+   * @return the updated user
+   * @throws SQLException if persistence fails or violates a unique constraint
+   */
+  User updateCurrentUserProfile(
+      long userId,
+      String displayName,
+      String email,
+      String phone,
+      Long avatarMediaId) throws SQLException;
+
+  /**
+   * Updates the login username of the authenticated user.
+   *
+   * @param userId authenticated user ID
+   * @param newUsername replacement unique username
+   * @return updated user snapshot
+   * @throws SQLException if lookup or persistence fails
+   */
+  User changeUsername(long userId, String newUsername) throws SQLException;
+
+  /**
+   * Changes a user's password after verifying the current password.
+   *
+   * @param userId authenticated user ID
+   * @param currentPassword current raw password
+   * @param newPassword replacement raw password
+   * @return {@code true} if the compare-and-set update succeeds, or {@code false} on conflict
+   * @throws SQLException if persistence fails
+   */
+  boolean changePassword(long userId, String currentPassword, String newPassword)
+      throws SQLException;
 }

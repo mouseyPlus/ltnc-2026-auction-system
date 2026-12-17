@@ -61,6 +61,58 @@ class ItemDAOTest {
   }
 
   @Test
+  void insertUsesCallerTransactionAndLeavesItemUnassignedOnRollback(
+      @TempDir Path temporaryDirectory) throws Exception {
+    DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
+    ItemDAO dao = new ItemDAO(support::openConnection);
+    insertUser(support, 1);
+    Item item = createItem(1L, "Transactional painting", null, "ART", true);
+    long generatedId;
+
+    try (Connection connection = support.openConnection()) {
+      connection.setAutoCommit(false);
+      generatedId = dao.insert(connection, item);
+
+      assertTrue(generatedId > 0);
+      assertNull(item.getId());
+      try (var statement = connection.prepareStatement(
+          "SELECT COUNT(*) FROM ITEMS WHERE item_id = ?")) {
+        statement.setLong(1, generatedId);
+        try (ResultSet resultSet = statement.executeQuery()) {
+          assertTrue(resultSet.next());
+          assertEquals(1, resultSet.getInt(1));
+        }
+      }
+
+      connection.rollback();
+      assertNull(item.getId());
+    }
+
+    assertTrue(dao.findById(generatedId).isEmpty());
+  }
+
+  @Test
+  void insertDoesNotCommitOrMutateItemAfterReturningGeneratedId(
+      @TempDir Path temporaryDirectory) throws Exception {
+    DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
+    ItemDAO dao = new ItemDAO(support::openConnection);
+    insertUser(support, 1);
+    Item item = createItem(1L, "Uncommitted painting", null, "ART", true);
+
+    try (Connection connection = support.openConnection()) {
+      connection.setAutoCommit(false);
+      long generatedId = dao.insert(connection, item);
+
+      assertTrue(generatedId > 0);
+      assertFalse(connection.getAutoCommit());
+      assertNull(item.getId());
+      connection.commit();
+      assertNull(item.getId());
+      assertTrue(dao.findById(generatedId).isPresent());
+    }
+  }
+
+  @Test
   void createItemRejectsNullAndPreassignedId(
       @TempDir Path temporaryDirectory) throws Exception {
     ItemDAO dao = new ItemDAO(new DatabaseTestSupport(temporaryDirectory)::openConnection);
@@ -126,6 +178,54 @@ class ItemDAOTest {
     assertOptionalMetadata(dao.findAll().get(0), "Hanoi", "images/painting.jpg");
     assertOptionalMetadata(
         dao.findByOwnerId(1L).get(0), "Hanoi", "images/painting.jpg");
+  }
+
+  @Test
+  void ownerContactPersistsThroughInsertFindAndUpdate(
+      @TempDir Path temporaryDirectory) throws Exception {
+    DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
+    ItemDAO dao = new ItemDAO(support::openConnection);
+    insertUser(support, 1);
+    insertUser(support, 2);
+    Item source = createItem(1L, "Owned painting", "Oil on canvas", "ART", true);
+    source.setOwnerName("Nguyen Van A");
+    source.setOwnerEmail("owner@example.com");
+    source.setOwnerPhone("0901234567");
+
+    long id;
+    try (Connection connection = support.openConnection()) {
+      connection.setAutoCommit(false);
+      id = dao.insert(connection, source);
+      connection.commit();
+    }
+
+    assertOwnerContact(
+        dao.findById(id).orElseThrow(),
+        "Nguyen Van A", "owner@example.com", "0901234567");
+    assertOwnerContact(
+        dao.findAll().get(0),
+        "Nguyen Van A", "owner@example.com", "0901234567");
+    assertOwnerContact(
+        dao.findByOwnerId(1L).get(0),
+        "Nguyen Van A", "owner@example.com", "0901234567");
+
+    Item persisted = dao.findById(id).orElseThrow();
+    persisted.setOwnerName("Tran Van B");
+    persisted.setOwnerEmail("new-owner@example.com");
+    persisted.setOwnerPhone("0907654321");
+    assertTrue(dao.updateItem(persisted));
+    assertOwnerContact(
+        dao.findById(id).orElseThrow(),
+        "Tran Van B", "new-owner@example.com", "0907654321");
+
+    persisted.setOwnerName(null);
+    persisted.setOwnerEmail(null);
+    persisted.setOwnerPhone(null);
+    assertTrue(dao.updateItem(persisted));
+    Item cleared = dao.findById(id).orElseThrow();
+    assertNull(cleared.getOwnerName());
+    assertNull(cleared.getOwnerEmail());
+    assertNull(cleared.getOwnerPhone());
   }
 
   @Test
@@ -306,6 +406,13 @@ class ItemDAOTest {
   private void assertOptionalMetadata(Item item, String location, String imagePath) {
     assertEquals(location, item.getLocation());
     assertEquals(imagePath, item.getImagePath());
+  }
+
+  private void assertOwnerContact(
+      Item item, String ownerName, String ownerEmail, String ownerPhone) {
+    assertEquals(ownerName, item.getOwnerName());
+    assertEquals(ownerEmail, item.getOwnerEmail());
+    assertEquals(ownerPhone, item.getOwnerPhone());
   }
 
 

@@ -36,7 +36,12 @@ public class ConnectionWriter implements AutoCloseable {
    * @throws IOException nếu bộ ghi đã đóng hoặc xảy ra lỗi trong quá trình ghi dữ liệu
    */
   public void send(AuctionMessage message) throws IOException {
-    String json = codec.encode(message);
+    String json;
+    try {
+      json = codec.encode(message);
+    } catch (IllegalArgumentException oversizedMessage) {
+      throw new IOException("Serialized message exceeds maximum size.", oversizedMessage);
+    }
     synchronized (writeLock) {
       if (closed) {
         throw new IOException("ConnectionWriter is closed!");

@@ -1,5 +1,6 @@
 package com.auction.controller;
 
+import com.auction.network.AuctionServiceGateway;
 import com.auction.ui.model.AuctionSession;
 import java.io.File;
 import java.text.NumberFormat;
@@ -77,6 +78,12 @@ public class SellReviewController {
   @FXML private TextField reviewEmailField;
   @FXML private ComboBox<String> reviewCountryCodeComboBox;
   @FXML private TextField reviewPhoneField;
+  @FXML private Label reviewStatusLabel;
+
+  private String accountFullName = "";
+  private String accountEmail = "";
+  private String accountPhone = "";
+  private boolean accountProfileLoaded;
 
   // Confirmation
   @FXML private CheckBox reviewConfirmationCheckBox;
@@ -89,7 +96,12 @@ public class SellReviewController {
     reviewConfirmationCheckBox.setSelected(false);
 
     reviewPhoneField.setPromptText(
-        "Phone number without leading 0");
+            "Phone number without leading 0");
+
+    reviewFullNameField.setEditable(true);
+    reviewEmailField.setEditable(true);
+    reviewPhoneField.setEditable(true);
+    reviewCountryCodeComboBox.setDisable(false);
   }
 
   private void setupCountryCodes() {
@@ -120,6 +132,133 @@ public class SellReviewController {
 
           return null;
         }));
+  }
+
+  /**
+   * Applies the authenticated user's profile as default contact details.
+   */
+  public void setAccountProfile(
+          AuctionServiceGateway.UserProfile profile) {
+
+    if (profile == null) {
+      throw new IllegalArgumentException("Profile must not be null.");
+    }
+
+    accountFullName = profile.displayName() == null
+            || profile.displayName().isBlank()
+            ? profile.username()
+            : profile.displayName();
+
+    accountEmail = profile.email();
+    accountPhone = profile.phone();
+
+    accountProfileLoaded = true;
+
+    restoreAccountProfile();
+  }
+
+  /** Restores the contact details from the authenticated user's profile. */
+  private void restoreAccountProfile() {
+    reviewFullNameField.setText(accountFullName);
+    reviewEmailField.setText(accountEmail);
+
+    populatePhoneFields(accountPhone);
+  }
+
+  /**
+   * Splits a stored phone number into country code and national number.
+   * Domestic Vietnamese numbers beginning with 0 are converted to +84 format.
+   */
+  private void populatePhoneFields(String rawPhone) {
+    String normalized = rawPhone == null
+            ? ""
+            : rawPhone.trim().replaceAll("[\\s().-]", "");
+
+    if (normalized.startsWith("00")) {
+      normalized = "+" + normalized.substring(2);
+    }
+
+    String selectedCode = null;
+    String nationalNumber;
+
+    if (normalized.startsWith("+")) {
+      // Match the longest supported country code.
+      for (String code : reviewCountryCodeComboBox.getItems()) {
+        if (normalized.startsWith(code)
+                && (selectedCode == null
+                || code.length() > selectedCode.length())) {
+          selectedCode = code;
+        }
+      }
+
+      if (selectedCode == null) {
+        reviewCountryCodeComboBox.setValue(null);
+        reviewPhoneField.clear();
+        return;
+      }
+
+      nationalNumber = normalized.substring(selectedCode.length());
+
+    } else {
+      selectedCode = "+84";
+      nationalNumber = normalized.replaceAll("[^0-9]", "");
+
+      // Also accept phone numbers stored as 8490...
+      if (nationalNumber.startsWith("84")
+              && nationalNumber.length() > 9) {
+        nationalNumber = nationalNumber.substring(2);
+      }
+
+      // Convert 090... to 90...
+      if (nationalNumber.startsWith("0")) {
+        nationalNumber = nationalNumber.substring(1);
+      }
+    }
+
+    nationalNumber = nationalNumber.replaceAll("[^0-9]", "");
+
+    // Remove a domestic trunk prefix if stored after +84.
+    if ("+84".equals(selectedCode)
+            && nationalNumber.startsWith("0")) {
+      nationalNumber = nationalNumber.substring(1);
+    }
+
+    reviewCountryCodeComboBox.setValue(selectedCode);
+    reviewPhoneField.setText(nationalNumber);
+  }
+
+  /**
+   * Checks whether the authenticated user's profile has been loaded.
+   *
+   * @return true if the account profile is available
+   */
+  public boolean hasAccountProfile() {
+    return accountProfileLoaded;
+  }
+
+  /**
+   * Displays a status message below the contact information.
+   */
+  public void setStatusMessage(String message) {
+    if (message == null || message.isBlank()) {
+      reviewStatusLabel.setText("");
+      reviewStatusLabel.setVisible(false);
+      reviewStatusLabel.setManaged(false);
+      return;
+    }
+
+    reviewStatusLabel.setText(message);
+    reviewStatusLabel.setVisible(true);
+    reviewStatusLabel.setManaged(true);
+  }
+
+  /** Returns the contact phone in international format. */
+  public String getContactPhone() {
+    if (getCountryCode() == null) {
+      return "";
+    }
+
+    return getCountryCode() + getPhone();
   }
 
   /**
@@ -276,11 +415,11 @@ public class SellReviewController {
   }
 
   /**
-   * Configures navigation actions for editing the submission.
+   * Configures navigation actions for editing item details and changing the auction.
    *
-   * @param editCategoryAction action for editing the category
-   * @param editDetailsAction action for editing item details
-   * @param changeAuctionAction action for changing the auction session
+   * @param editCategoryAction action invoked when the category edit link is selected
+   * @param editDetailsAction action invoked when the details edit link is selected
+   * @param changeAuctionAction action invoked when the auction change link is selected
    */
   public void setNavigationActions(
       Runnable editCategoryAction,
@@ -320,28 +459,38 @@ public class SellReviewController {
   /**
    * Validates the contact information and submission confirmation.
    *
-   * @return the validation error message, or null if valid
+   * @return the validation error message, or null if all fields are valid
    */
   public String getValidationError() {
-    if (getFullName().isBlank()) {
+    return validateContactAndConfirmation(
+        getFullName(), getEmail(), getCountryCode(), getPhone(), isConfirmed());
+  }
+
+  static String validateContactAndConfirmation(
+      String fullName,
+      String email,
+      String countryCode,
+      String phone,
+      boolean confirmed) {
+    if (fullName.isBlank()) {
       return "Please enter your full name.";
     }
 
-    if (!getEmail().matches(
+    if (!email.matches(
         "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
       return "Please enter a valid email address.";
     }
 
-    if (getCountryCode() == null) {
+    if (countryCode == null) {
       return "Please select your country code.";
     }
 
-    if (!isPhoneValid()) {
+    if (!isPhoneValid(countryCode, phone)) {
       return "Please enter a valid phone number "
           + "for the selected country code.";
     }
 
-    if (!isConfirmed()) {
+    if (!confirmed) {
       return "Please confirm your submission.";
     }
 
@@ -352,11 +501,8 @@ public class SellReviewController {
     return getValidationError() == null;
   }
 
-  private boolean isPhoneValid() {
-    String countryCode = getCountryCode();
-    String phone = getPhone();
-
-    if (countryCode == null || phone.isBlank()) {
+  private static boolean isPhoneValid(String countryCode, String phone) {
+    if (countryCode == null || phone == null || phone.isBlank()) {
       return false;
     }
 
