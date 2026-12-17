@@ -17,7 +17,6 @@
 <?import javafx.scene.layout.VBox?>
 <?import javafx.scene.text.Font?>
 
-
 <BorderPane prefHeight="900.0" prefWidth="1440.0" style="-fx-background-color: #FFFFFF;" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.auction.controller.SignUpController">
    <center>
       <HBox alignment="CENTER" prefHeight="900.0" prefWidth="1440.0" style="-fx-background-color: #FFFFFF;">
@@ -81,12 +80,7 @@
                                  <Font name="Inter 18pt Regular" size="14.0" />
                               </font>
                            </PasswordField>
-                              <TextField fx:id="visibleConfirmPasswordField"
-                                         managed="false"
-                                         prefHeight="32.0"
-                                         promptText="Confirm password"
-                                         style="-fx-background-color: transparent; -fx-background-radius: 0; -fx-border-color: transparent transparent #CCCCCC transparent; -fx-border-radius: 5; -fx-border-width: 0 0 1 0; -fx-padding: 12 0 12 0;"
-                                         visible="false">
+                              <TextField fx:id="visibleConfirmPasswordField" managed="false" prefHeight="32.0" promptText="Confirm password" style="-fx-background-color: transparent; -fx-background-radius: 0; -fx-border-color: transparent transparent #CCCCCC transparent; -fx-border-radius: 5; -fx-border-width: 0 0 1 0; -fx-padding: 12 0 12 0;" visible="false">
                                   <font>
                                       <Font name="Inter 18pt Regular" size="14.0" />
                                   </font>
@@ -145,7 +139,7 @@
          <children>
             <Label text="AUCTIONFLOW" textFill="#142b50">
                <font>
-                  <Font name="Bodoni Moda 28pt Regular" size="30.0" />
+                  <Font name="Bodoni Moda 28pt SemiBold" size="30.0" />
                </font>
             </Label>
             <Region prefHeight="200.0" prefWidth="200.0" HBox.hgrow="ALWAYS" />

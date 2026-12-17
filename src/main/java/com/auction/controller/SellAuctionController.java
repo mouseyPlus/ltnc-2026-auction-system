@@ -163,7 +163,7 @@ public class SellAuctionController {
   }
 
   private void renderSessions() {
-    Long previousId = selectedSession == null
+    final Long previousId = selectedSession == null
         ? null : selectedSession.id();
 
     sessionToggleGroup.selectToggle(null);

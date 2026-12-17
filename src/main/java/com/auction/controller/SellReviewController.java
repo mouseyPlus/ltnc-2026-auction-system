@@ -1,16 +1,5 @@
 package com.auction.controller;
 
-import javafx.fxml.FXML;
-import javafx.scene.control.CheckBox;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.Hyperlink;
-import javafx.scene.control.Label;
-import javafx.scene.control.TextField;
-import javafx.scene.control.TextFormatter;
-import javafx.scene.image.ImageView;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.TilePane;
-import javafx.scene.layout.VBox;
 import com.auction.ui.model.AuctionSession;
 import java.io.File;
 import java.text.NumberFormat;
@@ -18,8 +7,19 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
+import javafx.fxml.FXML;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Hyperlink;
+import javafx.scene.control.Label;
+import javafx.scene.control.TextField;
+import javafx.scene.control.TextFormatter;
 import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
+import javafx.scene.layout.TilePane;
+import javafx.scene.layout.VBox;
 
 /**
  * Controls the final review of a lot submission.
@@ -38,7 +38,6 @@ public class SellReviewController {
       DateTimeFormatter.ofPattern(
               "dd MMMM yyyy, h:mm a", Locale.ENGLISH)
           .withZone(ZONE);
-
 
   // Item overview
   @FXML private Hyperlink editDetailsLink;
@@ -276,6 +275,13 @@ public class SellReviewController {
     return thumbnail;
   }
 
+  /**
+   * Configures navigation actions for editing the submission.
+   *
+   * @param editCategoryAction action for editing the category
+   * @param editDetailsAction action for editing item details
+   * @param changeAuctionAction action for changing the auction session
+   */
   public void setNavigationActions(
       Runnable editCategoryAction,
       Runnable editDetailsAction,
@@ -311,6 +317,11 @@ public class SellReviewController {
     return reviewConfirmationCheckBox.isSelected();
   }
 
+  /**
+   * Validates the contact information and submission confirmation.
+   *
+   * @return the validation error message, or null if valid
+   */
   public String getValidationError() {
     if (getFullName().isBlank()) {
       return "Please enter your full name.";
