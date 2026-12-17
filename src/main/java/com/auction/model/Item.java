@@ -127,18 +127,6 @@ public abstract class Item {
     return ownerId;
   }
 
-  public String getOwnerName() {
-    return ownerName;
-  }
-
-  public String getOwnerEmail() {
-    return ownerEmail;
-  }
-
-  public String getOwnerPhone() {
-    return ownerPhone;
-  }
-
   public String getDescription() {
     return description;
   }

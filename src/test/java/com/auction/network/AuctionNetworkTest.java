@@ -474,6 +474,7 @@ class AuctionNetworkTest {
         5,
         TimeUnit.SECONDS);
 
+    System.out.println("ERROR payload = " + response.getPayload());
     assertEquals(MessageType.USER_PROFILE, response.getType());
     assertEquals(2L, response.getPayload().get("userId").getAsLong());
     assertEquals("Updated bidder", response.getPayload().get("displayName").getAsString());
