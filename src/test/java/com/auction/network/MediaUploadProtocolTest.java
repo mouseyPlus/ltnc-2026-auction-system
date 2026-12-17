@@ -6,12 +6,42 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
 
 class MediaUploadProtocolTest {
 
   private final MessageCodec codec = new MessageCodec();
+
+  @Test
+  void requestIdsUseAnIndependentUtf8ByteLimit() throws Exception {
+    String uuid = "123e4567-e89b-12d3-a456-426614174000";
+    assertEquals(uuid, roundTrip(
+        AuctionMessage.request(MessageType.LIST_AUCTIONS, uuid, new JsonObject()))
+            .getRequestId());
+
+    String maxAsciiId = "r".repeat(MessageCodec.MAX_REQUEST_ID_BYTES);
+    String maxMultibyteId = "é".repeat(MessageCodec.MAX_REQUEST_ID_BYTES / 2);
+    assertEquals(MessageCodec.MAX_REQUEST_ID_BYTES,
+        maxMultibyteId.getBytes(StandardCharsets.UTF_8).length);
+    assertEquals(maxAsciiId, roundTrip(
+        AuctionMessage.request(MessageType.LIST_AUCTIONS, maxAsciiId, new JsonObject()))
+            .getRequestId());
+    assertEquals(maxMultibyteId, roundTrip(
+        AuctionMessage.request(MessageType.LIST_AUCTIONS, maxMultibyteId, new JsonObject()))
+            .getRequestId());
+
+    String oneByteOver = "r".repeat(MessageCodec.MAX_REQUEST_ID_BYTES - 1) + "é";
+    assertEquals(MessageCodec.MAX_REQUEST_ID_BYTES + 1,
+        oneByteOver.getBytes(StandardCharsets.UTF_8).length);
+    assertThrows(IllegalArgumentException.class, () -> codec.encode(
+        AuctionMessage.request(MessageType.LIST_AUCTIONS, oneByteOver, new JsonObject())));
+    assertThrows(MessageCodec.ProtocolException.class,
+        () -> codec.decode(requestJson(oneByteOver)));
+    assertThrows(MessageCodec.ProtocolException.class,
+        () -> codec.decode(requestJson("é".repeat(MessageCodec.MAX_REQUEST_ID_BYTES / 2 + 1))));
+  }
 
   @Test
   void uploadMessagesKeepTheirFieldsAndCorrelationAcrossSerialization() throws Exception {
@@ -81,5 +111,10 @@ class MediaUploadProtocolTest {
 
   private AuctionMessage roundTrip(AuctionMessage message) throws Exception {
     return codec.decode(codec.encode(message));
+  }
+
+  private static String requestJson(String requestId) {
+    return "{\"version\":1,\"type\":\"LIST_AUCTIONS\",\"requestId\":\""
+        + requestId + "\",\"payload\":{}}";
   }
 }

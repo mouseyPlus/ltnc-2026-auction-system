@@ -22,6 +22,7 @@ import java.util.Objects;
  */
 public final class MessageCodec {
   public static final int MAX_MESSAGE_BYTES = 65_536; // 64 KiB theo Protocol [CONTRACT 3.1]
+  public static final int MAX_REQUEST_ID_BYTES = 128;
 
   private final Gson gson;
 
@@ -45,6 +46,7 @@ public final class MessageCodec {
   // Encode AuctionMessage thành đúng 1 dòng JSON (không chứa ký tự xuống dòng)
   public String encode(AuctionMessage message) {
     Objects.requireNonNull(message, "message must be non-null.");
+    validateOutgoingRequestId(message.getRequestId());
     JsonObject root = new JsonObject();
 
     root.addProperty("version", message.getVersion());
@@ -211,6 +213,11 @@ public final class MessageCodec {
       }
 
       requestId = reqEl.getAsString();
+      if (requestId.getBytes(StandardCharsets.UTF_8).length > MAX_REQUEST_ID_BYTES) {
+        throw new ProtocolException(
+            AuctionMessage.ERR_INVALID_REQUEST,
+            "'requestId' exceeds the maximum UTF-8 byte length.");
+      }
     }
 
     // 4. Kiểm tra payload (bắt buộc là JSON object)
@@ -222,6 +229,14 @@ public final class MessageCodec {
     }
 
     return new AuctionMessage(version, type, requestId, payloadEl.getAsJsonObject());
+  }
+
+  private static void validateOutgoingRequestId(String requestId) {
+    if (requestId != null
+        && requestId.getBytes(StandardCharsets.UTF_8).length > MAX_REQUEST_ID_BYTES) {
+      throw new IllegalArgumentException(
+          "Request ID exceeds the maximum UTF-8 byte length.");
+    }
   }
 
   private String decodeStrictUtf8(byte[] buffer, int length) throws ProtocolException {

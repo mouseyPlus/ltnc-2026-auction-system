@@ -1199,6 +1199,58 @@ class AuctionNetworkTest {
     }
   }
 
+  @Test
+  void oversizedRequestIdIsNotEchoedAndConnectionRemainsUsable() throws Exception {
+    MessageCodec codec = new MessageCodec();
+    String oversizedId = "r".repeat(MessageCodec.MAX_REQUEST_ID_BYTES + 1);
+    String maximumId = "m".repeat(MessageCodec.MAX_REQUEST_ID_BYTES);
+
+    try (Socket rawSocket = new Socket("127.0.0.1", server.getLocalPort())) {
+      rawSocket.setSoTimeout(3000);
+      OutputStream out = rawSocket.getOutputStream();
+      InputStream in = rawSocket.getInputStream();
+
+      out.write(requestJson("GET_AUCTION", oversizedId, "{}")
+          .getBytes(StandardCharsets.UTF_8));
+      out.flush();
+
+      AuctionMessage invalidIdError = codec.readMessage(in);
+      assertNotNull(invalidIdError);
+      assertEquals(MessageType.ERROR, invalidIdError.getType());
+      assertNull(invalidIdError.getRequestId());
+      assertEquals(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          invalidIdError.getPayload().get("code").getAsString());
+
+      out.write(requestJson("GET_AUCTION", maximumId, "{}")
+          .getBytes(StandardCharsets.UTF_8));
+      out.flush();
+
+      AuctionMessage correlatedError = codec.readMessage(in);
+      assertNotNull(correlatedError);
+      assertEquals(MessageType.ERROR, correlatedError.getType());
+      assertEquals(maximumId, correlatedError.getRequestId());
+      assertEquals(
+          AuctionMessage.ERR_UNAUTHENTICATED,
+          correlatedError.getPayload().get("code").getAsString());
+
+      String uuid = "123e4567-e89b-12d3-a456-426614174000";
+      out.write(requestJson("LIST_AUCTIONS", uuid, "{}")
+          .getBytes(StandardCharsets.UTF_8));
+      out.flush();
+
+      AuctionMessage response = codec.readMessage(in);
+      assertNotNull(response);
+      assertEquals(MessageType.AUCTION_LIST, response.getType());
+      assertEquals(uuid, response.getRequestId());
+    }
+  }
+
+  private static String requestJson(String type, String requestId, String payload) {
+    return "{\"version\":1,\"type\":\"" + type + "\",\"requestId\":\""
+        + requestId + "\",\"payload\":" + payload + "}\n";
+  }
+
   private AuctionMessage awaitEvent(BlockingQueue<AuctionMessage> inbox, MessageType expectedType)
       throws InterruptedException {
     long deadline = System.currentTimeMillis() + 3000L;
