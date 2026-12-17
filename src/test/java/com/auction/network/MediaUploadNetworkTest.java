@@ -9,6 +9,7 @@ import com.auction.database.AuctionDAO;
 import com.auction.database.BidDAO;
 import com.auction.database.ConnectionProvider;
 import com.auction.database.DatabaseInitializer;
+import com.auction.database.FavoriteDAO;
 import com.auction.database.ItemDAO;
 import com.auction.database.ItemMediaDAO;
 import com.auction.database.MediaDAO;
@@ -16,7 +17,6 @@ import com.auction.database.UserDAO;
 import com.auction.enums.Role;
 import com.auction.model.User;
 import com.auction.service.AuctionScheduler;
-import com.auction.service.AuctionService;
 import com.auction.service.AuctionServiceImplement;
 import com.auction.service.AuthenticationService;
 import com.auction.service.AuthenticationServiceImpl;
@@ -56,11 +56,14 @@ class MediaUploadNetworkTest {
   private ConnectionProvider provider;
   private MediaDAO mediaDao;
   private ItemMediaDAO itemMediaDao;
+  private AuctionServiceImplement auctionService;
+  private BidDAO bidDao;
   private Path storageRoot;
   private AuctionServer server;
   private AuctionScheduler scheduler;
   private long sellerOneId;
   private long sellerTwoId;
+  private long bidderId;
 
   @BeforeEach
   void setUp() throws Exception {
@@ -81,14 +84,16 @@ class MediaUploadNetworkTest {
     mediaDao = new MediaDAO(provider);
     sellerOneId = seedUser(userDao, "seller-one", "seller-one@example.test", "0901000001");
     sellerTwoId = seedUser(userDao, "seller-two", "seller-two@example.test", "0901000002");
-    seedUser(userDao, "bidder", "bidder@example.test", "0901000003", Set.of(Role.BIDDER));
+    bidderId =
+        seedUser(userDao, "bidder", "bidder@example.test", "0901000003", Set.of(Role.BIDDER));
 
     AuctionDAO auctionDao = new AuctionDAO(provider);
-    BidDAO bidDao = new BidDAO(provider);
+    bidDao = new BidDAO(provider);
     ItemDAO itemDao = new ItemDAO(provider);
     itemMediaDao = new ItemMediaDAO(provider);
     AuthenticationService authService = new AuthenticationServiceImpl(userDao);
-    AuctionService auctionService = new AuctionServiceImplement(auctionDao, bidDao, itemDao);
+    auctionService = new AuctionServiceImplement(
+        auctionDao, bidDao, itemDao, null, new FavoriteDAO(provider));
     scheduler = new AuctionScheduler(auctionService, auctionDao);
     storageRoot = temporaryDirectory.resolve("isolated-media");
     MediaStorageService storage = new MediaStorageService(mediaDao, provider, storageRoot);
@@ -481,6 +486,293 @@ class MediaUploadNetworkTest {
   }
 
   @Test
+  void authenticatedSellerGetsOnlySessionOwnedInventoryWithCorrelatedResponse()
+      throws Exception {
+    long ownItemWithoutAuction = createInventoryItem(sellerOneId, "Seller one no auction", true);
+    long ownItemWithHistory = createInventoryItem(sellerOneId, "Seller one history", false);
+    long otherSellerItem = createInventoryItem(sellerTwoId, "Seller two item", true);
+    createInventoryAuction(ownItemWithHistory, sellerOneId, "FINISHED");
+    createInventoryAuction(ownItemWithHistory, sellerOneId, "CANCELED");
+    createInventoryAuction(ownItemWithHistory, sellerTwoId, "CANCELED");
+    createInventoryAuction(otherSellerItem, sellerOneId, "FINISHED");
+
+    AuctionClient seller = newClient();
+    authenticate(seller, "seller-one");
+    JsonObject spoofedPayload = new JsonObject();
+    spoofedPayload.addProperty("userId", sellerTwoId);
+    spoofedPayload.addProperty("sellerId", sellerTwoId);
+    String requestId = seller.nextRequestId();
+    AuctionMessage response = seller.sendAndAwait(
+        AuctionMessage.request(MessageType.LIST_MY_SELLING, requestId, spoofedPayload),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.MY_SELLING_LIST, response.getType());
+    assertEquals(requestId, response.getRequestId());
+    var items = response.getPayload().getAsJsonArray("items");
+    assertEquals(2, items.size());
+    assertEquals(ownItemWithoutAuction, items.get(0).getAsJsonObject()
+        .get("itemId").getAsLong());
+    assertTrue(items.get(0).getAsJsonObject().getAsJsonArray("auctions").isEmpty());
+    JsonObject withHistory = items.get(1).getAsJsonObject();
+    assertEquals(ownItemWithHistory, withHistory.get("itemId").getAsLong());
+    assertFalse(withHistory.get("isActive").getAsBoolean());
+    var auctions = withHistory.getAsJsonArray("auctions");
+    assertEquals(2, auctions.size());
+    assertEquals("FINISHED", auctions.get(0).getAsJsonObject()
+        .get("status").getAsString());
+    assertEquals("CANCELED", auctions.get(1).getAsJsonObject()
+        .get("status").getAsString());
+    assertFalse(withHistory.has("imagePath"));
+    assertFalse(withHistory.has("ownerId"));
+
+    List<AuctionClient.MySellingItem> clientInventory = seller.listMySelling();
+    assertEquals(2, clientInventory.size());
+    assertEquals(ownItemWithoutAuction, clientInventory.get(0).itemId());
+    assertEquals(2, clientInventory.get(1).auctions().size());
+  }
+
+  @Test
+  void mySellingRequiresSellerAuthenticationSerializesEmptyResultAndKeepsConnectionUsable()
+      throws Exception {
+    AuctionClient client = newClient();
+    String unauthenticatedRequestId = client.nextRequestId();
+    AuctionMessage unauthenticated = client.sendAndAwait(
+        AuctionMessage.listMySelling(unauthenticatedRequestId), 5, TimeUnit.SECONDS);
+    assertEquals(MessageType.ERROR, unauthenticated.getType());
+    assertEquals(unauthenticatedRequestId, unauthenticated.getRequestId());
+    assertEquals(AuctionMessage.ERR_UNAUTHENTICATED,
+        unauthenticated.getPayload().get("code").getAsString());
+
+    authenticate(client, "seller-two");
+    String emptyRequestId = client.nextRequestId();
+    AuctionMessage empty = client.sendAndAwait(
+        AuctionMessage.listMySelling(emptyRequestId), 5, TimeUnit.SECONDS);
+    assertEquals(MessageType.MY_SELLING_LIST, empty.getType());
+    assertEquals(emptyRequestId, empty.getRequestId());
+    assertTrue(empty.getPayload().getAsJsonArray("items").isEmpty());
+  }
+
+  @Test
+  void bidderIsForbiddenFromMySellingAndConnectionRemainsUsable() throws Exception {
+    AuctionClient bidder = newClient();
+    authenticate(bidder, "bidder");
+
+    AuctionMessage forbidden = bidder.sendAndAwait(
+        AuctionMessage.listMySelling(bidder.nextRequestId()), 5, TimeUnit.SECONDS);
+    assertEquals(MessageType.ERROR, forbidden.getType());
+    assertEquals(AuctionMessage.ERR_FORBIDDEN,
+        forbidden.getPayload().get("code").getAsString());
+
+    AuctionMessage publicList = bidder.sendAndAwait(
+        AuctionMessage.listAuctions(bidder.nextRequestId()), 5, TimeUnit.SECONDS);
+    assertEquals(MessageType.AUCTION_LIST, publicList.getType());
+  }
+
+  @Test
+  void authenticatedClientsManageIndependentFavoriteListsAndCannotSpoofIdentity()
+      throws Exception {
+    long itemId = createFavoriteItem(
+        sellerOneId, "Favorite item", "No legacy path should be serialized", false);
+    AuctionClient clientA = newClient();
+    AuctionClient clientB = newClient();
+    authenticate(clientA, "seller-one");
+    authenticate(clientB, "seller-two");
+
+    assertTrue(clientA.addFavorite(itemId));
+    assertFalse(clientA.addFavorite(itemId));
+    assertTrue(clientB.listMyFavorites().isEmpty());
+
+    JsonObject spoofedPayload = new JsonObject();
+    spoofedPayload.addProperty("itemId", itemId);
+    spoofedPayload.addProperty("userId", sellerOneId);
+    spoofedPayload.addProperty("ownerId", sellerOneId);
+    String requestId = clientB.nextRequestId();
+    AuctionMessage added = clientB.sendAndAwait(
+        AuctionMessage.request(MessageType.ADD_FAVORITE, requestId, spoofedPayload),
+        5,
+        TimeUnit.SECONDS);
+    assertEquals(MessageType.FAVORITE_ADDED, added.getType());
+    assertEquals(requestId, added.getRequestId());
+    assertTrue(added.getPayload().get("added").getAsBoolean());
+
+    List<AuctionClient.MyFavoriteItem> aFavorites = clientA.listMyFavorites();
+    List<AuctionClient.MyFavoriteItem> bFavorites = clientB.listMyFavorites();
+    assertEquals(List.of(itemId), aFavorites.stream()
+        .map(AuctionClient.MyFavoriteItem::itemId).toList());
+    assertEquals(List.of(itemId), bFavorites.stream()
+        .map(AuctionClient.MyFavoriteItem::itemId).toList());
+    assertFalse(aFavorites.getFirst().isActive());
+    assertFalse(aFavorites.getFirst().createdAtUtc().isBlank());
+    assertFalse(aFavorites.getFirst().favoritedAtUtc().isBlank());
+
+    AuctionMessage rawList = clientB.sendAndAwait(
+        AuctionMessage.listMyFavorites(clientB.nextRequestId()), 5, TimeUnit.SECONDS);
+    JsonObject itemJson = rawList.getPayload().getAsJsonArray("items")
+        .get(0).getAsJsonObject();
+    assertFalse(itemJson.has("imagePath"));
+    assertFalse(itemJson.has("ownerId"));
+
+    assertTrue(clientA.removeFavorite(itemId));
+    assertFalse(clientA.removeFavorite(itemId));
+    assertTrue(clientA.listMyFavorites().isEmpty());
+    assertEquals(1, clientB.listMyFavorites().size());
+  }
+
+  @Test
+  void favoriteErrorsAreCorrelatedAndDoNotCloseTheConnection() throws Exception {
+    AuctionClient client = newClient();
+    String unauthenticatedRequestId = client.nextRequestId();
+    AuctionMessage unauthenticated = client.sendAndAwait(
+        AuctionMessage.listMyFavorites(unauthenticatedRequestId), 5, TimeUnit.SECONDS);
+    assertEquals(MessageType.ERROR, unauthenticated.getType());
+    assertEquals(unauthenticatedRequestId, unauthenticated.getRequestId());
+    assertEquals(AuctionMessage.ERR_UNAUTHENTICATED,
+        unauthenticated.getPayload().get("code").getAsString());
+
+    authenticate(client, "bidder");
+    String missingItemRequestId = client.nextRequestId();
+    AuctionMessage missingItem = client.sendAndAwait(
+        AuctionMessage.addFavorite(missingItemRequestId, 999_999), 5, TimeUnit.SECONDS);
+    assertEquals(MessageType.ERROR, missingItem.getType());
+    assertEquals(missingItemRequestId, missingItem.getRequestId());
+    assertEquals(AuctionMessage.ERR_NOT_FOUND,
+        missingItem.getPayload().get("code").getAsString());
+    assertTrue(client.listMyFavorites().isEmpty());
+  }
+
+  @Test
+  void adminFavoriteAccessIsLimitedToTheAdminSessionIdentity() throws Exception {
+    seedUser(
+        new UserDAO(provider),
+        "admin",
+        "admin@example.test",
+        "0901000004",
+        Set.of(Role.ADMIN));
+    long sellerItemId =
+        createFavoriteItem(sellerOneId, "Seller item", "Admin may save this", true);
+    AuctionClient admin = newClient();
+    authenticate(admin, "admin");
+
+    assertTrue(admin.listMyFavorites().isEmpty());
+    JsonObject payload = new JsonObject();
+    payload.addProperty("itemId", sellerItemId);
+    payload.addProperty("userId", sellerOneId);
+    AuctionMessage added = admin.sendAndAwait(
+        AuctionMessage.request(MessageType.ADD_FAVORITE, admin.nextRequestId(), payload),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.FAVORITE_ADDED, added.getType());
+    assertTrue(added.getPayload().get("added").getAsBoolean());
+    assertEquals(List.of(sellerItemId), admin.listMyFavorites().stream()
+        .map(AuctionClient.MyFavoriteItem::itemId).toList());
+    AuctionClient seller = newClient();
+    authenticate(seller, "seller-one");
+    assertTrue(seller.listMyFavorites().isEmpty());
+  }
+
+  @Test
+  void oversizedUtf8FavoriteListReturnsErrorAndConnectionRemainsUsable() throws Exception {
+    AuctionClient client = newClient();
+    authenticate(client, "seller-one");
+    long oversizedItem = createFavoriteItem(
+        sellerOneId, "Large favorite", "ậ".repeat(24_000), true);
+    long smallItem = createFavoriteItem(sellerOneId, "Small favorite", "Small", true);
+    assertTrue(client.addFavorite(oversizedItem));
+
+    AuctionClient.FavoriteException oversized = assertThrows(
+        AuctionClient.FavoriteException.class, client::listMyFavorites);
+    assertEquals(AuctionMessage.ERR_CONFLICT, oversized.getErrorCode());
+
+    assertTrue(client.addFavorite(smallItem));
+    assertTrue(client.removeFavorite(oversizedItem));
+    assertTrue(client.removeFavorite(smallItem));
+  }
+
+  @Test
+  void authenticatedClientsReceiveOnlyTheirFinishedWinningLotsAndCannotSpoofIdentity()
+      throws Exception {
+    insertWonLotAuction(90_001, 80_001, sellerOneId, "Finished winner", "FINISHED");
+    insertWonLotBid(90_001, 90_001, bidderId, 2_000, "2026-01-02T10:00:00Z");
+    insertWonLotBid(90_002, 90_001, sellerTwoId, 1_000, "2026-01-02T10:00:01Z");
+    insertWonLotAuction(90_002, 80_002, sellerOneId, "Other winner", "FINISHED");
+    insertWonLotBid(90_003, 90_002, sellerTwoId, 3_000, "2026-01-02T10:00:00Z");
+    insertWonLotBid(90_004, 90_002, bidderId, 2_000, "2026-01-02T10:00:01Z");
+    insertWonLotAuction(90_003, 80_003, sellerOneId, "Current leader", "RUNNING");
+    insertWonLotBid(90_005, 90_003, bidderId, 4_000, "2026-01-02T10:00:00Z");
+
+    assertEquals(
+        bidderId,
+        auctionService.getHighestBid(auctionService.findAuction(90_001L)).getBidderId());
+
+    AuctionClient clientA = newClient();
+    AuctionClient clientB = newClient();
+    authenticate(clientA, "bidder");
+    authenticate(clientB, "seller-two");
+
+    JsonObject spoofedPayload = new JsonObject();
+    spoofedPayload.addProperty("userId", sellerTwoId);
+    spoofedPayload.addProperty("bidderId", sellerTwoId);
+    String requestId = clientA.nextRequestId();
+    AuctionMessage response = clientA.sendAndAwait(
+        AuctionMessage.request(MessageType.LIST_MY_WON_LOTS, requestId, spoofedPayload),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.MY_WON_LOTS_LIST, response.getType());
+    assertEquals(requestId, response.getRequestId());
+    JsonObject lot = response.getPayload().getAsJsonArray("items").get(0).getAsJsonObject();
+    assertEquals(90_001L, lot.get("auctionId").getAsLong());
+    assertEquals(80_001L, lot.get("itemId").getAsLong());
+    assertEquals("FINISHED", lot.get("status").getAsString());
+    assertEquals(2_000L, lot.get("winningAmountVnd").getAsLong());
+    assertEquals("Finished winner", lot.get("itemName").getAsString());
+    assertFalse(lot.has("bidderId"));
+    assertFalse(lot.has("imagePath"));
+    assertEquals(List.of(90_002L), clientB.listMyWonLots().stream()
+        .map(AuctionClient.MyWonLot::auctionId).toList());
+    assertEquals(List.of(90_001L), clientA.listMyWonLots().stream()
+        .map(AuctionClient.MyWonLot::auctionId).toList());
+  }
+
+  @Test
+  void unauthenticatedAndEmptyWonLotsRequestsAreCorrelatedAndKeepConnectionUsable()
+      throws Exception {
+    AuctionClient client = newClient();
+    String requestId = client.nextRequestId();
+    AuctionMessage unauthenticated = client.sendAndAwait(
+        AuctionMessage.listMyWonLots(requestId), 5, TimeUnit.SECONDS);
+    assertEquals(MessageType.ERROR, unauthenticated.getType());
+    assertEquals(requestId, unauthenticated.getRequestId());
+    assertEquals(AuctionMessage.ERR_UNAUTHENTICATED,
+        unauthenticated.getPayload().get("code").getAsString());
+
+    authenticate(client, "seller-one");
+    assertTrue(client.listMyWonLots().isEmpty());
+  }
+
+  @Test
+  void oversizedWonLotsResponseFailsSafelyAndPreservesConnection() throws Exception {
+    insertWonLotAuction(
+        90_011, 80_011, sellerOneId, "Large item", "FINISHED", "ậ".repeat(24_000));
+    insertWonLotBid(90_011, 90_011, bidderId, 2_000, "2026-01-02T10:00:00Z");
+    AuctionClient client = newClient();
+    authenticate(client, "bidder");
+
+    AuctionClient.WonLotsException oversized = assertThrows(
+        AuctionClient.WonLotsException.class, client::listMyWonLots);
+    assertEquals(AuctionMessage.ERR_CONFLICT, oversized.getErrorCode());
+
+    AuctionMessage profile = client.sendAndAwait(
+        AuctionMessage.request(
+            MessageType.GET_CURRENT_USER_PROFILE, client.nextRequestId(), new JsonObject()),
+        5,
+        TimeUnit.SECONDS);
+    assertEquals(MessageType.USER_PROFILE, profile.getType());
+  }
+
+  @Test
   void clientDetectsCorruptedDownloadAndSerializedChunksStayWithinProtocolLimit()
       throws Exception {
     AuctionClient seller = newClient();
@@ -566,6 +858,117 @@ class MediaUploadNetworkTest {
       statement.setLong(1, itemId);
       statement.setLong(2, mediaId);
       statement.setInt(3, position);
+      statement.executeUpdate();
+    }
+  }
+
+  private long createInventoryItem(long ownerId, String name, boolean active) throws Exception {
+    try (Connection connection = provider.getConnection();
+         PreparedStatement statement = connection.prepareStatement(
+             "INSERT INTO ITEMS (owner_id, name, description, location, category, "
+                 + "created_at_utc, is_active) VALUES (?, ?, ?, ?, 'ART', ?, ?)")) {
+      statement.setLong(1, ownerId);
+      statement.setString(2, name);
+      statement.setString(3, "Seller inventory fixture");
+      statement.setString(4, "Hanoi");
+      statement.setString(5, Instant.now().toString());
+      statement.setInt(6, active ? 1 : 0);
+      statement.executeUpdate();
+      try (Statement query = connection.createStatement();
+           var id = query.executeQuery("SELECT last_insert_rowid()")) {
+        assertTrue(id.next());
+        return id.getLong(1);
+      }
+    }
+  }
+
+  private long createFavoriteItem(
+      long ownerId, String name, String description, boolean active) throws Exception {
+    try (Connection connection = provider.getConnection();
+         PreparedStatement statement = connection.prepareStatement(
+             "INSERT INTO ITEMS (owner_id, name, description, location, category, "
+                 + "created_at_utc, is_active) VALUES (?, ?, ?, 'Hanoi', 'ART', ?, ?)")) {
+      statement.setLong(1, ownerId);
+      statement.setString(2, name);
+      statement.setString(3, description);
+      statement.setString(4, Instant.now().toString());
+      statement.setInt(5, active ? 1 : 0);
+      statement.executeUpdate();
+      try (Statement query = connection.createStatement();
+           var id = query.executeQuery("SELECT last_insert_rowid()")) {
+        assertTrue(id.next());
+        return id.getLong(1);
+      }
+    }
+  }
+
+  private void insertWonLotAuction(
+      long auctionId, long itemId, long sellerId, String name, String status)
+      throws Exception {
+    insertWonLotAuction(auctionId, itemId, sellerId, name, status, "Won-lot fixture");
+  }
+
+  private void insertWonLotAuction(
+      long auctionId,
+      long itemId,
+      long sellerId,
+      String name,
+      String status,
+      String description) throws Exception {
+    try (Connection connection = provider.getConnection();
+         PreparedStatement item = connection.prepareStatement(
+             "INSERT INTO ITEMS (item_id, owner_id, name, description, location, "
+                 + "category, created_at_utc, is_active) "
+                 + "VALUES (?, ?, ?, ?, 'Hanoi', 'ART', ?, 1)")) {
+      item.setLong(1, itemId);
+      item.setLong(2, sellerId);
+      item.setString(3, name);
+      item.setString(4, description);
+      item.setString(5, Instant.parse("2026-01-01T00:00:00Z").toString());
+      item.executeUpdate();
+    }
+    try (Connection connection = provider.getConnection();
+         PreparedStatement auction = connection.prepareStatement(
+             "INSERT INTO AUCTIONS (auction_id, item_id, seller_id, starting_price_vnd, "
+                 + "start_time_utc, end_time_utc, status) VALUES (?, ?, ?, 100, ?, ?, ?)")) {
+      auction.setLong(1, auctionId);
+      auction.setLong(2, itemId);
+      auction.setLong(3, sellerId);
+      auction.setString(4, "2026-01-01T00:00:00Z");
+      auction.setString(5, "2026-01-02T00:00:00Z");
+      auction.setString(6, status);
+      auction.executeUpdate();
+    }
+  }
+
+  private void insertWonLotBid(
+      long bidId, long auctionId, long bidderId, long amount, String bidTimeUtc)
+      throws Exception {
+    try (Connection connection = provider.getConnection();
+         PreparedStatement bid = connection.prepareStatement(
+             "INSERT INTO BIDS (bid_id, auction_id, bidder_id, amount_vnd, bid_time_utc) "
+                 + "VALUES (?, ?, ?, ?, ?)")) {
+      bid.setLong(1, bidId);
+      bid.setLong(2, auctionId);
+      bid.setLong(3, bidderId);
+      bid.setLong(4, amount);
+      bid.setString(5, bidTimeUtc);
+      bid.executeUpdate();
+    }
+  }
+
+  private void createInventoryAuction(long itemId, long sellerId, String status)
+      throws Exception {
+    Instant start = Instant.parse("2026-01-02T00:00:00Z");
+    try (Connection connection = provider.getConnection();
+         PreparedStatement statement = connection.prepareStatement(
+             "INSERT INTO AUCTIONS (item_id, seller_id, starting_price_vnd, "
+                 + "start_time_utc, end_time_utc, status) VALUES (?, ?, 100, ?, ?, ?)")) {
+      statement.setLong(1, itemId);
+      statement.setLong(2, sellerId);
+      statement.setString(3, start.toString());
+      statement.setString(4, start.plusSeconds(3_600).toString());
+      statement.setString(5, status);
       statement.executeUpdate();
     }
   }

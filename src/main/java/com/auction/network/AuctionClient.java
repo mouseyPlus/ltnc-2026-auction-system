@@ -128,6 +128,211 @@ public class AuctionClient implements AutoCloseable {
   }
 
   /**
+   * Retrieves the authenticated seller's complete inventory and auction history.
+   *
+   * @return owned items, including items without auction records
+   * @throws IOException if the request fails or the response is malformed
+   * @throws InterruptedException if interrupted while waiting
+   * @throws TimeoutException if the server does not respond
+   */
+  public List<MySellingItem> listMySelling()
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response =
+        sendMediaRequest(AuctionMessage.listMySelling(nextRequestId()), MessageType.MY_SELLING_LIST);
+    try {
+      JsonArray itemArray = response.getPayload().getAsJsonArray("items");
+      List<MySellingItem> result = new ArrayList<>(itemArray.size());
+      for (JsonElement element : itemArray) {
+        JsonObject item = element.getAsJsonObject();
+        JsonArray auctionArray = item.getAsJsonArray("auctions");
+        List<MySellingAuction> auctions = new ArrayList<>(auctionArray.size());
+        for (JsonElement auctionElement : auctionArray) {
+          JsonObject auction = auctionElement.getAsJsonObject();
+          auctions.add(new MySellingAuction(
+              auction.get("auctionId").getAsLong(),
+              auction.get("status").getAsString(),
+              auction.get("startingPriceVnd").getAsLong(),
+              auction.get("startTimeUtc").getAsString(),
+              auction.get("endTimeUtc").getAsString(),
+              auction.get("sessionId").isJsonNull()
+                  ? null
+                  : auction.get("sessionId").getAsLong()));
+        }
+        result.add(new MySellingItem(
+            item.get("itemId").getAsLong(),
+            item.get("name").getAsString(),
+            item.get("description").isJsonNull()
+                ? null
+                : item.get("description").getAsString(),
+            item.get("category").getAsString(),
+            item.get("location").isJsonNull()
+                ? null
+                : item.get("location").getAsString(),
+            item.get("isActive").getAsBoolean(),
+            item.get("createdAtUtc").getAsString(),
+            auctions));
+      }
+      return List.copyOf(result);
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid seller inventory response.",
+          malformedResponse);
+    }
+  }
+
+  /** Adds an item to the authenticated user's favorites. */
+  public boolean addFavorite(long itemId)
+      throws IOException, InterruptedException, TimeoutException {
+    validateFavoriteItemId(itemId);
+    AuctionMessage response = sendFavoriteRequest(
+        AuctionMessage.addFavorite(nextRequestId(), itemId), MessageType.FAVORITE_ADDED);
+    try {
+      if (response.getPayload().get("itemId").getAsLong() != itemId) {
+        throw new IOException("Server returned a favorite response for another item.");
+      }
+      return response.getPayload().get("added").getAsBoolean();
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid add-favorite response.",
+          malformedResponse);
+    }
+  }
+
+  /** Removes an item from the authenticated user's favorites. */
+  public boolean removeFavorite(long itemId)
+      throws IOException, InterruptedException, TimeoutException {
+    validateFavoriteItemId(itemId);
+    AuctionMessage response = sendFavoriteRequest(
+        AuctionMessage.removeFavorite(nextRequestId(), itemId), MessageType.FAVORITE_REMOVED);
+    try {
+      if (response.getPayload().get("itemId").getAsLong() != itemId) {
+        throw new IOException("Server returned a favorite response for another item.");
+      }
+      return response.getPayload().get("removed").getAsBoolean();
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid remove-favorite response.",
+          malformedResponse);
+    }
+  }
+
+  /** Lists the authenticated user's saved items in server-defined deterministic order. */
+  public List<MyFavoriteItem> listMyFavorites()
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response = sendFavoriteRequest(
+        AuctionMessage.listMyFavorites(nextRequestId()), MessageType.MY_FAVORITES_LIST);
+    try {
+      JsonArray itemArray = response.getPayload().getAsJsonArray("items");
+      List<MyFavoriteItem> favorites = new ArrayList<>(itemArray.size());
+      for (JsonElement element : itemArray) {
+        JsonObject item = element.getAsJsonObject();
+        favorites.add(new MyFavoriteItem(
+            item.get("itemId").getAsLong(),
+            item.get("name").getAsString(),
+            item.get("description").isJsonNull() ? null : item.get("description").getAsString(),
+            item.get("category").getAsString(),
+            item.get("location").isJsonNull() ? null : item.get("location").getAsString(),
+            item.get("isActive").getAsBoolean(),
+            item.get("createdAtUtc").getAsString(),
+            item.get("favoritedAtUtc").getAsString()));
+      }
+      return List.copyOf(favorites);
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid favorites response.",
+          malformedResponse);
+    }
+  }
+
+  /** Lists the authenticated user's finished auctions won by their bids. */
+  public List<MyWonLot> listMyWonLots()
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response = sendWonLotsRequest(
+        AuctionMessage.listMyWonLots(nextRequestId()), MessageType.MY_WON_LOTS_LIST);
+    try {
+      JsonArray lotsArray = response.getPayload().getAsJsonArray("items");
+      List<MyWonLot> wonLots = new ArrayList<>(lotsArray.size());
+      for (JsonElement element : lotsArray) {
+        JsonObject lot = element.getAsJsonObject();
+        wonLots.add(new MyWonLot(
+            lot.get("auctionId").getAsLong(),
+            lot.get("itemId").getAsLong(),
+            lot.get("status").getAsString(),
+            lot.get("winningAmountVnd").getAsLong(),
+            lot.get("winningBidTimeUtc").getAsString(),
+            lot.get("startTimeUtc").getAsString(),
+            lot.get("endTimeUtc").getAsString(),
+            lot.get("sessionId").isJsonNull() ? null : lot.get("sessionId").getAsLong(),
+            lot.get("itemName").getAsString(),
+            lot.get("description").isJsonNull() ? null : lot.get("description").getAsString(),
+            lot.get("category").getAsString(),
+            lot.get("location").isJsonNull() ? null : lot.get("location").getAsString(),
+            lot.get("isActive").getAsBoolean()));
+      }
+      return List.copyOf(wonLots);
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid won-lots response.", malformedResponse);
+    }
+  }
+
+  private AuctionMessage sendWonLotsRequest(
+      AuctionMessage request, MessageType expectedType)
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response;
+    try {
+      response = sendAndAwait(request, MEDIA_REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    } catch (ExecutionException failedRequest) {
+      Throwable cause = failedRequest.getCause();
+      if (cause instanceof IOException ioFailure) {
+        throw ioFailure;
+      }
+      throw new IOException("Won-lots request failed.", cause);
+    }
+    if (response.getType() == MessageType.ERROR) {
+      String code = response.getPayload().has("code")
+          ? response.getPayload().get("code").getAsString()
+          : AuctionMessage.ERR_INTERNAL_ERROR;
+      String message = response.getPayload().has("message")
+          ? response.getPayload().get("message").getAsString()
+          : "Won-lots request failed.";
+      throw new WonLotsException(code, message);
+    }
+    if (response.getType() != expectedType) {
+      throw new IOException("Server returned an unexpected won-lots response.");
+    }
+    return response;
+  }
+
+  private AuctionMessage sendFavoriteRequest(AuctionMessage request, MessageType expectedType)
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response;
+    try {
+      response = sendAndAwait(request, MEDIA_REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    } catch (ExecutionException failedRequest) {
+      Throwable cause = failedRequest.getCause();
+      if (cause instanceof IOException ioFailure) {
+        throw ioFailure;
+      }
+      throw new IOException("Favorite request failed.", cause);
+    }
+    if (response.getType() == MessageType.ERROR) {
+      String code = response.getPayload().has("code")
+          ? response.getPayload().get("code").getAsString()
+          : AuctionMessage.ERR_INTERNAL_ERROR;
+      String message = response.getPayload().has("message")
+          ? response.getPayload().get("message").getAsString()
+          : "Favorite request failed.";
+      throw new FavoriteException(code, message);
+    }
+    if (response.getType() != expectedType) {
+      throw new IOException("Server returned an unexpected favorite response.");
+    }
+    return response;
+  }
+
+  private static void validateFavoriteItemId(long itemId) {
+    if (itemId <= 0) {
+      throw new IllegalArgumentException("Item ID must be positive.");
+    }
+  }
+
+  /**
    * Starts an image upload using this authenticated TCP connection.
    *
    * @param expectedSizeBytes image size in bytes
@@ -477,6 +682,88 @@ public class AuctionClient implements AutoCloseable {
     @Override
     public byte[] bytes() {
       return bytes.clone();
+    }
+  }
+
+  /** Seller-owned item and its auction history. */
+  public record MySellingItem(
+      long itemId,
+      String name,
+      String description,
+      String category,
+      String location,
+      boolean isActive,
+      String createdAtUtc,
+      List<MySellingAuction> auctions) {
+    public MySellingItem {
+      auctions = List.copyOf(auctions);
+    }
+  }
+
+  /** Auction summary included in seller inventory responses. */
+  public record MySellingAuction(
+      long auctionId,
+      String status,
+      long startingPriceVnd,
+      String startTimeUtc,
+      String endTimeUtc,
+      Long sessionId) {
+  }
+
+  /** Item data returned by the authenticated favorites API. */
+  public record MyFavoriteItem(
+      long itemId,
+      String name,
+      String description,
+      String category,
+      String location,
+      boolean isActive,
+      String createdAtUtc,
+      String favoritedAtUtc) {
+  }
+
+  /** A finished auction won by the authenticated user. */
+  public record MyWonLot(
+      long auctionId,
+      long itemId,
+      String status,
+      long winningAmountVnd,
+      String winningBidTimeUtc,
+      String startTimeUtc,
+      String endTimeUtc,
+      Long sessionId,
+      String itemName,
+      String description,
+      String category,
+      String location,
+      boolean isActive) {
+  }
+
+  /** Server-side rejection of a won-lots request, preserving its protocol error code. */
+  public static final class WonLotsException extends IOException {
+    private final String errorCode;
+
+    public WonLotsException(String errorCode, String message) {
+      super(message);
+      this.errorCode = Objects.requireNonNull(errorCode, "errorCode");
+    }
+
+    public String getErrorCode() {
+      return errorCode;
+    }
+  }
+
+  /** Server-side rejection of a favorite request, preserving its protocol error code. */
+  public static final class FavoriteException extends IOException {
+    private final String errorCode;
+
+    public FavoriteException(String errorCode, String message) {
+      super(message);
+      this.errorCode = Objects.requireNonNull(errorCode, "errorCode");
+    }
+
+    public String getErrorCode() {
+      return errorCode;
     }
   }
 

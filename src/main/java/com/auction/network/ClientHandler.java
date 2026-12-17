@@ -143,6 +143,21 @@ public class ClientHandler implements Runnable, AutoCloseable {
         case GET_CURRENT_USER_PROFILE:
           handleGetCurrentUserProfile(requestId);
           break;
+        case LIST_MY_SELLING:
+          handleListMySelling(requestId);
+          break;
+        case ADD_FAVORITE:
+          handleAddFavorite(requestId, payload);
+          break;
+        case REMOVE_FAVORITE:
+          handleRemoveFavorite(requestId, payload);
+          break;
+        case LIST_MY_FAVORITES:
+          handleListMyFavorites(requestId);
+          break;
+        case LIST_MY_WON_LOTS:
+          handleListMyWonLots(requestId);
+          break;
         case UPDATE_CURRENT_USER_PROFILE:
           handleUpdateCurrentUserProfile(requestId, payload);
           break;
@@ -457,6 +472,107 @@ public class ClientHandler implements Runnable, AutoCloseable {
     respondPayload.add("auctions", auctionsArray);
 
     sendSafe(AuctionMessage.response(MessageType.AUCTION_LIST, requestId, respondPayload));
+  }
+
+  private void handleListMySelling(String requestId)
+      throws AuctionServiceGateway.ServiceException {
+    String role = session.getRole();
+    if (!"SELLER".equalsIgnoreCase(role) && !"ADMIN".equalsIgnoreCase(role)) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_FORBIDDEN,
+          "Only SELLER or ADMIN can view seller inventory."));
+      return;
+    }
+
+    List<AuctionServiceGateway.MySellingItem> items =
+        gateway.listMySelling(session.getUserId());
+    JsonArray itemArray = new JsonArray();
+    items.forEach(item -> itemArray.add(item.toJson()));
+    JsonObject payload = new JsonObject();
+    payload.add("items", itemArray);
+    AuctionMessage response =
+        AuctionMessage.response(MessageType.MY_SELLING_LIST, requestId, payload);
+    try {
+      codec.encode(response);
+    } catch (IllegalArgumentException oversizedResponse) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_CONFLICT,
+          "Seller inventory exceeds the maximum response size."));
+      return;
+    }
+    sendSafe(response);
+  }
+
+  private void handleAddFavorite(String requestId, JsonObject requestPayload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    long itemId = requireLong(requestPayload, "itemId");
+    boolean added = gateway.addFavorite(session.getUserId(), itemId);
+    JsonObject payload = new JsonObject();
+    payload.addProperty("itemId", itemId);
+    payload.addProperty("added", added);
+    AuctionMessage response =
+        AuctionMessage.response(MessageType.FAVORITE_ADDED, requestId, payload);
+    codec.encode(response);
+    sendSafe(response);
+  }
+
+  private void handleRemoveFavorite(String requestId, JsonObject requestPayload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    long itemId = requireLong(requestPayload, "itemId");
+    boolean removed = gateway.removeFavorite(session.getUserId(), itemId);
+    JsonObject payload = new JsonObject();
+    payload.addProperty("itemId", itemId);
+    payload.addProperty("removed", removed);
+    AuctionMessage response =
+        AuctionMessage.response(MessageType.FAVORITE_REMOVED, requestId, payload);
+    codec.encode(response);
+    sendSafe(response);
+  }
+
+  private void handleListMyFavorites(String requestId)
+      throws AuctionServiceGateway.ServiceException {
+    List<AuctionServiceGateway.MyFavoriteItem> favorites =
+        gateway.listMyFavorites(session.getUserId());
+    JsonArray itemArray = new JsonArray();
+    favorites.forEach(item -> itemArray.add(item.toJson()));
+    JsonObject payload = new JsonObject();
+    payload.add("items", itemArray);
+    AuctionMessage response =
+        AuctionMessage.response(MessageType.MY_FAVORITES_LIST, requestId, payload);
+    try {
+      codec.encode(response);
+    } catch (IllegalArgumentException oversizedResponse) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_CONFLICT,
+          "Favorites exceed the maximum response size."));
+      return;
+    }
+    sendSafe(response);
+  }
+
+  private void handleListMyWonLots(String requestId)
+      throws AuctionServiceGateway.ServiceException {
+    List<AuctionServiceGateway.MyWonLot> wonLots =
+        gateway.listMyWonLots(session.getUserId());
+    JsonArray lotArray = new JsonArray();
+    wonLots.forEach(lot -> lotArray.add(lot.toJson()));
+    JsonObject payload = new JsonObject();
+    payload.add("items", lotArray);
+    AuctionMessage response =
+        AuctionMessage.response(MessageType.MY_WON_LOTS_LIST, requestId, payload);
+    try {
+      codec.encode(response);
+    } catch (IllegalArgumentException oversizedResponse) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_CONFLICT,
+          "Won-lots list exceeds the maximum response size."));
+      return;
+    }
+    sendSafe(response);
   }
 
   private void handleListAuctionSessions(String requestId)

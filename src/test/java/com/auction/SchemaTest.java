@@ -39,7 +39,8 @@ class SchemaTest {
                     "BIDS",
                     "MEDIA",
                     "MEDIA_UPLOAD_CHUNKS",
-                    "ITEM_MEDIA"),
+                    "ITEM_MEDIA",
+                    "USER_FAVORITES"),
                 objectNames(connection, "table")
             );
 
@@ -55,7 +56,8 @@ class SchemaTest {
                 "ux_item_media_position",
                 "ux_item_media_cover",
                 "idx_item_media_media_id",
-                "idx_media_owner_state_expiry"
+                "idx_media_owner_state_expiry",
+                "idx_user_favorites_user_created_item"
             )));
 
             try (Statement statement = connection.createStatement();

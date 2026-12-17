@@ -23,7 +23,8 @@ public class BidDAO {
       Comparator.comparing(Bid::getAmount)
           .reversed()
           .thenComparing(Bid::getTimestamp)
-          .thenComparing(Bid::getBidId);
+          .thenComparing(Bid::getBidId, Comparator.nullsLast(Comparator.naturalOrder()))
+          .thenComparing(Bid::getBidderId);
 
   private final ConnectionProvider connectionProvider;
 
@@ -151,6 +152,17 @@ public class BidDAO {
     validateId(auctionId, "Auction id");
     List<Bid> bids = findBids("auction_id", auctionId, HIGHEST_BID_ORDER);
     return bids.isEmpty() ? Optional.empty() : Optional.of(bids.get(0));
+  }
+
+  /**
+   * Returns the deterministic ordering used to select an auction's winning bid.
+   *
+   * <p>Higher amounts win, followed by earlier timestamps and lower persisted bid IDs.
+   * Unpersisted bids sort after persisted bids, then by bidder ID, when all other fields are
+   * equal.</p>
+   */
+  public static Comparator<Bid> highestBidOrder() {
+    return HIGHEST_BID_ORDER;
   }
 
   private List<Bid> findBids(

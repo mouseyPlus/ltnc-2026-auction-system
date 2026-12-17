@@ -28,7 +28,8 @@ class DatabaseInitializerTest {
                     "BIDS",
                     "MEDIA",
                     "MEDIA_UPLOAD_CHUNKS",
-                    "ITEM_MEDIA"),
+                    "ITEM_MEDIA",
+                    "USER_FAVORITES"),
                 objectNames(connection)
             );
         }

@@ -1,7 +1,11 @@
 package com.auction.database;
 
 import com.auction.enums.AuctionStatus;
+import com.auction.enums.ItemType;
+import com.auction.factory.ItemFactory;
 import com.auction.model.Auction;
+import com.auction.model.Bid;
+import com.auction.model.Item;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -9,6 +13,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -256,6 +261,83 @@ public class AuctionDAO {
   }
 
   /**
+   * Retrieves finished auctions won by a bidder, with the winning bid and current item data.
+   *
+   * <p>All bids for candidate auctions are ranked with
+   * {@link BidDAO#highestBidOrder()}, so timestamp precision and tie-breaking exactly match
+   * auction finalization.</p>
+   *
+   * @param bidderId positive bidder ID
+   * @return won lots ordered by end time newest-first, then auction ID descending
+   * @throws SQLException if lookup fails
+   * @throws IllegalArgumentException if bidderId is null or not positive
+   */
+  public List<WonLot> findWonLotsByBidderId(Long bidderId) throws SQLException {
+    validateId(bidderId, "Bidder id");
+    String sql =
+        """
+        SELECT a.auction_id, a.item_id, a.seller_id, a.starting_price_vnd,
+               a.start_time_utc, a.end_time_utc, a.status, a.session_id,
+               b.bid_id, b.bidder_id, b.amount_vnd, b.bid_time_utc,
+               i.owner_id, i.name, i.description, i.category, i.created_at_utc,
+               i.is_active, i.location
+        FROM AUCTIONS a
+        JOIN BIDS b ON b.auction_id = a.auction_id
+        JOIN ITEMS i ON i.item_id = a.item_id
+        WHERE a.status = 'FINISHED'
+          AND EXISTS (
+              SELECT 1
+              FROM BIDS requested_user_bid
+              WHERE requested_user_bid.auction_id = a.auction_id
+                AND requested_user_bid.bidder_id = ?
+          )
+        """;
+    try (Connection connection = connectionProvider.getConnection();
+         PreparedStatement statement = connection.prepareStatement(sql)) {
+      statement.setLong(1, bidderId);
+      try (ResultSet resultSet = statement.executeQuery()) {
+        Map<Long, WonLotCandidates> candidates = new HashMap<>();
+        while (resultSet.next()) {
+          Auction auction = mapAuction(resultSet);
+          Item item = ItemFactory.createItem(
+              resultSet.getLong("item_id"),
+              resultSet.getString("name"),
+              resultSet.getLong("owner_id"),
+              resultSet.getString("description"),
+              ItemType.valueOf(resultSet.getString("category")),
+              Instant.parse(resultSet.getString("created_at_utc")),
+              resultSet.getInt("is_active") != 0,
+              resultSet.getString("location"),
+              null);
+          Bid bid = new Bid(
+              resultSet.getLong("bid_id"),
+              resultSet.getLong("bidder_id"),
+              resultSet.getLong("auction_id"),
+              resultSet.getLong("amount_vnd"),
+              Instant.parse(resultSet.getString("bid_time_utc")));
+          candidates.computeIfAbsent(
+              auction.getId(), _ -> new WonLotCandidates(auction, item)).bids().add(bid);
+        }
+        List<WonLot> wonLots = new ArrayList<>();
+        for (WonLotCandidates candidate : candidates.values()) {
+          Bid winningBid = candidate.bids().stream()
+              .min(BidDAO.highestBidOrder())
+              .orElseThrow();
+          if (winningBid.getBidderId().equals(bidderId)) {
+            wonLots.add(new WonLot(candidate.auction(), candidate.item(), winningBid));
+          }
+        }
+        wonLots.sort(
+            Comparator.comparing((WonLot lot) -> lot.auction().getEndTimeUtc())
+                .reversed()
+                .thenComparing(
+                    lot -> lot.auction().getId(), Comparator.reverseOrder()));
+        return List.copyOf(wonLots);
+      }
+    }
+  }
+
+  /**
    * Updates all persisted fields except the generated ID.
    *
    * @param auction auction with a positive persisted ID
@@ -390,6 +472,22 @@ public class AuctionDAO {
       connection.rollback();
     } catch (SQLException rollbackFailure) {
       failure.addSuppressed(rollbackFailure);
+    }
+
+  }
+
+  /** One finished auction, its current item, and the bid selected as its winner. */
+  public record WonLot(Auction auction, Item item, Bid winningBid) {
+    public WonLot {
+      Objects.requireNonNull(auction, "auction");
+      Objects.requireNonNull(item, "item");
+      Objects.requireNonNull(winningBid, "winningBid");
+    }
+  }
+
+  private record WonLotCandidates(Auction auction, Item item, List<Bid> bids) {
+    private WonLotCandidates(Auction auction, Item item) {
+      this(auction, item, new ArrayList<>());
     }
   }
 }

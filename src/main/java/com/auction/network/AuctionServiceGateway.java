@@ -119,6 +119,43 @@ public interface AuctionServiceGateway {
   List<AuctionListItem> listAuctions() throws ServiceException;
 
   /**
+   * Lists every item owned by the authenticated seller with its auction history.
+   *
+   * @param ownerId authenticated user ID from the active session
+   * @return owned inventory, including items without auctions
+   * @throws ServiceException if querying inventory fails
+   */
+  default List<MySellingItem> listMySelling(long ownerId) throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR,
+        "listMySelling is not supported by this gateway.");
+  }
+
+  /** Adds an item to the authenticated user's favorites. */
+  default boolean addFavorite(long userId, long itemId) throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "addFavorite is not supported by this gateway.");
+  }
+
+  /** Removes an item from the authenticated user's favorites. */
+  default boolean removeFavorite(long userId, long itemId) throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "removeFavorite is not supported by this gateway.");
+  }
+
+  /** Lists the authenticated user's favorites, including inactive items. */
+  default List<MyFavoriteItem> listMyFavorites(long userId) throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "listMyFavorites is not supported by this gateway.");
+  }
+
+  /** Lists finished auctions won by the authenticated user's session identity. */
+  default List<MyWonLot> listMyWonLots(long userId) throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR, "listMyWonLots is not supported by this gateway.");
+  }
+
+  /**
    * Lists all auction sessions with their current lot capacity and schedule.
    *
    * @return list of auction session snapshots (empty if none exist)
@@ -725,6 +762,118 @@ public interface AuctionServiceGateway {
       obj.addProperty("currentLots", currentLots);
       obj.addProperty("status", status);
       return obj;
+    }
+  }
+
+  /** One seller-owned item and its complete, seller-validated auction history. */
+  record MySellingItem(
+      long itemId,
+      String name,
+      String description,
+      String category,
+      String location,
+      boolean isActive,
+      String createdAtUtc,
+      List<MySellingAuction> auctions) {
+
+    public MySellingItem {
+      auctions = List.copyOf(auctions);
+    }
+
+    public JsonObject toJson() {
+      JsonObject item = new JsonObject();
+      item.addProperty("itemId", itemId);
+      item.addProperty("name", name);
+      item.addProperty("description", description);
+      item.addProperty("category", category);
+      item.addProperty("location", location);
+      item.addProperty("isActive", isActive);
+      item.addProperty("createdAtUtc", createdAtUtc);
+      JsonArray auctionArray = new JsonArray();
+      auctions.forEach(auction -> auctionArray.add(auction.toJson()));
+      item.add("auctions", auctionArray);
+      return item;
+    }
+  }
+
+  /** Auction fields displayed in the seller inventory. */
+  record MySellingAuction(
+      long auctionId,
+      String status,
+      long startingPriceVnd,
+      String startTimeUtc,
+      String endTimeUtc,
+      Long sessionId) {
+
+    public JsonObject toJson() {
+      JsonObject auction = new JsonObject();
+      auction.addProperty("auctionId", auctionId);
+      auction.addProperty("status", status);
+      auction.addProperty("startingPriceVnd", startingPriceVnd);
+      auction.addProperty("startTimeUtc", startTimeUtc);
+      auction.addProperty("endTimeUtc", endTimeUtc);
+      auction.addProperty("sessionId", sessionId);
+      return auction;
+    }
+  }
+
+  /** Item data and timestamp returned for a favorite relationship. */
+  record MyFavoriteItem(
+      long itemId,
+      String name,
+      String description,
+      String category,
+      String location,
+      boolean isActive,
+      String createdAtUtc,
+      String favoritedAtUtc) {
+
+    public JsonObject toJson() {
+      JsonObject item = new JsonObject();
+      item.addProperty("itemId", itemId);
+      item.addProperty("name", name);
+      item.addProperty("description", description);
+      item.addProperty("category", category);
+      item.addProperty("location", location);
+      item.addProperty("isActive", isActive);
+      item.addProperty("createdAtUtc", createdAtUtc);
+      item.addProperty("favoritedAtUtc", favoritedAtUtc);
+      return item;
+    }
+  }
+
+  /** A finished auction won by the authenticated user, without bidder-history details. */
+  record MyWonLot(
+      long auctionId,
+      long itemId,
+      String status,
+      long winningAmountVnd,
+      String winningBidTimeUtc,
+      String startTimeUtc,
+      String endTimeUtc,
+      Long sessionId,
+      String itemName,
+      String description,
+      String category,
+      String location,
+      boolean isActive) {
+
+    public JsonObject toJson() {
+      JsonObject lot = new JsonObject();
+      lot.addProperty("auctionId", auctionId);
+      lot.addProperty("itemId", itemId);
+      lot.addProperty("status", status);
+      lot.addProperty("winningAmountVnd", winningAmountVnd);
+      lot.addProperty("winningBidTimeUtc", winningBidTimeUtc);
+      lot.addProperty("startTimeUtc", startTimeUtc);
+      lot.addProperty("endTimeUtc", endTimeUtc);
+      lot.addProperty("sessionId", sessionId);
+      lot.addProperty("itemName", itemName);
+      lot.addProperty("description", description);
+      lot.addProperty("category", category);
+      lot.addProperty("location", location);
+      lot.addProperty("isActive", isActive);
+      return lot;
     }
   }
 

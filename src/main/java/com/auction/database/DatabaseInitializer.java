@@ -17,7 +17,8 @@ public final class DatabaseInitializer {
   private static final int VERSION_FOUR = 4;
   private static final int VERSION_FIVE = 5;
   private static final int VERSION_SIX = 6;
-  private static final int CURRENT_SCHEMA_VERSION = 7;
+  private static final int VERSION_SEVEN = 7;
+  private static final int CURRENT_SCHEMA_VERSION = 8;
   private static final String MEDIA_TABLE_SQL =
       """
       CREATE TABLE IF NOT EXISTS MEDIA (
@@ -129,6 +130,21 @@ public final class DatabaseInitializer {
   private static final String MEDIA_OWNER_STATE_INDEX_SQL =
       "CREATE INDEX IF NOT EXISTS idx_media_owner_state_expiry "
           + "ON MEDIA (uploaded_by_user_id, state, expires_at_utc)";
+  private static final String USER_FAVORITES_TABLE_SQL =
+      """
+      CREATE TABLE IF NOT EXISTS USER_FAVORITES (
+          user_id INTEGER NOT NULL,
+          item_id INTEGER NOT NULL,
+          created_at_utc TEXT NOT NULL
+              CHECK (julianday(created_at_utc) IS NOT NULL),
+          PRIMARY KEY (user_id, item_id),
+          FOREIGN KEY (user_id) REFERENCES USERS (user_id) ON DELETE RESTRICT,
+          FOREIGN KEY (item_id) REFERENCES ITEMS (item_id) ON DELETE RESTRICT
+      )
+      """;
+  private static final String USER_FAVORITES_ORDER_INDEX_SQL =
+      "CREATE INDEX IF NOT EXISTS idx_user_favorites_user_created_item "
+          + "ON USER_FAVORITES (user_id, created_at_utc DESC, item_id ASC)";
   private static final String SESSION_TABLE_SQL =
       """
       CREATE TABLE AUCTION_SESSIONS (
@@ -414,6 +430,7 @@ public final class DatabaseInitializer {
       migrateVersionFourToFive(connection);
       migrateVersionFiveToSix(connection);
       migrateVersionSixToSeven(connection);
+      migrateVersionSevenToEight(connection);
     } else if (version == 0) {
       boolean hasLegacyPaidStatus = hasLegacyPaidStatusConstraint(connection);
       boolean hasLegacyItemCategories =
@@ -430,6 +447,7 @@ public final class DatabaseInitializer {
       migrateVersionFourToFive(connection);
       migrateVersionFiveToSix(connection);
       migrateVersionSixToSeven(connection);
+      migrateVersionSevenToEight(connection);
     } else if (version == 2) {
       boolean hasLegacyItemCategories =
           hasLegacyItemsCategoryConstraint(connection);
@@ -442,35 +460,48 @@ public final class DatabaseInitializer {
       migrateVersionFourToFive(connection);
       migrateVersionFiveToSix(connection);
       migrateVersionSixToSeven(connection);
+      migrateVersionSevenToEight(connection);
     } else if (version == 3) {
       migrateVersionThreeToFour(connection);
       migrateVersionFourToFive(connection);
       migrateVersionFiveToSix(connection);
       migrateVersionSixToSeven(connection);
+      migrateVersionSevenToEight(connection);
     } else if (version == VERSION_FOUR) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
       migrateVersionFourToFive(connection);
       migrateVersionFiveToSix(connection);
       migrateVersionSixToSeven(connection);
+      migrateVersionSevenToEight(connection);
     } else if (version == VERSION_FIVE) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
       validateVersionFiveSchema(connection);
       migrateVersionFiveToSix(connection);
       migrateVersionSixToSeven(connection);
+      migrateVersionSevenToEight(connection);
+    } else if (version == VERSION_SEVEN) {
+      validateCurrentSchema(connection, false, false);
+      validateVersionFourColumns(connection);
+      validateVersionFiveSchema(connection);
+      validateVersionSixSchema(connection);
+      validateVersionSevenSchema(connection);
+      migrateVersionSevenToEight(connection);
     } else if (version == CURRENT_SCHEMA_VERSION) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
       validateVersionFiveSchema(connection);
       validateVersionSixSchema(connection);
       validateVersionSevenSchema(connection);
+      validateVersionEightSchema(connection);
     } else if (version == VERSION_SIX) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
       validateVersionFiveSchema(connection);
       validateVersionSixSchema(connection);
       migrateVersionSixToSeven(connection);
+      migrateVersionSevenToEight(connection);
     } else {
       throw incompatibleDatabase(
           "unsupported schema version " + version);
@@ -491,6 +522,7 @@ public final class DatabaseInitializer {
       validateVersionFiveSchema(connection);
       validateVersionSixSchema(connection);
       validateVersionSevenSchema(connection);
+      validateVersionEightSchema(connection);
       setUserVersion(connection, CURRENT_SCHEMA_VERSION);
       connection.commit();
     } catch (SQLException exception) {
@@ -897,6 +929,39 @@ public final class DatabaseInitializer {
         Set.of("uploaded_by_user_id", "state", "expires_at_utc"),
         MEDIA_OWNER_STATE_INDEX_SQL);
     validateNoForeignKey(connection, "USERS", "avatar_media_id");
+  }
+
+  private static void validateVersionEightSchema(Connection connection)
+      throws SQLException {
+    if (!findAllTables(connection).contains("USER_FAVORITES")) {
+      throw incompatibleDatabase("USER_FAVORITES table is missing");
+    }
+
+    validateColumns(
+        connection,
+        "USER_FAVORITES",
+        Set.of("user_id", "item_id", "created_at_utc"));
+    validateCompositePrimaryKey(
+        connection, "USER_FAVORITES", Set.of("user_id", "item_id"));
+    validateNotNullColumns(
+        connection, "USER_FAVORITES", Set.of("user_id", "item_id", "created_at_utc"));
+    validateForeignKeyAction(
+        connection, "USER_FAVORITES", "user_id", "USERS", "user_id", "RESTRICT");
+    validateForeignKeyAction(
+        connection, "USER_FAVORITES", "item_id", "ITEMS", "item_id", "RESTRICT");
+    String favoritesSql = normalizeSql(findCreateTableSql(connection, "USER_FAVORITES"));
+    if (!favoritesSql.contains("check(julianday(created_at_utc)isnotnull)")) {
+      throw incompatibleDatabase(
+          "USER_FAVORITES.created_at_utc must contain a valid UTC timestamp");
+    }
+    validateIndex(
+        connection,
+        "USER_FAVORITES",
+        "idx_user_favorites_user_created_item",
+        false,
+        false,
+        Set.of("user_id", "created_at_utc", "item_id"),
+        USER_FAVORITES_ORDER_INDEX_SQL);
   }
 
   private static void validateColumns(
@@ -1494,6 +1559,40 @@ public final class DatabaseInitializer {
         validateVersionFiveSchema(connection);
         validateVersionSixSchema(connection);
         validateVersionSevenSchema(connection);
+        validateForeignKeyIntegrity(connection);
+        setUserVersion(connection, VERSION_SEVEN);
+        connection.commit();
+      } catch (SQLException failure) {
+        rollback(connection, failure);
+        throw failure;
+      }
+    } finally {
+      connection.setAutoCommit(originalAutoCommit);
+    }
+  }
+
+  private static void migrateVersionSevenToEight(Connection connection)
+      throws SQLException {
+    boolean originalAutoCommit = connection.getAutoCommit();
+    if (!originalAutoCommit) {
+      throw new SQLException("Schema migration requires an auto-commit connection");
+    }
+
+    try {
+      connection.setAutoCommit(false);
+      try {
+        validateCurrentSchema(connection, false, false);
+        validateVersionFourColumns(connection);
+        validateVersionFiveSchema(connection);
+        validateVersionSixSchema(connection);
+        validateVersionSevenSchema(connection);
+
+        try (Statement statement = connection.createStatement()) {
+          statement.execute(USER_FAVORITES_TABLE_SQL);
+          statement.execute(USER_FAVORITES_ORDER_INDEX_SQL);
+        }
+
+        validateVersionEightSchema(connection);
         validateForeignKeyIntegrity(connection);
         setUserVersion(connection, CURRENT_SCHEMA_VERSION);
         connection.commit();

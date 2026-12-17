@@ -2,6 +2,7 @@ package com.auction.service;
 
 import com.auction.database.AuctionDAO;
 import com.auction.database.BidDAO;
+import com.auction.database.FavoriteDAO;
 import com.auction.database.ItemDAO;
 import com.auction.database.SessionDAO;
 import com.auction.enums.AuctionStatus;
@@ -13,7 +14,7 @@ import com.auction.model.Item;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -39,6 +40,7 @@ public class AuctionServiceImplement implements AuctionService {
   private final AuctionDAO auctionDao;
   private final BidDAO bidDao;
   private final ItemDAO itemDao;
+  private final FavoriteDAO favoriteDao;
   private final Map<Long, Auction> auctionCache = new ConcurrentHashMap<>();
 
   // CONSTRUCTORS
@@ -49,6 +51,7 @@ public class AuctionServiceImplement implements AuctionService {
     this.auctionDao = null;
     this.bidDao = null;
     this.itemDao = null;
+    this.favoriteDao = null;
     this.sessionDao = null;
   }
 
@@ -63,6 +66,7 @@ public class AuctionServiceImplement implements AuctionService {
     this.auctionDao = Objects.requireNonNull(auctionDao, "auctionDao");
     this.bidDao = Objects.requireNonNull(bidDao, "bidDao");
     this.itemDao = null;
+    this.favoriteDao = null;
     this.sessionDao = null;
   }
 
@@ -77,7 +81,22 @@ public class AuctionServiceImplement implements AuctionService {
     this.auctionDao = Objects.requireNonNull(auctionDao, "auctionDao");
     this.bidDao = Objects.requireNonNull(bidDao, "bidDao");
     this.itemDao = Objects.requireNonNull(itemDao, "itemDao");
+    this.favoriteDao = null;
     this.sessionDao = null;
+  }
+
+  /** Initializes the service with optional session and required favorite persistence. */
+  public AuctionServiceImplement(
+      AuctionDAO auctionDao,
+      BidDAO bidDao,
+      ItemDAO itemDao,
+      SessionDAO sessionDao,
+      FavoriteDAO favoriteDao) {
+    this.auctionDao = Objects.requireNonNull(auctionDao, "auctionDao");
+    this.bidDao = Objects.requireNonNull(bidDao, "bidDao");
+    this.itemDao = Objects.requireNonNull(itemDao, "itemDao");
+    this.favoriteDao = Objects.requireNonNull(favoriteDao, "favoriteDao");
+    this.sessionDao = sessionDao;
   }
 
   /**
@@ -96,6 +115,7 @@ public class AuctionServiceImplement implements AuctionService {
     this.auctionDao = Objects.requireNonNull(auctionDao, "auctionDao");
     this.bidDao = Objects.requireNonNull(bidDao, "bidDao");
     this.itemDao = Objects.requireNonNull(itemDao, "itemDao");
+    this.favoriteDao = null;
     this.sessionDao = Objects.requireNonNull(sessionDao, "sessionDao");
   }
 
@@ -164,8 +184,7 @@ public class AuctionServiceImplement implements AuctionService {
 
     try {
       return auction.getBids().stream()
-          .max(Comparator.comparing(Bid::getAmount)
-              .thenComparing(Bid::getTimestamp, Comparator.reverseOrder()))
+          .min(BidDAO.highestBidOrder())
           .orElse(null);
     } finally {
       lock.unlock();
@@ -315,6 +334,102 @@ public class AuctionServiceImplement implements AuctionService {
 
     } catch (SQLException e) {
       throw new IllegalStateException("Failed to load auction list from database", e);
+    }
+  }
+
+  @Override
+  public List<SellerInventoryItem> listSellerInventory(long ownerId) {
+    if (ownerId <= 0) {
+      throw new IllegalArgumentException("Owner ID must be positive");
+    }
+    if (itemDao == null || auctionDao == null) {
+      throw new IllegalStateException("Seller inventory persistence is not configured");
+    }
+
+    try {
+      List<Item> items = itemDao.findByOwnerId(ownerId);
+      if (items.isEmpty()) {
+        return List.of();
+      }
+
+      Map<Long, List<Auction>> auctionsByItem = new HashMap<>();
+      for (Auction auction : auctionDao.findBySellerId(ownerId)) {
+        if (Objects.equals(auction.getSellerId(), ownerId)) {
+          auctionsByItem.computeIfAbsent(auction.getItemId(), ignored -> new ArrayList<>())
+              .add(auction);
+        }
+      }
+      return items.stream()
+          .map(item -> new SellerInventoryItem(
+              item, auctionsByItem.getOrDefault(item.getId(), List.of())))
+          .toList();
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to load seller inventory", e);
+    }
+  }
+
+  @Override
+  public boolean addFavorite(long userId, long itemId) {
+    if (favoriteDao == null) {
+      throw new IllegalStateException("Favorite persistence is not configured");
+    }
+    try {
+      return favoriteDao.addFavorite(userId, itemId);
+    } catch (FavoriteDAO.ItemNotFoundException e) {
+      throw new ItemNotFoundException(itemId);
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to add favorite", e);
+    }
+  }
+
+  @Override
+  public boolean removeFavorite(long userId, long itemId) {
+    if (favoriteDao == null) {
+      throw new IllegalStateException("Favorite persistence is not configured");
+    }
+    try {
+      return favoriteDao.removeFavorite(userId, itemId);
+    } catch (FavoriteDAO.ItemNotFoundException e) {
+      throw new ItemNotFoundException(itemId);
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to remove favorite", e);
+    }
+  }
+
+  @Override
+  public List<FavoriteEntry> listFavorites(long userId) {
+    if (favoriteDao == null) {
+      throw new IllegalStateException("Favorite persistence is not configured");
+    }
+    try {
+      return favoriteDao.findFavoritesByUserId(userId).stream()
+          .map(favorite -> new FavoriteEntry(
+              favorite.item(), favorite.favoritedAtUtc()))
+          .toList();
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to list favorites", e);
+    }
+  }
+
+  @Override
+  public List<WonLotEntry> listWonLots(long bidderId) {
+    if (bidderId <= 0) {
+      throw new IllegalArgumentException("Bidder ID must be positive");
+    }
+    if (auctionDao == null) {
+      throw new IllegalStateException("Won-lot persistence is not configured");
+    }
+
+    try {
+      return auctionDao.findWonLotsByBidderId(bidderId).stream()
+          .map(wonLot -> new WonLotEntry(
+              wonLot.auction(),
+              wonLot.item(),
+              wonLot.winningBid().getAmount(),
+              wonLot.winningBid().getTimestamp()))
+          .toList();
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to load won lots", e);
     }
   }
 

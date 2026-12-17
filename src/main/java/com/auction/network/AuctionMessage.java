@@ -292,6 +292,35 @@ public final class AuctionMessage {
     return request(MessageType.LIST_AUCTION_SESSIONS, requestId, new JsonObject());
   }
 
+  /** Creates a request for the authenticated seller's complete item inventory. */
+  public static AuctionMessage listMySelling(String requestId) {
+    return request(MessageType.LIST_MY_SELLING, requestId, new JsonObject());
+  }
+
+  /** Creates an {@code ADD_FAVORITE} request for an item. */
+  public static AuctionMessage addFavorite(String requestId, long itemId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("itemId", itemId);
+    return request(MessageType.ADD_FAVORITE, requestId, payload);
+  }
+
+  /** Creates a {@code REMOVE_FAVORITE} request for an item. */
+  public static AuctionMessage removeFavorite(String requestId, long itemId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("itemId", itemId);
+    return request(MessageType.REMOVE_FAVORITE, requestId, payload);
+  }
+
+  /** Creates a request for the authenticated user's favorites. */
+  public static AuctionMessage listMyFavorites(String requestId) {
+    return request(MessageType.LIST_MY_FAVORITES, requestId, new JsonObject());
+  }
+
+  /** Creates a request for the authenticated user's completed winning auctions. */
+  public static AuctionMessage listMyWonLots(String requestId) {
+    return request(MessageType.LIST_MY_WON_LOTS, requestId, new JsonObject());
+  }
+
   /**
    * Tạo request {@code JOIN_AUCTION} để tham gia theo dõi phiên đấu giá.
    *

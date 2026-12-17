@@ -96,6 +96,17 @@ CREATE TABLE IF NOT EXISTS BIDS (
     FOREIGN KEY (bidder_id) REFERENCES USERS (user_id) ON DELETE RESTRICT
 );
 
+-- A user's saved items are independent of auction status and item activity.
+CREATE TABLE IF NOT EXISTS USER_FAVORITES (
+    user_id INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    created_at_utc TEXT NOT NULL
+        CHECK (julianday(created_at_utc) IS NOT NULL),
+    PRIMARY KEY (user_id, item_id),
+    FOREIGN KEY (user_id) REFERENCES USERS (user_id) ON DELETE RESTRICT,
+    FOREIGN KEY (item_id) REFERENCES ITEMS (item_id) ON DELETE RESTRICT
+);
+
 -- Media is PENDING until its complete upload is verified. PENDING rows have
 -- no verified metadata; READY rows have verified bytes and may be referenced.
 -- File writes are coordinated by the future storage service, not by SQLite.
@@ -377,3 +388,7 @@ BEGIN
     SELECT RAISE(ABORT, 'session lot registrations cannot be deleted');
 END;
 -- V5 SESSION OBJECTS END
+
+-- Supports ordered retrieval of each user's favorites.
+CREATE INDEX IF NOT EXISTS idx_user_favorites_user_created_item
+    ON USER_FAVORITES (user_id, created_at_utc DESC, item_id ASC);

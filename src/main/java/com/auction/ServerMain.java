@@ -5,6 +5,7 @@ import com.auction.database.BidDAO;
 import com.auction.database.ConnectionProvider;
 import com.auction.database.DatabaseConnection;
 import com.auction.database.DatabaseInitializer;
+import com.auction.database.FavoriteDAO;
 import com.auction.database.ItemDAO;
 import com.auction.database.MediaDAO;
 import com.auction.database.UserDAO;
@@ -45,6 +46,7 @@ public final class ServerMain {
       ConnectionProvider provider = DatabaseConnection::getConnection;
       UserDAO userDao = new UserDAO(provider);
       ItemDAO itemDao = new ItemDAO(provider);
+      FavoriteDAO favoriteDao = new FavoriteDAO(provider);
       AuctionDAO auctionDao = new AuctionDAO(provider);
       BidDAO bidDao = new BidDAO(provider);
       MediaDAO mediaDao = new MediaDAO(provider);
@@ -60,7 +62,8 @@ public final class ServerMain {
 
       // 3. Nối tầng Service, Scheduler và Gateway
       AuthenticationService authService = new AuthenticationServiceImpl(userDao);
-      AuctionService auctionService = new AuctionServiceImplement(auctionDao, bidDao, itemDao);
+      AuctionService auctionService =
+          new AuctionServiceImplement(auctionDao, bidDao, itemDao, null, favoriteDao);
       AuctionScheduler scheduler = new AuctionScheduler(auctionService, auctionDao);
       AuctionServiceGateway gateway
           = new AuctionServiceGatewayImpl(

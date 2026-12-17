@@ -19,6 +19,11 @@ public enum MessageType {
   COMPLETE_MEDIA_UPLOAD,    // hoàn tất tải ảnh lên
   GET_ITEM_MEDIA_GALLERY,   // lấy thư viện ảnh của vật phẩm
   DOWNLOAD_MEDIA_CHUNK,     // tải một phần dữ liệu ảnh
+  LIST_MY_SELLING,          // lấy kho vật phẩm của người bán đang đăng nhập
+  ADD_FAVORITE,             // lưu vật phẩm vào danh sách yêu thích
+  REMOVE_FAVORITE,          // xóa vật phẩm khỏi danh sách yêu thích
+  LIST_MY_FAVORITES,        // lấy danh sách yêu thích của người dùng đang đăng nhập
+  LIST_MY_WON_LOTS,         // lấy các phiên đấu giá đã thắng của người dùng đang đăng nhập
   CREATE_ITEM,              // tạo vật phẩm đấu giá
   CREATE_AUCTION,           // tạo phiên đấu giá
   GET_AUCTION,              // xem thông tin phiên đấu giá
@@ -38,6 +43,11 @@ public enum MessageType {
   MEDIA_UPLOAD_COMPLETED,   // trả về metadata ảnh đã xác minh
   ITEM_MEDIA_GALLERY,       // trả về metadata ảnh theo thứ tự thư viện
   MEDIA_CHUNK_DOWNLOADED,   // trả về một phần dữ liệu ảnh đã mã hóa Base64
+  MY_SELLING_LIST,          // trả về kho vật phẩm và lịch sử đấu giá của người bán
+  FAVORITE_ADDED,           // xác nhận thêm vật phẩm yêu thích
+  FAVORITE_REMOVED,         // xác nhận xóa vật phẩm yêu thích
+  MY_FAVORITES_LIST,        // trả về danh sách vật phẩm yêu thích
+  MY_WON_LOTS_LIST,         // trả về danh sách các phiên đấu giá đã thắng
   ITEM_CREATED,             // trả về vật phẩm vừa tạo kèm thông tin owner
   AUCTION_CREATED,          // trả về phiên đấu giá vừa tạo
   AUCTION_STATE,            // trả về trạng thái, thông tin đấu giá

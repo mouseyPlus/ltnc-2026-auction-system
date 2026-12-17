@@ -290,6 +290,142 @@ public class AuctionServiceGatewayImpl
   }
 
   @Override
+  public List<MySellingItem> listMySelling(long ownerId) throws ServiceException {
+    if (ownerId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Authenticated user ID must be positive.");
+    }
+    try {
+      return auctionService.listSellerInventory(ownerId).stream()
+          .map(inventory -> {
+            Item item = inventory.item();
+            List<MySellingAuction> auctions = inventory.auctions().stream()
+                .map(auction -> new MySellingAuction(
+                    auction.getId(),
+                    auction.getStatus().name(),
+                    auction.getStartingPrice(),
+                    auction.getStartTimeUtc().toString(),
+                    auction.getEndTimeUtc().toString(),
+                    auction.getSessionId()))
+                .toList();
+            return new MySellingItem(
+                item.getId(),
+                item.getName(),
+                item.getDescription(),
+                item.getCategory().name(),
+                item.getLocation(),
+                item.isActive(),
+                item.getCreatedAtUtc().toString(),
+                auctions);
+          })
+          .toList();
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, "Invalid seller inventory request.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Seller inventory is unavailable.");
+    }
+  }
+
+  @Override
+  public boolean addFavorite(long userId, long itemId) throws ServiceException {
+    validateFavoriteIdentity(userId, itemId);
+    try {
+      return auctionService.addFavorite(userId, itemId);
+    } catch (AuctionService.ItemNotFoundException e) {
+      throw new ServiceException(AuctionMessage.ERR_NOT_FOUND, "Item not found.");
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, "Invalid favorite request.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Favorite is unavailable.");
+    }
+  }
+
+  @Override
+  public boolean removeFavorite(long userId, long itemId) throws ServiceException {
+    validateFavoriteIdentity(userId, itemId);
+    try {
+      return auctionService.removeFavorite(userId, itemId);
+    } catch (AuctionService.ItemNotFoundException e) {
+      throw new ServiceException(AuctionMessage.ERR_NOT_FOUND, "Item not found.");
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, "Invalid favorite request.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Favorite is unavailable.");
+    }
+  }
+
+  @Override
+  public List<MyFavoriteItem> listMyFavorites(long userId) throws ServiceException {
+    if (userId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Authenticated user ID must be positive.");
+    }
+    try {
+      return auctionService.listFavorites(userId).stream()
+          .map(favorite -> {
+            Item item = favorite.item();
+            return new MyFavoriteItem(
+                item.getId(),
+                item.getName(),
+                item.getDescription(),
+                item.getCategory().name(),
+                item.getLocation(),
+                item.isActive(),
+                item.getCreatedAtUtc().toString(),
+                favorite.favoritedAtUtc());
+          })
+          .toList();
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, "Invalid favorites request.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Favorites are unavailable.");
+    }
+  }
+
+  @Override
+  public List<MyWonLot> listMyWonLots(long userId) throws ServiceException {
+    if (userId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Authenticated user ID must be positive.");
+    }
+    try {
+      return auctionService.listWonLots(userId).stream()
+          .map(wonLot -> {
+            Auction auction = wonLot.auction();
+            Item item = wonLot.item();
+            return new MyWonLot(
+                auction.getId(),
+                auction.getItemId(),
+                auction.getStatus().name(),
+                wonLot.winningAmountVnd(),
+                wonLot.winningBidTimeUtc().toString(),
+                auction.getStartTimeUtc().toString(),
+                auction.getEndTimeUtc().toString(),
+                auction.getSessionId(),
+                item.getName(),
+                item.getDescription(),
+                item.getCategory().name(),
+                item.getLocation(),
+                item.isActive());
+          })
+          .toList();
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, "Invalid won-lots request.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Won lots are unavailable.");
+    }
+  }
+
+  private static void validateFavoriteIdentity(long userId, long itemId)
+      throws ServiceException {
+    if (userId <= 0 || itemId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "User and item IDs must be positive.");
+    }
+  }
+
+  @Override
   public List<AuctionSessionSnapshot> listAuctionSessions() throws ServiceException {
     try {
       List<SessionDAO.AuctionSession> sessions = auctionService.getAllSessions();
