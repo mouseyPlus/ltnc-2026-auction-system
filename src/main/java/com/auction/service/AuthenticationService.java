@@ -49,6 +49,30 @@ public interface AuthenticationService {
   User updateCurrentUserProfile(long userId, String displayName) throws SQLException;
 
   /**
+   * Updates editable profile fields for the authenticated user.
+   *
+   * @param userId authenticated user ID
+   * @param displayName optional new display name, or {@code null} to keep current
+   * @param email optional new email address, or {@code null} to keep current
+   * @param phone optional new phone number, or {@code null} to keep current
+   * @param avatarMediaId optional new avatar media ID, or {@code null} to keep current
+   * @return the updated user
+   * @throws SQLException if persistence fails or violates a unique constraint
+   */
+  default User updateCurrentUserProfile(
+      long userId,
+      String displayName,
+      String email,
+      String phone,
+      Long avatarMediaId) throws SQLException {
+    if (email == null && phone == null && avatarMediaId == null && displayName != null) {
+      return updateCurrentUserProfile(userId, displayName);
+    }
+    throw new UnsupportedOperationException(
+        "Extended profile updates are not supported by this AuthenticationService");
+  }
+
+  /**
    * Changes a user's password after verifying the current password.
    *
    * @param userId authenticated user ID

@@ -508,8 +508,20 @@ public class AuctionDAO {
 
   }
 
-  /** One finished auction, its current item, and the bid selected as its winner. */
+  /**
+   * Represents a finished auction, its current item, and its winning bid.
+   *
+   * @param auction finished auction
+   * @param item item associated with the auction
+   * @param winningBid bid selected as the auction winner
+   */
   public record WonLot(Auction auction, Item item, Bid winningBid) {
+
+    /**
+     * Validates and creates an immutable won-lot result.
+     *
+     * @throws NullPointerException if any component is null
+     */
     public WonLot {
       Objects.requireNonNull(auction, "auction");
       Objects.requireNonNull(item, "item");

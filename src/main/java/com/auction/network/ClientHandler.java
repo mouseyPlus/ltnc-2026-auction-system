@@ -257,9 +257,20 @@ public class ClientHandler implements Runnable, AutoCloseable {
 
   private void handleUpdateCurrentUserProfile(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
-    String displayName = requireNonBlankString(payload, "displayName");
-    AuctionServiceGateway.UserProfile profile =
-        gateway.updateCurrentUserProfile(session.getUserId(), displayName);
+    String displayName = optionalNonBlankString(payload, "displayName");
+    String email = optionalNonBlankString(payload, "email");
+    String phone = optionalNonBlankString(payload, "phone");
+    Long avatarMediaId = optionalLong(payload, "avatarMediaId");
+    if (displayName == null && email == null && phone == null && avatarMediaId == null) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "At least one profile field must be provided.");
+    }
+
+    AuctionServiceGateway.UserProfile profile = gateway.updateCurrentUserProfile(
+        session.getUserId(), displayName, email, phone, avatarMediaId);
+    session.updateDisplayName(profile.displayName());
+
     sendSafe(AuctionMessage.response(MessageType.USER_PROFILE, requestId, profile.toJson()));
   }
 
@@ -301,8 +312,8 @@ public class ClientHandler implements Runnable, AutoCloseable {
     if (!requireMediaUploadRole(requestId)) {
       return;
     }
-    String uploadId = requireNonBlankString(payload, "uploadId");
-    long byteOffset = requireLong(payload, "byteOffset");
+    final String uploadId = requireNonBlankString(payload, "uploadId");
+    final long byteOffset = requireLong(payload, "byteOffset");
     String dataBase64 = requireNonBlankString(payload, "dataBase64");
     int maxEncodedLength = ((24 * 1024 + 2) / 3) * 4;
     if (dataBase64.length() > maxEncodedLength) {
@@ -797,6 +808,16 @@ public class ClientHandler implements Runnable, AutoCloseable {
       }
     }
     return List.copyOf(values);
+  }
+
+  private String optionalNonBlankString(JsonObject payload, String field)
+      throws MessageCodec.ProtocolException {
+    String value = optionalString(payload, field);
+    if (value != null && value.isBlank()) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Field " + field + " must NOT be blank.");
+    }
+    return value;
   }
 
   private String requireNonBlankString(JsonObject payload, String field)

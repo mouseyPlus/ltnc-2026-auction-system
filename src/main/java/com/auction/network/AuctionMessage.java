@@ -429,6 +429,38 @@ public final class AuctionMessage {
   }
 
   /**
+   * Creates an {@code UPDATE_CURRENT_USER_PROFILE} request with optional profile fields.
+   *
+   * @param requestId unique request identifier
+   * @param displayName optional new display name, or {@code null} to keep current
+   * @param email optional new email address, or {@code null} to keep current
+   * @param phone optional new phone number, or {@code null} to keep current
+   * @param avatarMediaId optional new avatar media ID, or {@code null} to keep current
+   * @return the profile update request
+   */
+  public static AuctionMessage updateCurrentUserProfile(
+      String requestId,
+      String displayName,
+      String email,
+      String phone,
+      Long avatarMediaId) {
+    JsonObject payload = new JsonObject();
+    if (displayName != null) {
+      payload.addProperty("displayName", displayName);
+    }
+    if (email != null) {
+      payload.addProperty("email", email);
+    }
+    if (phone != null) {
+      payload.addProperty("phone", phone);
+    }
+    if (avatarMediaId != null) {
+      payload.addProperty("avatarMediaId", avatarMediaId);
+    }
+    return request(MessageType.UPDATE_CURRENT_USER_PROFILE, requestId, payload);
+  }
+
+  /**
    * Creates a {@code CHANGE_PASSWORD} request.
    *
    * @param requestId unique request identifier

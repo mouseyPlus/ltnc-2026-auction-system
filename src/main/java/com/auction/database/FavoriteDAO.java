@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Objects;
 
 /** Provides SQLite persistence operations for user favorites. */
+// CHECKSTYLE.OFF: AbbreviationAsWordInName
 public class FavoriteDAO {
   private static final DateTimeFormatter UTC_TIMESTAMP_FORMAT =
       DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSSSSSSSS'Z'")
@@ -22,6 +23,12 @@ public class FavoriteDAO {
 
   private final ConnectionProvider connectionProvider;
 
+  /**
+   * Creates a favorite DAO with the supplied connection provider.
+   *
+   * @param connectionProvider provider used to obtain database connections
+   * @throws NullPointerException if connectionProvider is null
+   */
   public FavoriteDAO(ConnectionProvider connectionProvider) {
     this.connectionProvider =
         Objects.requireNonNull(connectionProvider, "connectionProvider");
@@ -143,15 +150,34 @@ public class FavoriteDAO {
     }
   }
 
-  /** Indicates that a favorite operation referenced a missing item. */
+  /**
+   * Indicates that a favorite operation referenced a missing item.
+   */
   public static final class ItemNotFoundException extends IllegalArgumentException {
+
+    /**
+     * Creates an exception for an item that does not exist.
+     *
+     * @param itemId identifier of the missing item
+     */
     public ItemNotFoundException(long itemId) {
       super("Item " + itemId + " does not exist.");
     }
   }
 
-  /** An item as currently stored, paired with when the user favorited it. */
+  /**
+   * Represents an item as currently stored, paired with its favorite timestamp.
+   *
+   * @param item current item data
+   * @param favoritedAtUtc timestamp when the item was favorited
+   */
   public record FavoriteItem(Item item, String favoritedAtUtc) {
+
+    /**
+     * Validates the components of a favorite item.
+     *
+     * @throws NullPointerException if item or favoritedAtUtc is null
+     */
     public FavoriteItem {
       Objects.requireNonNull(item, "item");
       Objects.requireNonNull(favoritedAtUtc, "favoritedAtUtc");

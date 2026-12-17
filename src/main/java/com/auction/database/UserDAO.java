@@ -325,6 +325,57 @@ public class UserDAO {
     }
   }
 
+  /**
+   * Updates editable profile fields for an existing user.
+   *
+   * @param userId positive user ID
+   * @param displayName non-blank display name of at most 100 characters
+   * @param email non-blank email address
+   * @param phone non-blank phone number
+   * @param avatarMediaId optional positive avatar media ID, or {@code null}
+   * @return {@code true} if a user row was updated
+   * @throws SQLException if the update fails or violates a unique constraint
+   */
+  public boolean updateProfile(
+      long userId, String displayName, String email, String phone, Long avatarMediaId)
+      throws SQLException {
+    if (userId <= 0) {
+      throw new IllegalArgumentException("userId must be positive");
+    }
+    if (displayName == null || displayName.isBlank() || displayName.length() > 100) {
+      throw new IllegalArgumentException("displayName must contain 1 to 100 characters");
+    }
+    if (email == null || email.isBlank()) {
+      throw new IllegalArgumentException("email must not be blank");
+    }
+    if (phone == null || phone.isBlank()) {
+      throw new IllegalArgumentException("phone must not be blank");
+    }
+    if (avatarMediaId != null && avatarMediaId <= 0) {
+      throw new IllegalArgumentException("avatarMediaId must be positive");
+    }
+
+    try (Connection connection = connectionProvider.getConnection();
+         PreparedStatement statement =
+             connection.prepareStatement(
+                 """
+                 UPDATE USERS
+                 SET display_name = ?, email = ?, phone = ?, avatar_media_id = ?
+                 WHERE user_id = ?
+                 """)) {
+      statement.setString(1, displayName);
+      statement.setString(2, email);
+      statement.setString(3, phone);
+      if (avatarMediaId == null) {
+        statement.setNull(4, Types.INTEGER);
+      } else {
+        statement.setLong(4, avatarMediaId);
+      }
+      statement.setLong(5, userId);
+      return statement.executeUpdate() == 1;
+    }
+  }
+
   private static Long readOptionalLong(ResultSet resultSet, String column)
       throws SQLException {
     long value = resultSet.getLong(column);

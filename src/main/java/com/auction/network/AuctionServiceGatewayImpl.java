@@ -597,6 +597,21 @@ public class AuctionServiceGatewayImpl
   @Override
   public UserProfile updateCurrentUserProfile(long userId, String displayName)
       throws ServiceException {
+    if (displayName == null || displayName.isBlank()) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Display name must not be blank");
+    }
+    return updateCurrentUserProfile(userId, displayName, null, null, null);
+  }
+
+  @Override
+  public UserProfile updateCurrentUserProfile(
+      long userId,
+      String displayName,
+      String email,
+      String phone,
+      Long avatarMediaId)
+      throws ServiceException {
     if (userId <= 0) {
       throw new ServiceException(
           AuctionMessage.ERR_INVALID_REQUEST, "userId must be positive");
@@ -607,10 +622,20 @@ public class AuctionServiceGatewayImpl
     }
 
     try {
-      return toUserProfile(authService.updateCurrentUserProfile(userId, displayName));
+      return toUserProfile(
+          authService.updateCurrentUserProfile(
+              userId, displayName, email, phone, avatarMediaId));
     } catch (IllegalArgumentException e) {
       throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
     } catch (SQLException e) {
+      if (isUniqueConstraintViolation(e)) {
+        throw new ServiceException(
+            AuctionMessage.ERR_CONFLICT, "Email or phone already exists");
+      }
+      if (isForeignKeyOrAvatarConstraintViolation(e)) {
+        throw new ServiceException(
+            AuctionMessage.ERR_INVALID_REQUEST, "Invalid avatar media ID");
+      }
       throw new ServiceException(
           AuctionMessage.ERR_INTERNAL_ERROR, "Profile update failed");
     } catch (RuntimeException e) {
@@ -1150,5 +1175,15 @@ public class AuctionServiceGatewayImpl
     return message != null
             && message.toLowerCase(java.util.Locale.ROOT)
             .contains("unique constraint failed");
+  }
+
+  private boolean isForeignKeyOrAvatarConstraintViolation(SQLException e) {
+    String message = e.getMessage();
+    if (message == null) {
+      return false;
+    }
+    String lower = message.toLowerCase(Locale.ROOT);
+    return lower.contains("foreign key constraint failed")
+        || lower.contains("avatar");
   }
 }

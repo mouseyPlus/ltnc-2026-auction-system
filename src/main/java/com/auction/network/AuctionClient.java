@@ -782,6 +782,12 @@ public class AuctionClient implements AutoCloseable {
 
   /** Complete image bytes verified against their gallery metadata. */
   public record DownloadedMedia(MediaMetadata metadata, byte[] bytes) {
+
+    /**
+     * Validates the metadata and defensively copies the image bytes.
+     *
+     * @throws NullPointerException if metadata is null
+     */
     public DownloadedMedia {
       Objects.requireNonNull(metadata, "metadata");
       bytes = bytes.clone();
@@ -795,6 +801,10 @@ public class AuctionClient implements AutoCloseable {
 
   /** One correlated download response chunk. */
   public record MediaChunk(long mediaId, long offset, long nextOffset, byte[] bytes) {
+
+    /**
+     * Creates a chunk with a defensive copy of its bytes.
+     */
     public MediaChunk {
       bytes = bytes.clone();
     }
@@ -815,6 +825,12 @@ public class AuctionClient implements AutoCloseable {
       boolean isActive,
       String createdAtUtc,
       List<MySellingAuction> auctions) {
+
+    /**
+     * Creates a seller inventory item with an immutable auction list.
+     *
+     * @throws NullPointerException if auctions is null
+     */
     public MySellingItem {
       auctions = List.copyOf(auctions);
     }
@@ -859,10 +875,18 @@ public class AuctionClient implements AutoCloseable {
       boolean isActive) {
   }
 
-  /** Server-side rejection of a won-lots request, preserving its protocol error code. */
+  /**
+   * Represents a server-side rejection of a won-lots request.
+   */
   public static final class WonLotsException extends IOException {
     private final String errorCode;
 
+    /**
+     * Creates an exception containing the server's protocol error.
+     *
+     * @param errorCode protocol error code
+     * @param message human-readable error message
+     */
     public WonLotsException(String errorCode, String message) {
       super(message);
       this.errorCode = Objects.requireNonNull(errorCode, "errorCode");
@@ -873,10 +897,18 @@ public class AuctionClient implements AutoCloseable {
     }
   }
 
-  /** Server-side rejection of a favorite request, preserving its protocol error code. */
+  /**
+   * Represents a server-side rejection of a favorite request.
+   */
   public static final class FavoriteException extends IOException {
     private final String errorCode;
 
+    /**
+     * Creates an exception containing the server's protocol error.
+     *
+     * @param errorCode protocol error code
+     * @param message human-readable error message
+     */
     public FavoriteException(String errorCode, String message) {
       super(message);
       this.errorCode = Objects.requireNonNull(errorCode, "errorCode");
@@ -907,10 +939,18 @@ public class AuctionClient implements AutoCloseable {
     }
   }
 
-  /** Server-side rejection of a media request, preserving its protocol error code. */
+  /**
+   * Represents a server-side rejection of a media request.
+   */
   public static final class MediaUploadException extends IOException {
     private final String errorCode;
 
+    /**
+     * Creates an exception containing the server's media error.
+     *
+     * @param errorCode protocol error code
+     * @param message human-readable error message
+     */
     public MediaUploadException(String errorCode, String message) {
       super(message);
       this.errorCode = errorCode;

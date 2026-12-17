@@ -11,10 +11,13 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -25,6 +28,7 @@ import java.util.concurrent.TimeoutException;
 /** Retrieves auction data from the auction server through the shared socket client. */
 public class SocketAuctionService {
   private static final long REQUEST_TIMEOUT_SECONDS = 5L;
+  private static final int MEDIA_UPLOAD_CHUNK_BYTES = 24 * 1024;
   private static final String DEFAULT_LOCATION = "Unknown";
   private static final String DEFAULT_ART_IMAGE = "/com/auction/image/auctions/art1.jpg";
   private static final String DEFAULT_VEHICLE_IMAGE = "/com/auction/image/auctions/vehicle1.jpg";
@@ -325,13 +329,148 @@ public class SocketAuctionService {
   public static AuctionServiceGateway.UserProfile updateCurrentUserProfile(
       AuctionClient client, String displayName)
       throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    return updateCurrentUserProfile(client, displayName, null, null, null);
+  }
+
+  /**
+   * Updates one or more editable profile fields using the shared socket connection.
+   *
+   * @param displayName optional new display name, or {@code null} to keep current
+   * @param email optional new email address, or {@code null} to keep current
+   * @param phone optional new phone number, or {@code null} to keep current
+   * @param avatarMediaId optional new avatar media ID, or {@code null} to keep current
+   * @return the updated profile snapshot
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static AuctionServiceGateway.UserProfile updateCurrentUserProfile(
+      String displayName, String email, String phone, Long avatarMediaId)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    return updateCurrentUserProfile(
+        SocketClientManager.getClient(), displayName, email, phone, avatarMediaId);
+  }
+
+  /**
+   * Updates one or more editable profile fields through a specific socket client.
+   *
+   * @param client connected and authenticated auction client
+   * @param displayName optional new display name, or {@code null} to keep current
+   * @param email optional new email address, or {@code null} to keep current
+   * @param phone optional new phone number, or {@code null} to keep current
+   * @param avatarMediaId optional new avatar media ID, or {@code null} to keep current
+   * @return the updated profile snapshot
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static AuctionServiceGateway.UserProfile updateCurrentUserProfile(
+      AuctionClient client,
+      String displayName,
+      String email,
+      String phone,
+      Long avatarMediaId)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
     Objects.requireNonNull(client, "client");
-    AuctionMessage request =
-        AuctionMessage.updateCurrentUserProfile(client.nextRequestId(), displayName);
+    AuctionMessage request = AuctionMessage.updateCurrentUserProfile(
+        client.nextRequestId(), displayName, email, phone, avatarMediaId);
     AuctionMessage response =
         client.sendAndAwait(request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     validateResponse(response, MessageType.USER_PROFILE, "UPDATE_CURRENT_USER_PROFILE");
     return parseUserProfile(response.getPayload());
+  }
+
+  /**
+   * Uploads an image file and links it as the authenticated user's avatar.
+   *
+   * @param imagePath path to the avatar image file
+   * @return the updated profile snapshot containing the new {@code avatarMediaId}
+   * @throws IOException if reading the file or server communication fails
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static AuctionServiceGateway.UserProfile updateAvatar(Path imagePath)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    return updateAvatar(SocketClientManager.getClient(), imagePath);
+  }
+
+  /**
+   * Uploads an image file through a specific socket client and sets it as the user's avatar.
+   *
+   * @param client connected and authenticated auction client
+   * @param imagePath path to the avatar image file
+   * @return the updated profile snapshot containing the new {@code avatarMediaId}
+   * @throws IOException if reading the file or server communication fails
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static AuctionServiceGateway.UserProfile updateAvatar(
+      AuctionClient client, Path imagePath)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    Objects.requireNonNull(imagePath, "imagePath");
+    return updateAvatar(client, Files.readAllBytes(imagePath));
+  }
+
+  /**
+   * Uploads raw image bytes through a specific socket client and sets it as the user's avatar.
+   *
+   * @param client connected and authenticated auction client
+   * @param imageBytes non-empty raw image bytes
+   * @return the updated profile snapshot containing the new {@code avatarMediaId}
+   * @throws IOException if the image is empty or server communication fails
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static AuctionServiceGateway.UserProfile updateAvatar(
+      AuctionClient client, byte[] imageBytes)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    Objects.requireNonNull(client, "client");
+    if (imageBytes == null || imageBytes.length == 0) {
+      throw new IOException("Avatar image must not be empty.");
+    }
+
+    AuctionMessage startRequest =
+        AuctionMessage.startMediaUpload(client.nextRequestId(), imageBytes.length);
+    AuctionMessage startResponse =
+        client.sendAndAwait(startRequest, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    validateResponse(startResponse, MessageType.MEDIA_UPLOAD_STARTED, "START_MEDIA_UPLOAD");
+
+    JsonObject startPayload = startResponse.getPayload();
+    String uploadId = readRequiredString(startPayload, "uploadId");
+    long offset = startPayload.get("nextOffset").getAsLong();
+
+    while (offset < imageBytes.length) {
+      int start = Math.toIntExact(offset);
+      int end = Math.min(imageBytes.length, start + MEDIA_UPLOAD_CHUNK_BYTES);
+      byte[] chunk = Arrays.copyOfRange(imageBytes, start, end);
+
+      AuctionMessage chunkRequest =
+          AuctionMessage.appendMediaChunk(client.nextRequestId(), uploadId, offset, chunk);
+      AuctionMessage chunkResponse =
+          client.sendAndAwait(chunkRequest, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+      validateResponse(chunkResponse, MessageType.MEDIA_CHUNK_APPENDED, "APPEND_MEDIA_CHUNK");
+
+      long nextOffset = chunkResponse.getPayload().get("nextOffset").getAsLong();
+      if (nextOffset <= offset) {
+        throw new IOException("Media upload offset did not advance.");
+      }
+      offset = nextOffset;
+    }
+
+    AuctionMessage completeRequest =
+        AuctionMessage.completeMediaUpload(client.nextRequestId(), uploadId);
+    AuctionMessage completeResponse =
+        client.sendAndAwait(completeRequest, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    validateResponse(
+        completeResponse, MessageType.MEDIA_UPLOAD_COMPLETED, "COMPLETE_MEDIA_UPLOAD");
+
+    long mediaId = completeResponse.getPayload().get("mediaId").getAsLong();
+    return updateCurrentUserProfile(client, null, null, null, mediaId);
   }
 
   /**

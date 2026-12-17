@@ -2,9 +2,9 @@ package com.auction.controller;
 
 import com.auction.network.AuctionServiceGateway;
 import com.auction.ui.service.SocketAuctionService;
-import javafx.concurrent.Task;
 import java.io.IOException;
 import javafx.application.Platform;
+import javafx.concurrent.Task;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;

@@ -8,11 +8,16 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Default implementation of {@link AuthenticationService} backed by {@link UserDAO}. */
 public class AuthenticationServiceImpl implements AuthenticationService {
 
   private final UserDAO userDao;
+  private static final Pattern EMAIL_PATTERN
+      = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+  private static final Pattern PHONE_PATTERN =
+      Pattern.compile("^[+]?[0-9\\s\\-().]{7,20}$");
 
   /**
    * Creates an authentication service using the given user DAO.
@@ -101,7 +106,6 @@ public class AuthenticationServiceImpl implements AuthenticationService {
 
     // 4. Lưu user và role vào database
     userDao.createUser(user);
-
     // User đã được gán ID sau khi lưu thành công
     return user;
   }
@@ -113,17 +117,68 @@ public class AuthenticationServiceImpl implements AuthenticationService {
 
   @Override
   public User updateCurrentUserProfile(long userId, String displayName) throws SQLException {
-    if (userId <= 0) {
-      throw new IllegalArgumentException("User id must be positive");
-    }
     if (displayName == null || displayName.isBlank()) {
       throw new IllegalArgumentException("Display name must not be blank");
     }
-    String normalizedDisplayName = displayName.trim();
-    if (normalizedDisplayName.length() > 100) {
-      throw new IllegalArgumentException("Display name must not exceed 100 characters");
+    return updateCurrentUserProfile(userId, displayName, null, null, null);
+  }
+
+  @Override
+  public User updateCurrentUserProfile(
+      long userId,
+      String displayName,
+      String email,
+      String phone,
+      Long avatarMediaId) throws SQLException {
+    if (userId <= 0) {
+      throw new IllegalArgumentException("User id must be positive");
     }
-    if (!userDao.updateProfile(userId, normalizedDisplayName)) {
+    if (displayName == null && email == null && phone == null && avatarMediaId == null) {
+      throw new IllegalArgumentException("At least one profile field must be provided");
+    }
+
+    String normalizedDisplayName = null;
+    if (displayName != null) {
+      normalizedDisplayName = displayName.trim();
+      if (normalizedDisplayName.isEmpty() || normalizedDisplayName.length() > 100) {
+        throw new IllegalArgumentException("Display name must contain 1 to 100 characters");
+      }
+    }
+
+    String normalizedEmail = null;
+    if (email != null) {
+      normalizedEmail = email.trim();
+      if (normalizedEmail.isEmpty()
+          || normalizedEmail.length() > 254
+          || !EMAIL_PATTERN.matcher(normalizedEmail).matches()) {
+        throw new IllegalArgumentException("Email format is invalid");
+      }
+    }
+
+    String normalizedPhone = null;
+    if (phone != null) {
+      normalizedPhone = phone.trim();
+      if (!PHONE_PATTERN.matcher(normalizedPhone).matches()) {
+        throw new IllegalArgumentException("Phone format is invalid");
+      }
+    }
+
+    if (avatarMediaId != null && avatarMediaId <= 0) {
+      throw new IllegalArgumentException("Avatar media id must be positive");
+    }
+
+    User current = userDao.findById(userId)
+        .orElseThrow(() -> new SQLException("User profile was not updated"));
+
+    String nextDisplayName =
+        normalizedDisplayName != null ? normalizedDisplayName : current.getDisplayName();
+    String nextEmail = normalizedEmail != null ? normalizedEmail : current.getEmail();
+    String nextPhone = normalizedPhone != null ? normalizedPhone : current.getPhone();
+    Long nextAvatarMediaId =
+        avatarMediaId != null ? avatarMediaId : current.getAvatarMediaId();
+
+    if (!userDao.updateProfile(
+        userId, nextDisplayName, nextEmail, nextPhone, nextAvatarMediaId)) {
       throw new SQLException("User profile was not updated");
     }
     return userDao.findById(userId)

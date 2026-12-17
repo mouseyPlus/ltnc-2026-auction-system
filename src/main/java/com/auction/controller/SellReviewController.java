@@ -1,17 +1,6 @@
 package com.auction.controller;
 
 import com.auction.network.AuctionServiceGateway;
-import javafx.fxml.FXML;
-import javafx.scene.control.CheckBox;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.Hyperlink;
-import javafx.scene.control.Label;
-import javafx.scene.control.TextField;
-import javafx.scene.control.TextFormatter;
-import javafx.scene.image.ImageView;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.TilePane;
-import javafx.scene.layout.VBox;
 import com.auction.ui.model.AuctionSession;
 import java.io.File;
 import java.text.NumberFormat;
@@ -19,8 +8,19 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
+import javafx.fxml.FXML;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Hyperlink;
+import javafx.scene.control.Label;
+import javafx.scene.control.TextField;
+import javafx.scene.control.TextFormatter;
 import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
+import javafx.scene.layout.TilePane;
+import javafx.scene.layout.VBox;
 
 /**
  * Controls the final review of a lot submission.
@@ -39,7 +39,6 @@ public class SellReviewController {
       DateTimeFormatter.ofPattern(
               "dd MMMM yyyy, h:mm a", Locale.ENGLISH)
           .withZone(ZONE);
-
 
   // Item overview
   @FXML private Hyperlink editDetailsLink;
@@ -142,6 +141,7 @@ public class SellReviewController {
           return null;
         }));
   }
+
   /**
    * Applies the authenticated user's profile as default contact details.
    */
@@ -252,6 +252,11 @@ public class SellReviewController {
     reviewPhoneField.setText(nationalNumber);
   }
 
+  /**
+   * Checks whether the authenticated user's profile has been loaded.
+   *
+   * @return true if the account profile is available
+   */
   public boolean hasAccountProfile() {
     return accountProfileLoaded;
   }
@@ -438,6 +443,13 @@ public class SellReviewController {
     return thumbnail;
   }
 
+  /**
+   * Configures navigation actions for editing item details and changing the auction.
+   *
+   * @param editCategoryAction action invoked when the category edit link is selected
+   * @param editDetailsAction action invoked when the details edit link is selected
+   * @param changeAuctionAction action invoked when the auction change link is selected
+   */
   public void setNavigationActions(
       Runnable editCategoryAction,
       Runnable editDetailsAction,
@@ -473,6 +485,11 @@ public class SellReviewController {
     return reviewConfirmationCheckBox.isSelected();
   }
 
+  /**
+   * Validates the contact information and submission confirmation.
+   *
+   * @return the validation error message, or null if all fields are valid
+   */
   public String getValidationError() {
     if (!accountProfileLoaded && !isNotOwnerSelected()) {
       return "Unable to load your account profile. Please try again.";

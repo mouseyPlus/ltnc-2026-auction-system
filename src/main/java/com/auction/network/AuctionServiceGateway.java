@@ -241,6 +241,32 @@ public interface AuctionServiceGateway {
   }
 
   /**
+   * Updates editable profile fields for the authenticated user.
+   *
+   * @param userId authenticated user ID from the active session
+   * @param displayName optional new display name, or {@code null} to keep current
+   * @param email optional new email address, or {@code null} to keep current
+   * @param phone optional new phone number, or {@code null} to keep current
+   * @param avatarMediaId optional new avatar media ID, or {@code null} to keep current
+   * @return updated profile snapshot
+   * @throws ServiceException if validation, uniqueness checks, or persistence fail
+   */
+  default UserProfile updateCurrentUserProfile(
+      long userId,
+      String displayName,
+      String email,
+      String phone,
+      Long avatarMediaId)
+      throws ServiceException {
+    if (email == null && phone == null && avatarMediaId == null && displayName != null) {
+      return updateCurrentUserProfile(userId, displayName);
+    }
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR,
+        "Extended profile updates are not supported by this gateway.");
+  }
+
+  /**
    * Changes the authenticated user's password.
    *
    * @param userId authenticated user ID from the active session
