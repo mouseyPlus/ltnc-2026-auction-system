@@ -32,6 +32,7 @@ import java.util.function.Consumer;
 /** Client kết nối TCP tới server đấu giá, hỗ trợ gửi tin và nhận sự kiện bất đồng bộ. */
 public class AuctionClient implements AutoCloseable {
   private static final long MEDIA_REQUEST_TIMEOUT_SECONDS = 30;
+  private static final long AUCTION_ACTION_TIMEOUT_SECONDS = 30;
   private static final int MEDIA_CHUNK_BYTES = 24 * 1024;
 
   private final MessageCodec codec = new MessageCodec();
@@ -276,6 +277,122 @@ public class AuctionClient implements AutoCloseable {
   }
 
   /**
+   * Subscribes this authenticated connection to realtime updates for an auction.
+   *
+   * @param auctionId auction identifier
+   * @return current auction snapshot returned by the server
+   * @throws IllegalArgumentException if {@code auctionId} is not positive
+   * @throws AuctionActionException if the server rejects the request
+   * @throws IOException if the request fails or the response is malformed
+   * @throws InterruptedException if interrupted while waiting
+   * @throws TimeoutException if the server does not respond
+   */
+  public AuctionServiceGateway.AuctionSnapshot joinAuction(long auctionId)
+      throws IOException, InterruptedException, TimeoutException {
+    validateAuctionId(auctionId);
+    AuctionMessage response = sendAuctionActionRequest(
+        AuctionMessage.joinAuction(nextRequestId(), auctionId),
+        MessageType.JOIN_RESULT,
+        "join-auction");
+    try {
+      JsonObject payload = response.getPayload();
+      if (!payload.get("joined").getAsBoolean()
+          || payload.get("auctionId").getAsLong() != auctionId) {
+        throw new IOException("Server returned an inconsistent join-auction response.");
+      }
+      AuctionServiceGateway.AuctionSnapshot snapshot =
+          parseAuctionSnapshot(payload.getAsJsonObject("auction"));
+      if (snapshot.auctionId() != auctionId) {
+        throw new IOException("Server returned a join-auction snapshot for another auction.");
+      }
+      return snapshot;
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException(
+          "Server returned an invalid join-auction response.", malformedResponse);
+    }
+  }
+
+  /**
+   * Unsubscribes this authenticated connection from realtime updates for an auction.
+   *
+   * @param auctionId auction identifier
+   * @return {@code true} when the server confirms the subscription was removed
+   * @throws IllegalArgumentException if {@code auctionId} is not positive
+   * @throws AuctionActionException if the server rejects the request
+   * @throws IOException if the request fails or the response is malformed
+   * @throws InterruptedException if interrupted while waiting
+   * @throws TimeoutException if the server does not respond
+   */
+  public boolean leaveAuction(long auctionId)
+      throws IOException, InterruptedException, TimeoutException {
+    validateAuctionId(auctionId);
+    AuctionMessage response = sendAuctionActionRequest(
+        AuctionMessage.leaveAuction(nextRequestId(), auctionId),
+        MessageType.LEAVE_RESULT,
+        "leave-auction");
+    try {
+      JsonObject payload = response.getPayload();
+      if (payload.get("auctionId").getAsLong() != auctionId) {
+        throw new IOException("Server returned a leave-auction response for another auction.");
+      }
+      return payload.get("left").getAsBoolean();
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException(
+          "Server returned an invalid leave-auction response.", malformedResponse);
+    }
+  }
+
+  /**
+   * Places a bid for a running auction using this authenticated connection.
+   *
+   * @param auctionId auction identifier
+   * @param amount positive bid amount
+   * @return accepted or rejected bid result from the server
+   * @throws IllegalArgumentException if {@code auctionId} or {@code amount} is not positive
+   * @throws AuctionActionException if the server rejects the request with an error response
+   * @throws IOException if the request fails or the response is malformed
+   * @throws InterruptedException if interrupted while waiting
+   * @throws TimeoutException if the server does not respond
+   */
+  public AuctionServiceGateway.BidResult placeBid(long auctionId, long amount)
+      throws IOException, InterruptedException, TimeoutException {
+    validateAuctionId(auctionId);
+    if (amount <= 0) {
+      throw new IllegalArgumentException("Bid amount must be positive.");
+    }
+    AuctionMessage response = sendAuctionActionRequest(
+        AuctionMessage.placeBid(nextRequestId(), auctionId, amount),
+        MessageType.BID_RESULT,
+        "place-bid");
+    try {
+      JsonObject payload = response.getPayload();
+      boolean accepted = payload.get("accepted").getAsBoolean();
+      long responseAuctionId = payload.get("auctionId").getAsLong();
+      Long bidId = nullableLong(payload, "bidId");
+      long responseAmount = payload.get("amount").getAsLong();
+      long currentPrice = payload.get("currentPrice").getAsLong();
+      String reasonCode = nullableString(payload, "reasonCode");
+      if (responseAuctionId != auctionId || responseAmount != amount) {
+        throw new IOException("Server returned a bid result for another request.");
+      }
+      if (currentPrice < 0) {
+        throw new IOException("Server returned an invalid bid result.");
+      }
+      if (accepted) {
+        if (bidId == null || bidId <= 0 || currentPrice < amount) {
+          throw new IOException("Server returned an inconsistent accepted bid result.");
+        }
+      } else if (bidId != null || reasonCode == null || reasonCode.isBlank()) {
+        throw new IOException("Server returned an inconsistent rejected bid result.");
+      }
+      return new AuctionServiceGateway.BidResult(
+          accepted, responseAuctionId, bidId, responseAmount, currentPrice, reasonCode);
+    } catch (RuntimeException malformedResponse) {
+      throw new IOException("Server returned an invalid bid result.", malformedResponse);
+    }
+  }
+
+  /**
    * Creates an item, its uploaded-media gallery, and its auction atomically.
    *
    * <p>The caller must retain and reuse {@code submissionId} when retrying after a timeout.
@@ -425,6 +542,62 @@ public class AuctionClient implements AutoCloseable {
   private static String nullableString(JsonObject object, String field) {
     JsonElement value = object.get(field);
     return value == null || value.isJsonNull() ? null : value.getAsString();
+  }
+
+  private static Long nullableLong(JsonObject object, String field) {
+    JsonElement value = object.get(field);
+    return value == null || value.isJsonNull() ? null : value.getAsLong();
+  }
+
+  private static AuctionServiceGateway.AuctionSnapshot parseAuctionSnapshot(JsonObject json) {
+    return new AuctionServiceGateway.AuctionSnapshot(
+        json.get("auctionId").getAsLong(),
+        json.get("itemId").getAsLong(),
+        json.get("sellerId").getAsLong(),
+        json.get("startingPrice").getAsLong(),
+        json.get("currentPrice").getAsLong(),
+        json.get("status").getAsString(),
+        json.get("startTimeUtc").getAsString(),
+        json.get("endTimeUtc").getAsString(),
+        json.get("bidCount").getAsInt(),
+        nullableLong(json, "highestBidderId"),
+        nullableLong(json, "sessionId"));
+  }
+
+  private static void validateAuctionId(long auctionId) {
+    if (auctionId <= 0) {
+      throw new IllegalArgumentException("Auction ID must be positive.");
+    }
+  }
+
+  private AuctionMessage sendAuctionActionRequest(
+      AuctionMessage request, MessageType expectedType, String actionName)
+      throws IOException, InterruptedException, TimeoutException {
+    AuctionMessage response;
+    try {
+      response = sendAndAwait(request, AUCTION_ACTION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    } catch (ExecutionException failedRequest) {
+      Throwable cause = failedRequest.getCause();
+      if (cause instanceof IOException ioFailure) {
+        throw ioFailure;
+      }
+      throw new IOException("The " + actionName + " request failed.", cause);
+    }
+    if (response.getType() == MessageType.ERROR) {
+      JsonObject payload = response.getPayload();
+      String code = payload.has("code") && !payload.get("code").isJsonNull()
+          ? payload.get("code").getAsString()
+          : AuctionMessage.ERR_INTERNAL_ERROR;
+      String message = payload.has("message") && !payload.get("message").isJsonNull()
+          ? payload.get("message").getAsString()
+          : "The " + actionName + " request failed.";
+      throw new AuctionActionException(code, message);
+    }
+    if (response.getType() != expectedType) {
+      throw new IOException(
+          "Server returned an unexpected " + actionName + " response.");
+    }
+    return response;
   }
 
   private AuctionMessage sendWonLotsRequest(
@@ -971,6 +1144,26 @@ public class AuctionClient implements AutoCloseable {
     public MediaUploadException(String errorCode, String message) {
       super(message);
       this.errorCode = errorCode;
+    }
+
+    public String getErrorCode() {
+      return errorCode;
+    }
+  }
+
+  /** Server-side rejection of an auction join, leave, or bid request. */
+  public static final class AuctionActionException extends IOException {
+    private final String errorCode;
+
+    /**
+     * Creates an auction-action rejection exception.
+     *
+     * @param errorCode protocol error code
+     * @param message human-readable error message
+     */
+    public AuctionActionException(String errorCode, String message) {
+      super(message);
+      this.errorCode = Objects.requireNonNull(errorCode, "errorCode");
     }
 
     public String getErrorCode() {
