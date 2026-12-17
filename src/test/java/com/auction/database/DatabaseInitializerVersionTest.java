@@ -93,7 +93,7 @@ class DatabaseInitializerVersionTest {
          ResultSet version =
              statement.executeQuery("PRAGMA user_version")) {
       assertTrue(version.next());
-      assertEquals(6, version.getInt(1));
+      assertEquals(10, version.getInt(1));
     }
   }
 
@@ -107,7 +107,7 @@ class DatabaseInitializerVersionTest {
          ResultSet resultSet =
              statement.executeQuery("PRAGMA user_version")) {
       assertTrue(resultSet.next());
-      assertEquals(6, resultSet.getInt(1));
+      assertEquals(10, resultSet.getInt(1));
       assertTrue(columnExists(statement, "ITEMS", "owner_name"));
       assertTrue(columnExists(statement, "ITEMS", "owner_email"));
       assertTrue(columnExists(statement, "ITEMS", "owner_phone"));
@@ -158,7 +158,7 @@ class DatabaseInitializerVersionTest {
          ResultSet resultSet =
              statement.executeQuery("PRAGMA user_version")) {
       assertTrue(resultSet.next());
-      assertEquals(6, resultSet.getInt(1));
+      assertEquals(10, resultSet.getInt(1));
     }
   }
 
@@ -257,7 +257,7 @@ class DatabaseInitializerVersionTest {
                    statement.executeQuery("PRAGMA user_version")) {
 
         assertTrue(version.next());
-        assertEquals(6, version.getInt(1));
+        assertEquals(10, version.getInt(1));
       }
 
       // Verify foreign-key integrity.
@@ -321,7 +321,7 @@ class DatabaseInitializerVersionTest {
       }
       try (ResultSet version = statement.executeQuery("PRAGMA user_version")) {
         assertTrue(version.next());
-        assertEquals(6, version.getInt(1));
+        assertEquals(10, version.getInt(1));
       }
       try (ResultSet violations = statement.executeQuery("PRAGMA foreign_key_check")) {
         assertFalse(violations.next());
@@ -396,13 +396,13 @@ class DatabaseInitializerVersionTest {
 
       try (ResultSet version = statement.executeQuery("PRAGMA user_version")) {
         assertTrue(version.next());
-        assertEquals(6, version.getInt(1));
+        assertEquals(10, version.getInt(1));
       }
 
       DatabaseInitializer.initialize(connection);
       try (ResultSet version = statement.executeQuery("PRAGMA user_version")) {
         assertTrue(version.next());
-        assertEquals(6, version.getInt(1));
+        assertEquals(10, version.getInt(1));
       }
     }
   }
@@ -470,7 +470,7 @@ class DatabaseInitializerVersionTest {
       try (ResultSet versionResult =
                statement.executeQuery("PRAGMA user_version")) {
         assertTrue(versionResult.next());
-        assertEquals(6, versionResult.getInt(1));
+        assertEquals(10, versionResult.getInt(1));
       }
     }
   }
@@ -560,7 +560,7 @@ class DatabaseInitializerVersionTest {
       try (ResultSet version =
                statement.executeQuery("PRAGMA user_version")) {
         assertTrue(version.next());
-        assertEquals(6, version.getInt(1));
+        assertEquals(10, version.getInt(1));
       }
     }
   }
@@ -678,7 +678,7 @@ class DatabaseInitializerVersionTest {
       try (ResultSet version =
                statement.executeQuery("PRAGMA user_version")) {
         assertTrue(version.next());
-        assertEquals(6, version.getInt(1));
+        assertEquals(10, version.getInt(1));
       }
       try (ResultSet ownerIndex =
                statement.executeQuery(
@@ -888,7 +888,7 @@ class DatabaseInitializerVersionTest {
 
     try (Connection connection = support.openConnection();
          Statement statement = connection.createStatement()) {
-      statement.execute("PRAGMA user_version = 7");
+      statement.execute("PRAGMA user_version = 11");
 
       SQLException failure =
           assertThrows(
@@ -898,7 +898,7 @@ class DatabaseInitializerVersionTest {
       try (ResultSet resultSet =
                statement.executeQuery("PRAGMA user_version")) {
         assertTrue(resultSet.next());
-        assertEquals(7, resultSet.getInt(1));
+        assertEquals(11, resultSet.getInt(1));
       }
     }
   }
