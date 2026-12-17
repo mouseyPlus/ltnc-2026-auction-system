@@ -260,20 +260,18 @@ public class ClientHandler implements Runnable, AutoCloseable {
   private void handleUpdateCurrentUserProfile(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
     String displayName = optionalNonBlankString(payload, "displayName");
-    String email = optionalNonBlankString(payload, "email");
-    String phone = optionalNonBlankString(payload, "phone");
-    Long avatarMediaId = optionalLong(payload, "avatarMediaId");
-    if (displayName == null && email == null && phone == null && avatarMediaId == null) {
+    if (displayName == null) {
       throw new MessageCodec.ProtocolException(
           AuctionMessage.ERR_INVALID_REQUEST,
-          "At least one profile field must be provided.");
+          "displayName is required.");
     }
 
-    AuctionServiceGateway.UserProfile profile = gateway.updateCurrentUserProfile(
-        session.getUserId(), displayName, email, phone, avatarMediaId);
+    AuctionServiceGateway.UserProfile profile =
+        gateway.updateCurrentUserProfile(session.getUserId(), displayName);
     session.updateDisplayName(profile.displayName());
 
-    sendSafe(AuctionMessage.response(MessageType.USER_PROFILE, requestId, profile.toJson()));
+    sendSafe(AuctionMessage.response(
+        MessageType.USER_PROFILE, requestId, profile.toJson()));
   }
 
   private void handleChangePassword(String requestId, JsonObject payload)
