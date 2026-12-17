@@ -30,13 +30,19 @@ class SchemaTest {
             executeSchema(connection);
 
             assertEquals(
-                Set.of(
-                    "USERS",
-                    "USER_ROLES",
-                    "ITEMS",
-                    "AUCTION_SESSIONS",
-                    "AUCTIONS",
-                    "BIDS"),
+                    Set.of(
+                            "USERS",
+                            "USER_ROLES",
+                            "ITEMS",
+                            "AUCTION_SESSIONS",
+                            "AUCTIONS",
+                            "BIDS",
+                            "MEDIA",
+                            "MEDIA_UPLOAD_CHUNKS",
+                            "ITEM_MEDIA",
+                            "USER_FAVORITES",
+                            "LISTING_SUBMISSIONS"
+                    ),
                 objectNames(connection, "table")
             );
 
