@@ -59,18 +59,12 @@ public interface AuthenticationService {
    * @return the updated user
    * @throws SQLException if persistence fails or violates a unique constraint
    */
-  default User updateCurrentUserProfile(
+  User updateCurrentUserProfile(
       long userId,
       String displayName,
       String email,
       String phone,
-      Long avatarMediaId) throws SQLException {
-    if (email == null && phone == null && avatarMediaId == null && displayName != null) {
-      return updateCurrentUserProfile(userId, displayName);
-    }
-    throw new UnsupportedOperationException(
-        "Extended profile updates are not supported by this AuthenticationService");
-  }
+      Long avatarMediaId) throws SQLException;
 
   /**
    * Updates the login username of the authenticated user.
@@ -80,9 +74,7 @@ public interface AuthenticationService {
    * @return updated user snapshot
    * @throws SQLException if lookup or persistence fails
    */
-  default User changeUsername(long userId, String newUsername) throws SQLException {
-    throw new UnsupportedOperationException("Username updates are not supported");
-  }
+  User changeUsername(long userId, String newUsername) throws SQLException;
 
   /**
    * Changes a user's password after verifying the current password.

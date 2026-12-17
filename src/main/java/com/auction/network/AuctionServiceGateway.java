@@ -11,6 +11,8 @@ import java.util.List;
  */
 public interface AuctionServiceGateway {
 
+  // CURRENT TOTAL: 29
+
   /**
    * Đăng ký tài khoản người dùng mới.
    *
@@ -70,7 +72,7 @@ public interface AuctionServiceGateway {
    * @return snapshot of the persisted item including owner profile fields
    * @throws ServiceException if validation fails or persistence encounters an error
    */
-  default ItemSnapshot createItem(
+  ItemSnapshot createItem(
       long ownerId,
       String name,
       String description,
@@ -80,22 +82,7 @@ public interface AuctionServiceGateway {
       String ownerName,
       String ownerEmail,
       String ownerPhone)
-      throws ServiceException {
-    ItemSnapshot base = createItem(ownerId, name, description, category, location, imagePath);
-    return new ItemSnapshot(
-        base.itemId(),
-        base.ownerId(),
-        base.name(),
-        base.description(),
-        base.category(),
-        base.location(),
-        base.imagePath(),
-        ownerName,
-        ownerEmail,
-        ownerPhone,
-        base.createdAtUtc(),
-        base.active());
-  }
+      throws ServiceException;
 
   /**
    * Updates editable fields of an item owned by the authenticated seller.
@@ -113,7 +100,7 @@ public interface AuctionServiceGateway {
    * @return snapshot of the updated item
    * @throws ServiceException if validation, ownership, state, or persistence checks fail
    */
-  default ItemSnapshot updateItem(
+  ItemSnapshot updateItem(
       long ownerId,
       long itemId,
       String name,
@@ -124,10 +111,7 @@ public interface AuctionServiceGateway {
       String ownerName,
       String ownerEmail,
       String ownerPhone)
-      throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR, "Item updates are not supported by this gateway.");
-  }
+      throws ServiceException;
 
   /**
    * Safely deactivates an active item owned by the authenticated seller.
@@ -137,10 +121,7 @@ public interface AuctionServiceGateway {
    * @return snapshot of the deactivated item
    * @throws ServiceException if validation, ownership, state, or persistence checks fail
    */
-  default ItemSnapshot deleteItem(long ownerId, long itemId) throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR, "Item deletion is not supported by this gateway.");
-  }
+  ItemSnapshot deleteItem(long ownerId, long itemId) throws ServiceException;
 
   /**
    * Creates a new auction, optionally submitting it to a specific auction session.
@@ -164,7 +145,7 @@ public interface AuctionServiceGateway {
       throws ServiceException;
 
   /** Creates an item, its uploaded-media gallery, and its auction atomically. */
-  default ListingSnapshot createListing(
+  ListingSnapshot createListing(
       long sellerId,
       String submissionId,
       String name,
@@ -177,26 +158,10 @@ public interface AuctionServiceGateway {
       String startTimeUtc,
       String endTimeUtc,
       Long sessionId)
-      throws ServiceException {
-    return createListing(
-        sellerId,
-        submissionId,
-        name,
-        description,
-        category,
-        location,
-        mediaIds,
-        coverMediaId,
-        startingPrice,
-        startTimeUtc,
-        endTimeUtc,
-        sessionId,
-        null,
-        null);
-  }
+      throws ServiceException;
 
   /** Creates an item, optional details, gallery, auction, and contact atomically. */
-  default ListingSnapshot createListing(
+  ListingSnapshot createListing(
       long sellerId,
       String submissionId,
       String name,
@@ -211,10 +176,7 @@ public interface AuctionServiceGateway {
       Long sessionId,
       ItemDetails details,
       ListingContact contact)
-      throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR, "Atomic listing creation is not supported.");
-  }
+      throws ServiceException;
 
   /**
    * Lấy trạng thái hiện tại của một phiên đấu giá theo mã định danh.
@@ -240,35 +202,19 @@ public interface AuctionServiceGateway {
    * @return owned inventory, including items without auctions
    * @throws ServiceException if querying inventory fails
    */
-  default List<MySellingItem> listMySelling(long ownerId) throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR,
-        "listMySelling is not supported by this gateway.");
-  }
+  List<MySellingItem> listMySelling(long ownerId) throws ServiceException;
 
   /** Adds an item to the authenticated user's favorites. */
-  default boolean addFavorite(long userId, long itemId) throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR, "addFavorite is not supported by this gateway.");
-  }
+  boolean addFavorite(long userId, long itemId) throws ServiceException;
 
   /** Removes an item from the authenticated user's favorites. */
-  default boolean removeFavorite(long userId, long itemId) throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR, "removeFavorite is not supported by this gateway.");
-  }
+  boolean removeFavorite(long userId, long itemId) throws ServiceException;
 
   /** Lists the authenticated user's favorites, including inactive items. */
-  default List<MyFavoriteItem> listMyFavorites(long userId) throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR, "listMyFavorites is not supported by this gateway.");
-  }
+  List<MyFavoriteItem> listMyFavorites(long userId) throws ServiceException;
 
   /** Lists finished auctions won by the authenticated user's session identity. */
-  default List<MyWonLot> listMyWonLots(long userId) throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR, "listMyWonLots is not supported by this gateway.");
-  }
+  List<MyWonLot> listMyWonLots(long userId) throws ServiceException;
 
   /**
    * Lists all auction sessions with their current lot capacity and schedule.
@@ -276,11 +222,7 @@ public interface AuctionServiceGateway {
    * @return list of auction session snapshots (empty if none exist)
    * @throws ServiceException if querying sessions fails
    */
-  default List<AuctionSessionSnapshot> listAuctionSessions() throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR,
-        "listAuctionSessions is not supported by this gateway.");
-  }
+  List<AuctionSessionSnapshot> listAuctionSessions() throws ServiceException;
 
   /**
    * Thực hiện đặt giá cho một phiên đấu giá đang diễn ra.
@@ -300,11 +242,7 @@ public interface AuctionServiceGateway {
    * @return profile snapshot with user ID, username, display name, email, phone, and roles
    * @throws ServiceException if the user does not exist or a service error occurs
    */
-  default UserProfile getCurrentUserProfile(long userId) throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR,
-        "getCurrentUserProfile is not supported by this gateway.");
-  }
+  UserProfile getCurrentUserProfile(long userId) throws ServiceException;
 
   /**
    * Updates profile fields for the authenticated user.
@@ -314,12 +252,8 @@ public interface AuctionServiceGateway {
    * @return updated profile snapshot
    * @throws ServiceException if validation or persistence fails
    */
-  default UserProfile updateCurrentUserProfile(long userId, String displayName)
-      throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR,
-        "updateCurrentUserProfile is not supported by this gateway.");
-  }
+  UserProfile updateCurrentUserProfile(long userId, String displayName)
+      throws ServiceException;
 
   /**
    * Updates editable profile fields for the authenticated user.
@@ -332,20 +266,13 @@ public interface AuctionServiceGateway {
    * @return updated profile snapshot
    * @throws ServiceException if validation, uniqueness checks, or persistence fail
    */
-  default UserProfile updateCurrentUserProfile(
+  UserProfile updateCurrentUserProfile(
       long userId,
       String displayName,
       String email,
       String phone,
       Long avatarMediaId)
-      throws ServiceException {
-    if (email == null && phone == null && avatarMediaId == null && displayName != null) {
-      return updateCurrentUserProfile(userId, displayName);
-    }
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR,
-        "Extended profile updates are not supported by this gateway.");
-  }
+      throws ServiceException;
 
   /**
    * Changes the authenticated user's login username.
@@ -355,12 +282,7 @@ public interface AuctionServiceGateway {
    * @return updated profile snapshot
    * @throws ServiceException if validation, uniqueness, or persistence fails
    */
-  default UserProfile changeUsername(long userId, String newUsername)
-      throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR,
-        "Username updates are not supported by this gateway.");
-  }
+  UserProfile changeUsername(long userId, String newUsername) throws ServiceException;
 
   /**
    * Changes the authenticated user's password.
@@ -371,12 +293,8 @@ public interface AuctionServiceGateway {
    * @return {@code true} if changed, {@code false} if a concurrent update won
    * @throws ServiceException if credentials are invalid or persistence fails
    */
-  default boolean changePassword(
-      long userId, String currentPassword, String newPassword) throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR,
-        "changePassword is not supported by this gateway.");
-  }
+  boolean changePassword(long userId, String currentPassword, String newPassword)
+      throws ServiceException;
 
   /**
    * Updates the authenticated user's avatar to an already-uploaded READY media object.
@@ -386,12 +304,8 @@ public interface AuctionServiceGateway {
    * @return updated profile snapshot
    * @throws ServiceException if ownership, media state, or persistence checks fail
    */
-  default UserProfile updateCurrentUserAvatar(long userId, long avatarMediaId)
-      throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR,
-        "Avatar updates are not supported by this gateway.");
-  }
+  UserProfile updateCurrentUserAvatar(long userId, long avatarMediaId)
+      throws ServiceException;
 
   /**
    * Starts image storage for the authenticated seller.
@@ -401,11 +315,8 @@ public interface AuctionServiceGateway {
    * @return upload identifiers and initial offset
    * @throws ServiceException if authorization or storage initialization fails
    */
-  default MediaUploadSession startMediaUpload(long userId, long expectedSizeBytes)
-      throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR, "Media uploads are not configured.");
-  }
+  MediaUploadSession startMediaUpload(long userId, long expectedSizeBytes)
+      throws ServiceException;
 
   /**
    * Appends a raw upload chunk for the authenticated seller.
@@ -417,11 +328,8 @@ public interface AuctionServiceGateway {
    * @return committed upload progress
    * @throws ServiceException if ownership, offset, or storage validation fails
    */
-  default MediaChunkProgress appendMediaChunk(
-      long userId, String uploadId, long byteOffset, byte[] bytes) throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR, "Media uploads are not configured.");
-  }
+  MediaChunkProgress appendMediaChunk(
+      long userId, String uploadId, long byteOffset, byte[] bytes) throws ServiceException;
 
   /**
    * Completes and verifies an uploaded image.
@@ -431,11 +339,7 @@ public interface AuctionServiceGateway {
    * @return verified media metadata
    * @throws ServiceException if ownership, image validation, or storage fails
    */
-  default CompletedMedia completeMediaUpload(long userId, String uploadId)
-      throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR, "Media uploads are not configured.");
-  }
+  CompletedMedia completeMediaUpload(long userId, String uploadId) throws ServiceException;
 
   /**
    * Retrieves authorized READY media metadata for an item.
@@ -446,11 +350,8 @@ public interface AuctionServiceGateway {
    * @return gallery entries ordered by position
    * @throws ServiceException if the item is invalid, missing, or storage metadata fails
    */
-  default List<GalleryMedia> getItemMediaGallery(
-      long itemId, Long requestingUserId, String requestingRole) throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR, "Media retrieval is not configured.");
-  }
+  List<GalleryMedia> getItemMediaGallery(
+      long itemId, Long requestingUserId, String requestingRole) throws ServiceException;
 
   /**
    * Retrieves one authorized fixed-size chunk from managed media storage.
@@ -462,12 +363,11 @@ public interface AuctionServiceGateway {
    * @return media chunk
    * @throws ServiceException if access or storage validation fails
    */
-  default MediaDownloadChunk downloadMediaChunk(
+  MediaDownloadChunk downloadMediaChunk(
       long mediaId, long offset, Long requestingUserId, String requestingRole)
-      throws ServiceException {
-    throw new ServiceException(
-        AuctionMessage.ERR_INTERNAL_ERROR, "Media retrieval is not configured.");
-  }
+      throws ServiceException;
+
+  // SUPPORTING CLASSES
 
   /** Upload initialization DTO returned by the service gateway. */
   record MediaUploadSession(

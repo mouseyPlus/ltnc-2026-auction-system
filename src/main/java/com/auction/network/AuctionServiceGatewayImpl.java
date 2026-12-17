@@ -379,6 +379,38 @@ public class AuctionServiceGatewayImpl
       long startingPrice,
       String startTimeUtc,
       String endTimeUtc,
+      Long sessionId)
+      throws ServiceException {
+    return createListing(
+        sellerId,
+        submissionId,
+        name,
+        description,
+        category,
+        location,
+        mediaIds,
+        coverMediaId,
+        startingPrice,
+        startTimeUtc,
+        endTimeUtc,
+        sessionId,
+        null,
+        null);
+  }
+
+  @Override
+  public ListingSnapshot createListing(
+      long sellerId,
+      String submissionId,
+      String name,
+      String description,
+      String category,
+      String location,
+      List<Long> mediaIds,
+      long coverMediaId,
+      long startingPrice,
+      String startTimeUtc,
+      String endTimeUtc,
       Long sessionId,
       ItemDetails details,
       ListingContact contact)

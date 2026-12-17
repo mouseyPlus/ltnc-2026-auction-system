@@ -17,6 +17,8 @@ import java.util.Objects;
 /** Định nghĩa các nghiệp vụ cốt lõi quản lý phiên đấu giá và lượt đặt giá. */
 public interface AuctionService {
 
+  // CURRENT TOTAL: 14 METHODS
+
   /**
    * Đặt một lượt trả giá mới cho phiên đấu giá.
    *
@@ -48,9 +50,7 @@ public interface AuctionService {
   void createAuction(Auction auction);
 
   /** Creates an item, its media gallery, and its auction atomically and idempotently. */
-  default ListingResult createListing(long sellerId, ListingCommand command) {
-    throw new UnsupportedOperationException("Atomic listing creation is not supported");
-  }
+  ListingResult createListing(long sellerId, ListingCommand command);
 
   /**
    * Tìm phiên đấu giá theo mã định danh.
@@ -65,9 +65,7 @@ public interface AuctionService {
    *
    * @return danh sách phiên đấu giá; trả về danh sách rỗng nếu chưa có phiên nào
    */
-  default List<Auction> getAllAuctions() {
-    return List.of();
-  }
+  List<Auction> getAllAuctions();
 
   /**
    * Lists every item owned by a seller with its auction history.
@@ -75,47 +73,33 @@ public interface AuctionService {
    * @param ownerId authenticated seller user ID
    * @return owned inventory with zero or more seller-owned auctions per item
    */
-  default List<SellerInventoryItem> listSellerInventory(long ownerId) {
-    throw new UnsupportedOperationException("Seller inventory is not supported");
-  }
+  List<SellerInventoryItem> listSellerInventory(long ownerId);
 
   /** Adds an item to a user's favorites; returns false when it was already saved. */
-  default boolean addFavorite(long userId, long itemId) {
-    throw new UnsupportedOperationException("Favorites are not supported");
-  }
+  boolean addFavorite(long userId, long itemId);
 
   /** Removes an item from a user's favorites; returns false when it was not saved. */
-  default boolean removeFavorite(long userId, long itemId) {
-    throw new UnsupportedOperationException("Favorites are not supported");
-  }
+  boolean removeFavorite(long userId, long itemId);
 
   /** Lists the current items saved by a user, including inactive items. */
-  default List<FavoriteEntry> listFavorites(long userId) {
-    throw new UnsupportedOperationException("Favorites are not supported");
-  }
+  List<FavoriteEntry> listFavorites(long userId);
 
   /** Lists finished auctions won by the supplied authenticated user. */
-  default List<WonLotEntry> listWonLots(long bidderId) {
-    throw new UnsupportedOperationException("Won lots are not supported");
-  }
+  List<WonLotEntry> listWonLots(long bidderId);
 
   /**
    * Returns all persisted auction sessions.
    *
    * @return list of auction sessions, or empty list if none exist
    */
-  default List<SessionDAO.AuctionSession> getAllSessions() {
-    return List.of();
-  }
+  List<SessionDAO.AuctionSession> getAllSessions();
 
   /**
    * Returns the current lot count for each auction session.
    *
    * @return map of {@code sessionId -> currentLots}
    */
-  default Map<Long, Integer> getSessionLotCounts() {
-    return Map.of();
-  }
+  Map<Long, Integer> getSessionLotCounts();
 
   /**
    * Tìm thông tin sản phẩm theo mã định danh.
@@ -123,9 +107,7 @@ public interface AuctionService {
    * @param itemId mã định danh của sản phẩm
    * @return đối tượng {@code Item} tìm thấy, hoặc {@code null} nếu không tồn tại
    */
-  default Item findItem(Long itemId) {
-    return null;
-  }
+  Item findItem(Long itemId);
 
   /**
    * Creates and persists a new item.
@@ -133,9 +115,7 @@ public interface AuctionService {
    * @param item the new item to persist (must have a {@code null} ID)
    * @return the persisted {@link Item} with its generated ID assigned
    */
-  default Item createItem(Item item) {
-    throw new UnsupportedOperationException("createItem is not supported!!!");
-  }
+  Item createItem(Item item);
 
   /**
    * Updates editable fields of an active item owned by the authenticated seller.
@@ -150,9 +130,7 @@ public interface AuctionService {
    * @throws SecurityException if the item belongs to another user
    * @throws ItemConflictException if the item is inactive or tied to auction integrity
    */
-  default Item updateItem(long ownerId, long itemId, ItemUpdate update) {
-    throw new UnsupportedOperationException("updateItem is not supported");
-  }
+  Item updateItem(long ownerId, long itemId, ItemUpdate update);
 
   /**
    * Safely deactivates an active item owned by the authenticated seller.
@@ -167,9 +145,7 @@ public interface AuctionService {
    * @throws SecurityException if the item belongs to another user
    * @throws ItemConflictException if the item is inactive or tied to auction integrity
    */
-  default Item deleteItem(long ownerId, long itemId) {
-    throw new UnsupportedOperationException("deleteItem is not supported");
-  }
+  Item deleteItem(long ownerId, long itemId);
 
   /** Editable fields supplied by a seller product update request. */
   record ItemUpdate(
