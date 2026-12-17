@@ -243,6 +243,16 @@ public class ClientHandler implements Runnable, AutoCloseable {
 
   private void handleAuthenticate(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+
+    // A single TCP connection only accepts ONE authenticated account
+    if (session.isAuthenticated()) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_FORBIDDEN,
+          "This connection is already authenticated."));
+      return;
+    }
+
     String username = requireNonBlankString(payload, "username");
     String password = requireNonBlankString(payload, "password");
 

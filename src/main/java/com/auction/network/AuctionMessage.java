@@ -187,6 +187,11 @@ public final class AuctionMessage {
       String ownerName,
       String ownerEmail,
       String ownerPhone) {
+
+    requireNonBlank(ownerName, "ownerName");
+    requireNonBlank(ownerEmail, "ownerEmail");
+    requireNonBlank(ownerPhone, "ownerPhone");
+
     JsonObject payload = new JsonObject();
     payload.addProperty("name", name);
     payload.addProperty("category", category);
@@ -199,15 +204,9 @@ public final class AuctionMessage {
     if (imagePath != null) {
       payload.addProperty("imagePath", imagePath);
     }
-    if (ownerName != null) {
-      payload.addProperty("ownerName", ownerName);
-    }
-    if (ownerEmail != null) {
-      payload.addProperty("ownerEmail", ownerEmail);
-    }
-    if (ownerPhone != null) {
-      payload.addProperty("ownerPhone", ownerPhone);
-    }
+    payload.addProperty("ownerName", ownerName);
+    payload.addProperty("ownerEmail", ownerEmail);
+    payload.addProperty("ownerPhone", ownerPhone);
 
     return request(MessageType.CREATE_ITEM, requestId, payload);
   }
@@ -238,6 +237,11 @@ public final class AuctionMessage {
       String ownerName,
       String ownerEmail,
       String ownerPhone) {
+
+    requireNonBlank(ownerName, "ownerName");
+    requireNonBlank(ownerEmail, "ownerEmail");
+    requireNonBlank(ownerPhone, "ownerPhone");
+
     JsonObject payload = new JsonObject();
     payload.addProperty("itemId", itemId);
     payload.addProperty("name", name);
@@ -251,15 +255,10 @@ public final class AuctionMessage {
     if (imagePath != null) {
       payload.addProperty("imagePath", imagePath);
     }
-    if (ownerName != null) {
-      payload.addProperty("ownerName", ownerName);
-    }
-    if (ownerEmail != null) {
-      payload.addProperty("ownerEmail", ownerEmail);
-    }
-    if (ownerPhone != null) {
-      payload.addProperty("ownerPhone", ownerPhone);
-    }
+    payload.addProperty("ownerName", ownerName);
+    payload.addProperty("ownerEmail", ownerEmail);
+    payload.addProperty("ownerPhone", ownerPhone);
+
     return request(MessageType.UPDATE_ITEM, requestId, payload);
   }
 
@@ -753,5 +752,11 @@ public final class AuctionMessage {
    */
   public static AuctionMessage disconnect(String requestId) {
     return request(MessageType.DISCONNECT, requestId, new JsonObject());
+  }
+
+  private static void requireNonBlank(String value, String fieldName) {
+    if (value == null || value.isBlank()) {
+      throw new IllegalArgumentException(fieldName + " must not be blank.");
+    }
   }
 }

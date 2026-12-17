@@ -474,6 +474,61 @@ class AuctionNetworkTest {
     assertEquals(List.of("SELLER"), profile.roles());
   }
 
+  /**
+   * A connection that has authenticated as one user cannot authenticate
+   * as another user, while a separate connection can authenticate normally.
+   */
+  @Test
+  void authenticatedConnectionCannotAuthenticateAsAnotherAccount() throws Exception {
+    // 1. Open the first connection and authenticate as account A (Kiet).
+    AuctionClient clientA = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage authA = clientA.sendAndAwait(
+        AuctionMessage.authenticate(clientA.nextRequestId(), "Kiet", "123456"),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUTH_RESULT, authA.getType());
+    assertTrue(authA.getPayload().get("authenticated").getAsBoolean());
+    assertEquals(1L, authA.getPayload().get("userId").getAsLong());
+
+    // 2. Try to authenticate as account B (Hung) on the same connection.
+    AuctionMessage secondAuth = clientA.sendAndAwait(
+        AuctionMessage.authenticate(clientA.nextRequestId(), "Hung", "123456"),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, secondAuth.getType());
+    assertEquals(
+        AuctionMessage.ERR_FORBIDDEN,
+        secondAuth.getPayload().get("code").getAsString());
+
+    // 3. Verify that the first connection still belongs to account A.
+    AuctionMessage profileResponse = clientA.sendAndAwait(
+        AuctionMessage.getCurrentUserProfile(clientA.nextRequestId()),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.USER_PROFILE, profileResponse.getType());
+    assertEquals(1L, profileResponse.getPayload().get("userId").getAsLong());
+    assertEquals("Kiet", profileResponse.getPayload().get("username").getAsString());
+    assertEquals(
+        "kiettt2two",
+        profileResponse.getPayload().get("displayName").getAsString());
+
+    // 4. Open a separate connection and authenticate as account B.
+    AuctionClient clientB = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage authB = clientB.sendAndAwait(
+        AuctionMessage.authenticate(clientB.nextRequestId(), "Hung", "123456"),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUTH_RESULT, authB.getType());
+    assertTrue(authB.getPayload().get("authenticated").getAsBoolean());
+    assertEquals(2L, authB.getPayload().get("userId").getAsLong());
+  }
+
   @Test
   void authenticatedClientCanUpdateOnlyItsOwnProfile() throws Exception {
     AuctionClient client = newClient(new LinkedBlockingQueue<>());
@@ -653,7 +708,7 @@ class AuctionNetworkTest {
         response.getPayload().get("code").getAsString());
   }
 
-  /** CREATE_ITEM requires all three seller contact fields. */
+  /** {@code CREATE_ITEM} requires all three seller contact fields. */
   @Test
   void createItemRejectsMissingOwnerContactInformation() throws Exception {
     AuctionClient seller = newClient(new LinkedBlockingQueue<>());
