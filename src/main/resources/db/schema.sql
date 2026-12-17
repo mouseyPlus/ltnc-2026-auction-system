@@ -38,9 +38,6 @@ CREATE TABLE IF NOT EXISTS ITEMS (
     category TEXT NOT NULL CHECK (category IN ('JEWELRY', 'ART', 'VEHICLE')),
     created_at_utc TEXT NOT NULL,
     is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
-    owner_name TEXT,
-    owner_email TEXT,
-    owner_phone TEXT,
     FOREIGN KEY (owner_id) REFERENCES USERS (user_id) ON DELETE RESTRICT
 );
 
