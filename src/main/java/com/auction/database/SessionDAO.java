@@ -6,6 +6,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -119,6 +120,65 @@ public class SessionDAO {
             : Optional.empty();
       }
     }
+  }
+
+  /**
+   * Seeds default open auction sessions for each category when the table is empty.
+   *
+   * @return number of sessions inserted (0 if sessions already exist)
+   * @throws SQLException if checking or inserting sessions fails
+   */
+  public int seedDefaultSessionsIfEmpty() throws SQLException {
+    try (Connection connection = connectionProvider.getConnection();
+         Statement countStmt = connection.createStatement();
+         ResultSet countRs = countStmt.executeQuery("SELECT COUNT(*) FROM AUCTION_SESSIONS")) {
+      if (countRs.next() && countRs.getInt(1) > 0) {
+        return 0;
+      }
+    }
+
+    Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+    Instant deadline = now.plus(2, ChronoUnit.DAYS);
+    Instant start = now.plus(3, ChronoUnit.DAYS);
+    Instant end = now.plus(5, ChronoUnit.DAYS);
+    List<AuctionSession> defaults = List.of(
+        new AuctionSession(
+            null,
+            "Fine Art Showcase",
+            "Curated paintings, prints, and sculptures",
+            "ART",
+            start,
+            end,
+            deadline,
+            15,
+            "OPEN",
+            now),
+        new AuctionSession(
+            null,
+            "Luxury Jewelry & Watches",
+            "Certified fine jewelry and timepieces",
+            "JEWELRY",
+            start,
+            end,
+            deadline,
+            15,
+            "OPEN",
+            now),
+        new AuctionSession(
+            null,
+            "Collector Vehicles Auction",
+            "Classic and luxury automobiles",
+            "VEHICLE",
+            start,
+            end,
+            deadline,
+            15,
+            "OPEN",
+            now));
+    for (AuctionSession session : defaults) {
+      createSession(session);
+    }
+    return defaults.size();
   }
 
   /**

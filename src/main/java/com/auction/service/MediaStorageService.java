@@ -808,12 +808,14 @@ public final class MediaStorageService implements AutoCloseable {
     try {
       deleteExpiredFile(stagingPath(expired.uploadId()), expired.uploadId(), issues);
     } catch (IOException unsafePath) {
-      issues.add(new RecoveryIssue(expired.uploadId(), "Expired staging path could not be resolved"));
+      issues.add(
+          new RecoveryIssue(expired.uploadId(), "Expired staging path could not be resolved"));
     }
     try {
       deleteExpiredFile(objectPath(expired.storageKey()), expired.uploadId(), issues);
     } catch (IOException unsafePath) {
-      issues.add(new RecoveryIssue(expired.uploadId(), "Expired object path could not be resolved"));
+      issues.add(
+          new RecoveryIssue(expired.uploadId(), "Expired object path could not be resolved"));
     }
     return true;
   }
@@ -1215,6 +1217,7 @@ public final class MediaStorageService implements AutoCloseable {
 
   /** Indicates that an upload identifier is valid but has no corresponding media row. */
   public static final class UnknownMediaUploadException extends IllegalArgumentException {
+    /** Creates an unknown media upload exception. */
     public UnknownMediaUploadException() {
       super("Media upload does not exist");
     }
@@ -1222,6 +1225,7 @@ public final class MediaStorageService implements AutoCloseable {
 
   /** Indicates that media does not exist or is not visible to the requesting client. */
   public static final class UnknownMediaException extends IllegalArgumentException {
+    /** Creates an unknown media exception. */
     public UnknownMediaException() {
       super("Media was not found");
     }
@@ -1229,6 +1233,7 @@ public final class MediaStorageService implements AutoCloseable {
 
   /** Indicates that an exact chunk retry conflicts with its stored receipt. */
   public static final class MediaUploadConflictException extends IllegalArgumentException {
+    /** Creates a media upload conflict exception. */
     public MediaUploadConflictException(String message) {
       super(message);
     }
@@ -1236,6 +1241,7 @@ public final class MediaStorageService implements AutoCloseable {
 
   /** Indicates that a pending upload has passed its server-assigned expiry time. */
   public static final class ExpiredMediaUploadException extends IllegalStateException {
+    /** Creates an expired media upload exception. */
     public ExpiredMediaUploadException() {
       super("Media upload has expired");
     }
@@ -1243,10 +1249,12 @@ public final class MediaStorageService implements AutoCloseable {
 
   /** Indicates that uploaded bytes are not a valid supported image. */
   public static final class InvalidImageException extends IOException {
+    /** Creates an invalid image exception. */
     public InvalidImageException(String message) {
       super(message);
     }
 
+    /** Creates an invalid image exception with a cause. */
     public InvalidImageException(String message, Throwable cause) {
       super(message, cause);
     }
@@ -1290,6 +1298,7 @@ public final class MediaStorageService implements AutoCloseable {
       int orphanStagingFilesDeleted,
       int orphanObjectFilesDeleted,
       List<RecoveryIssue> issues) {
+    /** Defensively copies recovery issues. */
     public CleanupReport {
       issues = List.copyOf(issues);
     }

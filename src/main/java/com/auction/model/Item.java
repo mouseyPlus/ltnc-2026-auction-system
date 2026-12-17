@@ -33,6 +33,9 @@ public abstract class Item {
   protected String description;
   protected String location;
   protected String imagePath;
+  protected String ownerName;
+  protected String ownerEmail;
+  protected String ownerPhone;
   protected ItemType category;
   protected Instant createdAtUtc;
   protected boolean isActive;
@@ -136,6 +139,18 @@ public abstract class Item {
     return imagePath;
   }
 
+  public String getOwnerName() {
+    return ownerName;
+  }
+
+  public String getOwnerEmail() {
+    return ownerEmail;
+  }
+
+  public String getOwnerPhone() {
+    return ownerPhone;
+  }
+
   public ItemType getCategory() {
     return category;
   }
@@ -189,6 +204,18 @@ public abstract class Item {
 
   public void setImagePath(String imagePath) {
     this.imagePath = imagePath;
+  }
+
+  public void setOwnerName(String ownerName) {
+    this.ownerName = ownerName;
+  }
+
+  public void setOwnerEmail(String ownerEmail) {
+    this.ownerEmail = ownerEmail;
+  }
+
+  public void setOwnerPhone(String ownerPhone) {
+    this.ownerPhone = ownerPhone;
   }
 
   public void setCategory(ItemType category) {

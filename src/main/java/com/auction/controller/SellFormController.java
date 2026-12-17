@@ -1,9 +1,18 @@
 package com.auction.controller;
 
+import com.auction.model.ItemDetails;
+import com.auction.model.ListingContact;
+import com.auction.network.AuctionServiceGateway;
+import com.auction.ui.model.AuctionSession;
 import com.auction.ui.navigation.NavigationManager;
+import com.auction.ui.service.SocketAuctionService;
 import com.auction.ui.session.UserSession;
+import java.io.File;
 import java.io.IOException;
+import java.util.List;
+import java.util.UUID;
 import javafx.application.Platform;
+import javafx.concurrent.Task;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
@@ -63,6 +72,7 @@ public class SellFormController {
 
   private Parent reviewContent;
   private SellReviewController reviewController;
+  private String pendingSubmissionId;
 
   @FXML
   private void initialize() throws IOException {
@@ -193,15 +203,116 @@ public class SellFormController {
           return;
         }
 
-        showInformation(
-            "Validation successful. "
-                + "Actual submission is not available yet.");
+        submitListing();
       }
 
       default -> {
         // Additional steps will be implemented later.
       }
     }
+  }
+
+  private void submitListing() {
+    AuctionSession session = sellAuctionController.getSelectedSession();
+    if (session == null) {
+      showWarning("Please select an auction session.");
+      return;
+    }
+
+    String category = switch (sellTypeController.getCategory()) {
+      case "Art" -> "ART";
+      case "Jewelry" -> "JEWELRY";
+      case "Vehicles" -> "VEHICLE";
+      default -> "";
+    };
+    if (category.isEmpty()) {
+      showWarning("Please select an item category.");
+      return;
+    }
+
+    if (pendingSubmissionId == null) {
+      pendingSubmissionId = UUID.randomUUID().toString();
+    }
+    String submissionId = pendingSubmissionId;
+
+    String itemName = sellDetailsController.getItemName();
+    String description = sellDetailsController.getDescription();
+    String location = sellDetailsController.getLocation();
+    List<File> photos = sellDetailsController.getUploadedPhotos();
+    File coverPhoto = sellDetailsController.getCoverPhoto();
+    long startingPrice = sellDetailsController.getStartingPrice();
+
+    ItemDetails details = new ItemDetails(
+        blankToNull(sellTypeController.getCategoryDetail()),
+        blankToNull(sellDetailsController.getSignature()),
+        blankToNull(sellDetailsController.getProvenance()),
+        blankToNull(sellDetailsController.getCondition()));
+    ListingContact contact = new ListingContact(
+        reviewController.getFullName(),
+        reviewController.getEmail(),
+        reviewController.getCountryCode(),
+        reviewController.getPhone());
+
+    setSubmitting(true);
+    Task<AuctionServiceGateway.ListingSnapshot> task = new Task<>() {
+      @Override
+      protected AuctionServiceGateway.ListingSnapshot call() throws Exception {
+        return SocketAuctionService.submitListing(
+            submissionId,
+            itemName,
+            blankToNull(description),
+            category,
+            blankToNull(location),
+            photos,
+            coverPhoto,
+            startingPrice,
+            session.startTimeUtc(),
+            session.endTimeUtc(),
+            session.id(),
+            details,
+            contact);
+      }
+    };
+
+    task.setOnSucceeded(event -> {
+      setSubmitting(false);
+      pendingSubmissionId = null;
+      AuctionServiceGateway.ListingSnapshot result = task.getValue();
+      showInformation(
+          "Listing submitted successfully! Auction #" + result.auction().auctionId());
+      try {
+        NavigationManager.navigate("sell.fxml", "Online Auction - Sell");
+      } catch (IOException navigationFailure) {
+        showWarning("Submitted, but unable to return to Sell page.");
+      }
+    });
+
+    task.setOnFailed(event -> {
+      setSubmitting(false);
+      Throwable failure = task.getException();
+      String message = failure == null || failure.getMessage() == null
+          ? "Unable to submit listing."
+          : failure.getMessage();
+      showWarning(message);
+    });
+
+    Thread worker = new Thread(task, "sell-listing-submit");
+    worker.setDaemon(true);
+    worker.start();
+  }
+
+  private void setSubmitting(boolean submitting) {
+    continueButton.setDisable(submitting);
+    backButton.setDisable(submitting || currentStep == 1);
+    continueButton.setText(
+        submitting ? "SUBMITTING..." : (currentStep == 4 ? "SUBMIT LOT" : "CONTINUE →"));
+  }
+
+  private static String blankToNull(String value) {
+    if (value == null || value.isBlank()) {
+      return null;
+    }
+    return value.trim();
   }
 
   private void handleBack() {

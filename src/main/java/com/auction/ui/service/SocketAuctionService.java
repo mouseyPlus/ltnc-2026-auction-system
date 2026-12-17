@@ -1,6 +1,8 @@
 package com.auction.ui.service;
 
 import com.auction.enums.AuctionStatus;
+import com.auction.model.ItemDetails;
+import com.auction.model.ListingContact;
 import com.auction.network.AuctionClient;
 import com.auction.network.AuctionMessage;
 import com.auction.network.AuctionServiceGateway;
@@ -10,7 +12,9 @@ import com.auction.ui.model.AuctionSession;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -261,6 +265,106 @@ public class SocketAuctionService {
   }
 
   /**
+   * Uploads gallery images and submits an atomic listing through the shared socket connection.
+   *
+   * @return persisted listing snapshot
+   * @throws IOException if file reading, upload, or listing creation fails
+   * @throws InterruptedException if interrupted while waiting
+   * @throws TimeoutException if any upload or listing request times out
+   */
+  public static AuctionServiceGateway.ListingSnapshot submitListing(
+      String submissionId,
+      String name,
+      String description,
+      String category,
+      String location,
+      List<File> photos,
+      File coverPhoto,
+      long startingPrice,
+      Instant startTimeUtc,
+      Instant endTimeUtc,
+      Long sessionId,
+      ItemDetails details,
+      ListingContact contact)
+      throws IOException, InterruptedException, TimeoutException {
+    return submitListing(
+        SocketClientManager.getClient(),
+        submissionId,
+        name,
+        description,
+        category,
+        location,
+        photos,
+        coverPhoto,
+        startingPrice,
+        startTimeUtc,
+        endTimeUtc,
+        sessionId,
+        details,
+        contact);
+  }
+
+  /**
+   * Uploads gallery images and submits an atomic listing through a specific {@link AuctionClient}.
+   *
+   * @return persisted listing snapshot
+   * @throws IOException if file reading, upload, or listing creation fails
+   * @throws InterruptedException if interrupted while waiting
+   * @throws TimeoutException if any upload or listing request times out
+   */
+  public static AuctionServiceGateway.ListingSnapshot submitListing(
+      AuctionClient client,
+      String submissionId,
+      String name,
+      String description,
+      String category,
+      String location,
+      List<File> photos,
+      File coverPhoto,
+      long startingPrice,
+      Instant startTimeUtc,
+      Instant endTimeUtc,
+      Long sessionId,
+      ItemDetails details,
+      ListingContact contact)
+      throws IOException, InterruptedException, TimeoutException {
+    Objects.requireNonNull(client, "client");
+    Objects.requireNonNull(photos, "photos");
+    if (photos.isEmpty()) {
+      throw new IllegalArgumentException("At least one photo is required.");
+    }
+
+    List<Long> mediaIds = new ArrayList<>(photos.size());
+    Long coverMediaId = null;
+    for (File photo : photos) {
+      byte[] imageBytes = Files.readAllBytes(photo.toPath());
+      AuctionClient.CompletedMedia completed = client.uploadMedia(imageBytes);
+      mediaIds.add(completed.mediaId());
+      if (photo.equals(coverPhoto) && coverMediaId == null) {
+        coverMediaId = completed.mediaId();
+      }
+    }
+    if (coverMediaId == null) {
+      coverMediaId = mediaIds.get(0);
+    }
+
+    return client.createListing(
+        submissionId,
+        name,
+        description,
+        category,
+        location,
+        mediaIds,
+        coverMediaId,
+        startingPrice,
+        startTimeUtc,
+        endTimeUtc,
+        sessionId,
+        details,
+        contact);
+  }
+
+  /**
    * Fetches the authenticated user's profile using the shared socket connection.
    *
    * @return user profile snapshot with user ID, username, display name, email, phone, and roles
@@ -369,6 +473,145 @@ public class SocketAuctionService {
     AuctionMessage response =
         client.sendAndAwait(request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     validateResponse(response, MessageType.CHANGE_PASSWORD_RESULT, "CHANGE_PASSWORD");
+  }
+
+  /**
+   * Fetches the authenticated seller's inventory and auction history using the shared client.
+   *
+   * @return owned items and their associated auctions
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static List<AuctionClient.MySellingItem> listMySelling()
+      throws IOException, InterruptedException, TimeoutException {
+    return listMySelling(SocketClientManager.getClient());
+  }
+
+  /**
+   * Fetches the authenticated seller's inventory and auction history via a specific client.
+   *
+   * @param client connected and authenticated auction client
+   * @return owned items and their associated auctions
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static List<AuctionClient.MySellingItem> listMySelling(AuctionClient client)
+      throws IOException, InterruptedException, TimeoutException {
+    return Objects.requireNonNull(client, "client").listMySelling();
+  }
+
+  /**
+   * Adds an item to the authenticated user's favorites using the shared socket connection.
+   *
+   * @param itemId persisted item ID to favorite
+   * @return {@code true} if newly added, {@code false} if already favorited
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static boolean addFavorite(long itemId)
+      throws IOException, InterruptedException, TimeoutException {
+    return addFavorite(SocketClientManager.getClient(), itemId);
+  }
+
+  /**
+   * Adds an item to the authenticated user's favorites through a specific {@link AuctionClient}.
+   *
+   * @param client connected and authenticated auction client
+   * @param itemId persisted item ID to favorite
+   * @return {@code true} if newly added, {@code false} if already favorited
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static boolean addFavorite(AuctionClient client, long itemId)
+      throws IOException, InterruptedException, TimeoutException {
+    return Objects.requireNonNull(client, "client").addFavorite(itemId);
+  }
+
+  /**
+   * Removes an item from the authenticated user's favorites using the shared socket connection.
+   *
+   * @param itemId persisted item ID to remove
+   * @return {@code true} if removed, {@code false} if it was not favorited
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static boolean removeFavorite(long itemId)
+      throws IOException, InterruptedException, TimeoutException {
+    return removeFavorite(SocketClientManager.getClient(), itemId);
+  }
+
+  /**
+   * Removes an item from the authenticated user's favorites via a specific {@link AuctionClient}.
+   *
+   * @param client connected and authenticated auction client
+   * @param itemId persisted item ID to remove
+   * @return {@code true} if removed, {@code false} if it was not favorited
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static boolean removeFavorite(AuctionClient client, long itemId)
+      throws IOException, InterruptedException, TimeoutException {
+    return Objects.requireNonNull(client, "client").removeFavorite(itemId);
+  }
+
+  /**
+   * Fetches the authenticated user's favorite items using the shared socket connection.
+   *
+   * @return saved favorite items
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static List<AuctionClient.MyFavoriteItem> listMyFavorites()
+      throws IOException, InterruptedException, TimeoutException {
+    return listMyFavorites(SocketClientManager.getClient());
+  }
+
+  /**
+   * Fetches the authenticated user's favorite items through a specific {@link AuctionClient}.
+   *
+   * @param client connected and authenticated auction client
+   * @return saved favorite items
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static List<AuctionClient.MyFavoriteItem> listMyFavorites(AuctionClient client)
+      throws IOException, InterruptedException, TimeoutException {
+    return Objects.requireNonNull(client, "client").listMyFavorites();
+  }
+
+  /**
+   * Fetches the authenticated user's won lots (shopping cart) using the shared socket connection.
+   *
+   * @return finished auctions won by the authenticated user
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static List<AuctionClient.MyWonLot> listMyWonLots()
+      throws IOException, InterruptedException, TimeoutException {
+    return listMyWonLots(SocketClientManager.getClient());
+  }
+
+  /**
+   * Fetches the authenticated user's won lots (shopping cart) via a specific {@link AuctionClient}.
+   *
+   * @param client connected and authenticated auction client
+   * @return finished auctions won by the authenticated user
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static List<AuctionClient.MyWonLot> listMyWonLots(AuctionClient client)
+      throws IOException, InterruptedException, TimeoutException {
+    return Objects.requireNonNull(client, "client").listMyWonLots();
   }
 
   // --- HELPERS ---

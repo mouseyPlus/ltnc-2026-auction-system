@@ -11,11 +11,15 @@ import com.auction.database.ConnectionProvider;
 import com.auction.database.DatabaseInitializer;
 import com.auction.database.FavoriteDAO;
 import com.auction.database.ItemDAO;
+import com.auction.database.ItemDetailsDAO;
 import com.auction.database.ItemMediaDAO;
+import com.auction.database.ListingContactDAO;
 import com.auction.database.ListingSubmissionDAO;
 import com.auction.database.MediaDAO;
 import com.auction.database.SessionDAO;
 import com.auction.database.UserDAO;
+import com.auction.model.ItemDetails;
+import com.auction.model.ListingContact;
 import com.auction.enums.Role;
 import com.auction.model.User;
 import com.auction.service.AuctionScheduler;
@@ -30,12 +34,14 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
@@ -139,10 +145,16 @@ class MediaUploadNetworkTest {
     assertEquals("READY", stored.state());
     assertEquals("image/png", completed.contentType());
     assertEquals(image.length, completed.sizeBytes());
+    assertEquals(sha256(image), completed.sha256());
     assertTrue(Files.isRegularFile(finalObject));
     assertTrue(java.util.Arrays.equals(image, Files.readAllBytes(finalObject)));
     assertFalse(Files.exists(
         storageRoot.resolve("staging").resolve(completed.uploadId() + ".part")));
+  }
+
+  private static String sha256(byte[] bytes) throws Exception {
+    return HexFormat.of().formatHex(
+        MessageDigest.getInstance("SHA-256").digest(bytes));
   }
 
   @Test
@@ -277,6 +289,46 @@ class MediaUploadNetworkTest {
         assertTrue(row.next());
         assertEquals("RUNNING", row.getString(1));
       }
+    }
+  }
+
+  @Test
+  void createListingPersistsItemDetailsAndSellerContactOverSocket() throws Exception {
+    AuctionClient seller = newClient();
+    authenticate(seller, "seller-one");
+    AuctionClient.CompletedMedia cover = seller.uploadMedia(pngImage(38, 38));
+    AuctionClient.CompletedMedia second = seller.uploadMedia(pngImage(39, 39));
+    AuctionClient.CompletedMedia third = seller.uploadMedia(pngImage(40, 40));
+    Instant start = Instant.now().plusSeconds(3_600);
+    Instant end = start.plusSeconds(3_600);
+    ItemDetails details = new ItemDetails("Le Pho", "SIGNED", "Private collection", "Excellent");
+    ListingContact contact =
+        new ListingContact("Tran Thi B", "seller@example.com", "+84", "0912345678");
+
+    AuctionServiceGateway.ListingSnapshot listing = seller.createListing(
+        UUID.randomUUID().toString(),
+        "Silk Painting",
+        "Framed silk painting",
+        "ART",
+        "Ho Chi Minh City",
+        List.of(cover.mediaId(), second.mediaId(), third.mediaId()),
+        cover.mediaId(),
+        2_000_000L,
+        start,
+        end,
+        null,
+        details,
+        contact);
+
+    ItemDetailsDAO detailsDao = new ItemDetailsDAO();
+    ListingContactDAO contactDao = new ListingContactDAO();
+    try (Connection connection = provider.getConnection()) {
+      assertEquals(
+          details,
+          detailsDao.findByItemId(connection, listing.item().itemId()).orElseThrow());
+      assertEquals(
+          contact,
+          contactDao.findByAuctionId(connection, listing.auction().auctionId()).orElseThrow());
     }
   }
 

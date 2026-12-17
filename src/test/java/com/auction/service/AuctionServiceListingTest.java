@@ -10,11 +10,15 @@ import com.auction.database.ConnectionProvider;
 import com.auction.database.DatabaseInitializer;
 import com.auction.database.FavoriteDAO;
 import com.auction.database.ItemDAO;
+import com.auction.database.ItemDetailsDAO;
 import com.auction.database.ItemMediaDAO;
+import com.auction.database.ListingContactDAO;
 import com.auction.database.ListingSubmissionDAO;
 import com.auction.database.MediaDAO;
 import com.auction.database.SessionDAO;
 import com.auction.enums.ItemType;
+import com.auction.model.ItemDetails;
+import com.auction.model.ListingContact;
 import com.auction.model.Item;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -240,6 +244,68 @@ class AuctionServiceListingTest {
     assertEquals(1, count("ITEMS"));
     assertEquals(1, count("AUCTIONS"));
     assertEquals(1, count("LISTING_SUBMISSIONS"));
+  }
+
+  @Test
+  void persistsItemDetailsAndListingContactAtomicallyWithNormalization() throws Exception {
+    AuctionServiceImplement service = createService(FailurePoint.NONE);
+    List<Long> mediaIds = createReadyMedia(1, 3);
+    Instant start = Instant.now().plusSeconds(3_600);
+    Instant end = start.plusSeconds(3_600);
+    String submissionId = "00000000-0000-0000-0000-000000000009";
+
+    AuctionService.ListingResult result = service.createListing(
+        1,
+        new AuctionService.ListingCommand(
+            submissionId,
+            "Signed Artwork",
+            "Oil on canvas",
+            ItemType.ART,
+            "Hanoi",
+            mediaIds,
+            mediaIds.get(0),
+            500_000L,
+            start,
+            end,
+            null,
+            new ItemDetails("  Artist Name  ", "Not sure", "  Estate  ", "  Mint  "),
+            new ListingContact("  Nguyen Van A  ", "seller@example.com", "+84", "0901234567")));
+
+    ItemDetailsDAO detailsDao = new ItemDetailsDAO();
+    ListingContactDAO contactDao = new ListingContactDAO();
+    ItemDAO itemDao = new ItemDAO(provider);
+    try (Connection connection = provider.getConnection()) {
+      assertEquals(
+          new ItemDetails("Artist Name", "NOT_SURE", "Estate", "Mint"),
+          detailsDao.findByItemId(connection, result.item().getId()).orElseThrow());
+      assertEquals(
+          new ListingContact("Nguyen Van A", "seller@example.com", "+84", "0901234567"),
+          contactDao.findByAuctionId(connection, result.auction().getId()).orElseThrow());
+      Item persistedItem =
+          itemDao.findById(connection, result.item().getId()).orElseThrow();
+      assertEquals("Nguyen Van A", persistedItem.getOwnerName());
+      assertEquals("seller@example.com", persistedItem.getOwnerEmail());
+      assertEquals("0901234567", persistedItem.getOwnerPhone());
+    }
+
+    assertThrows(
+        AuctionService.ListingConflictException.class,
+        () -> service.createListing(
+            1,
+            new AuctionService.ListingCommand(
+                submissionId,
+                "Signed Artwork",
+                "Oil on canvas",
+                ItemType.ART,
+                "Hanoi",
+                mediaIds,
+                mediaIds.get(0),
+                500_000L,
+                start,
+                end,
+                null,
+                new ItemDetails("Different Artist", "SIGNED", "Estate", "Mint"),
+                new ListingContact("Nguyen Van A", "seller@example.com", "+84", "0901234567"))));
   }
 
   private AuctionServiceImplement createService(FailurePoint failurePoint) {

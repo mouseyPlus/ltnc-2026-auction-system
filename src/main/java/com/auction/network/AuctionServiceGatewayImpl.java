@@ -11,6 +11,8 @@ import com.auction.factory.ItemFactory;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
 import com.auction.model.Item;
+import com.auction.model.ItemDetails;
+import com.auction.model.ListingContact;
 import com.auction.model.User;
 import com.auction.service.AuctionScheduler;
 import com.auction.service.AuctionService;
@@ -154,6 +156,22 @@ public class AuctionServiceGatewayImpl
       String location,
       String imagePath)
       throws ServiceException {
+    return createItem(
+        ownerId, name, description, category, location, imagePath, null, null, null);
+  }
+
+  @Override
+  public ItemSnapshot createItem(
+      long ownerId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath,
+      String ownerName,
+      String ownerEmail,
+      String ownerPhone)
+      throws ServiceException {
 
     if (ownerId <= 0) {
       throw new ServiceException(
@@ -178,6 +196,9 @@ public class AuctionServiceGatewayImpl
           true,
           normalizeOptional(location),
           normalizeOptional(imagePath));
+      item.setOwnerName(normalizeOptional(ownerName));
+      item.setOwnerEmail(normalizeOptional(ownerEmail));
+      item.setOwnerPhone(normalizeOptional(ownerPhone));
       Item created = auctionService.createItem(item);
       return toItemSnapshot(created);
     } catch (IllegalArgumentException e) {
@@ -269,7 +290,9 @@ public class AuctionServiceGatewayImpl
       long startingPrice,
       String startTimeUtc,
       String endTimeUtc,
-      Long sessionId)
+      Long sessionId,
+      ItemDetails details,
+      ListingContact contact)
       throws ServiceException {
     if (sellerId <= 0) {
       throw new ServiceException(
@@ -302,7 +325,9 @@ public class AuctionServiceGatewayImpl
               startingPrice,
               startTime,
               endTime,
-              sessionId));
+              sessionId,
+              details,
+              contact));
       synchronizeCommittedListing(result.auction());
       return new ListingSnapshot(
           result.submissionId(),
@@ -971,6 +996,9 @@ public class AuctionServiceGatewayImpl
         item.getCategory().name(),
         item.getLocation(),
         item.getImagePath(),
+        item.getOwnerName(),
+        item.getOwnerEmail(),
+        item.getOwnerPhone(),
         item.getCreatedAtUtc().toString(),
         item.isActive());
   }

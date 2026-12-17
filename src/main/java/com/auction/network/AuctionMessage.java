@@ -1,5 +1,7 @@
 package com.auction.network;
 
+import com.auction.model.ItemDetails;
+import com.auction.model.ListingContact;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.Base64;
@@ -224,6 +226,39 @@ public final class AuctionMessage {
       String startTimeUtc,
       String endTimeUtc,
       Long sessionId) {
+    return createListing(
+        requestId,
+        submissionId,
+        name,
+        description,
+        category,
+        location,
+        mediaIds,
+        coverMediaId,
+        startingPrice,
+        startTimeUtc,
+        endTimeUtc,
+        sessionId,
+        null,
+        null);
+  }
+
+  /** Creates an atomic listing request with optional item details and seller contact. */
+  public static AuctionMessage createListing(
+      String requestId,
+      String submissionId,
+      String name,
+      String description,
+      String category,
+      String location,
+      List<Long> mediaIds,
+      long coverMediaId,
+      long startingPrice,
+      String startTimeUtc,
+      String endTimeUtc,
+      Long sessionId,
+      ItemDetails details,
+      ListingContact contact) {
     JsonObject payload = new JsonObject();
     payload.addProperty("submissionId", submissionId);
     payload.addProperty("name", name);
@@ -245,6 +280,30 @@ public final class AuctionMessage {
     payload.addProperty("endTimeUtc", endTimeUtc);
     if (sessionId != null) {
       payload.addProperty("sessionId", sessionId);
+    }
+    if (details != null) {
+      JsonObject detailsJson = new JsonObject();
+      if (details.categoryDetail() != null) {
+        detailsJson.addProperty("categoryDetail", details.categoryDetail());
+      }
+      if (details.signature() != null) {
+        detailsJson.addProperty("signature", details.signature());
+      }
+      if (details.provenance() != null) {
+        detailsJson.addProperty("provenance", details.provenance());
+      }
+      if (details.condition() != null) {
+        detailsJson.addProperty("condition", details.condition());
+      }
+      payload.add("details", detailsJson);
+    }
+    if (contact != null) {
+      JsonObject contactJson = new JsonObject();
+      contactJson.addProperty("fullName", contact.fullName());
+      contactJson.addProperty("email", contact.email());
+      contactJson.addProperty("countryCode", contact.countryCode());
+      contactJson.addProperty("phone", contact.phone());
+      payload.add("contact", contactJson);
     }
     return request(MessageType.CREATE_LISTING, requestId, payload);
   }

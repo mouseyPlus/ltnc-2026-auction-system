@@ -5,6 +5,8 @@ import com.auction.enums.ItemType;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
 import com.auction.model.Item;
+import com.auction.model.ItemDetails;
+import com.auction.model.ListingContact;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -147,11 +149,42 @@ public interface AuctionService {
       long startingPrice,
       Instant startTimeUtc,
       Instant endTimeUtc,
-      Long sessionId) {
+      Long sessionId,
+      ItemDetails details,
+      ListingContact contact) {
     public ListingCommand {
       mediaIds = mediaIds == null
           ? null
           : Collections.unmodifiableList(new ArrayList<>(mediaIds));
+    }
+
+    /** Creates a listing command without optional item details or contact. */
+    public ListingCommand(
+        String submissionId,
+        String name,
+        String description,
+        ItemType category,
+        String location,
+        List<Long> mediaIds,
+        long coverMediaId,
+        long startingPrice,
+        Instant startTimeUtc,
+        Instant endTimeUtc,
+        Long sessionId) {
+      this(
+          submissionId,
+          name,
+          description,
+          category,
+          location,
+          mediaIds,
+          coverMediaId,
+          startingPrice,
+          startTimeUtc,
+          endTimeUtc,
+          sessionId,
+          null,
+          null);
     }
   }
 

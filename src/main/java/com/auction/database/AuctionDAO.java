@@ -510,6 +510,7 @@ public class AuctionDAO {
 
   /** One finished auction, its current item, and the bid selected as its winner. */
   public record WonLot(Auction auction, Item item, Bid winningBid) {
+    /** Validates non-null components. */
     public WonLot {
       Objects.requireNonNull(auction, "auction");
       Objects.requireNonNull(item, "item");

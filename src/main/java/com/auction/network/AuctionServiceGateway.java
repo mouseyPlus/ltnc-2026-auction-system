@@ -1,5 +1,7 @@
 package com.auction.network;
 
+import com.auction.model.ItemDetails;
+import com.auction.model.ListingContact;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.List;
@@ -130,6 +132,40 @@ public interface AuctionServiceGateway {
       String startTimeUtc,
       String endTimeUtc,
       Long sessionId)
+      throws ServiceException {
+    return createListing(
+        sellerId,
+        submissionId,
+        name,
+        description,
+        category,
+        location,
+        mediaIds,
+        coverMediaId,
+        startingPrice,
+        startTimeUtc,
+        endTimeUtc,
+        sessionId,
+        null,
+        null);
+  }
+
+  /** Creates an item, optional details, gallery, auction, and contact atomically. */
+  default ListingSnapshot createListing(
+      long sellerId,
+      String submissionId,
+      String name,
+      String description,
+      String category,
+      String location,
+      List<Long> mediaIds,
+      long coverMediaId,
+      long startingPrice,
+      String startTimeUtc,
+      String endTimeUtc,
+      Long sessionId,
+      ItemDetails details,
+      ListingContact contact)
       throws ServiceException {
     throw new ServiceException(
         AuctionMessage.ERR_INTERNAL_ERROR, "Atomic listing creation is not supported.");
