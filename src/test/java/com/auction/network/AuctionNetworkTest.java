@@ -1382,6 +1382,8 @@ class AuctionNetworkTest {
 
     assertEquals(100_000L, payload.get("startingPrice").getAsLong());
     assertEquals(100_000L, payload.get("currentPrice").getAsLong());
+    assertTrue(payload.has("minimumNextBid"));
+    assertEquals(110_000L, payload.get("minimumNextBid").getAsLong());
     assertEquals("OPEN", payload.get("status").getAsString());
     assertEquals(0, payload.get("bidCount").getAsInt());
 
@@ -1391,6 +1393,55 @@ class AuctionNetworkTest {
     assertFalse(payload.has("ownerName"));
     assertFalse(payload.has("ownerEmail"));
     assertFalse(payload.has("ownerPhone"));
+  }
+
+  /** Minimum next bid must be null when adding the increment overflows long. */
+  @Test
+  void guestPublicLotDetailReturnsNullMinimumNextBidOnLongOverflow()
+      throws Exception {
+    AuctionClient seller = authenticatedClient("Kiet");
+
+    AuctionServiceGateway.ItemSnapshot item = SocketAuctionService.createItem(
+        seller,
+        "Overflow test item",
+        "Item used to test minimum next bid overflow",
+        "Art",
+        "Hanoi",
+        null,
+        "Private Seller",
+        "private.seller@example.com",
+        "0901111111");
+
+    AuctionMessage created = seller.sendAndAwait(
+        AuctionMessage.createAuction(
+            seller.nextRequestId(),
+            item.itemId(),
+            Long.MAX_VALUE,
+            Instant.now().plusSeconds(300).toString(),
+            Instant.now().plusSeconds(3600).toString()),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUCTION_CREATED, created.getType());
+
+    long auctionId = created.getPayload().get("auctionId").getAsLong();
+
+    AuctionClient guest = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage response = guest.sendAndAwait(
+        AuctionMessage.getPublicLotDetail(guest.nextRequestId(), auctionId),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.PUBLIC_LOT_DETAIL, response.getType());
+
+    JsonObject payload = response.getPayload();
+
+    assertEquals(Long.MAX_VALUE, payload.get("currentPrice").getAsLong());
+    assertTrue(payload.has("minimumNextBid"));
+    assertTrue(
+        payload.get("minimumNextBid").isJsonNull(),
+        "minimumNextBid must be JSON null when long addition overflows");
   }
 
   /** Guest receives NOT_FOUND for a lot that does not exist. */
@@ -2426,6 +2477,15 @@ class AuctionNetworkTest {
             "Public lot was not found");
       }
 
+      Long minimumNextBid;
+      try {
+        minimumNextBid = Math.addExact(
+            auction.currentPrice,
+            MIN_INCREMENT);
+      } catch (ArithmeticException e) {
+        minimumNextBid = null;
+      }
+
       return new PublicLotDetail(
           auction.auctionId,
           auction.itemId,
@@ -2440,9 +2500,9 @@ class AuctionNetworkTest {
           auction.startTimeUtc,
           auction.endTimeUtc,
           auction.bidCount,
-          auction.sessionId);
+          auction.sessionId,
+          minimumNextBid);
     }
-
 
     @Override
     public List<BidHistoryEntry> getBidHistory(long auctionId) throws ServiceException {

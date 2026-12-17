@@ -565,10 +565,16 @@ public class AuctionServiceGatewayImpl
     }
 
     Bid highestBid = auctionService.getHighestBid(auction);
-
     long currentPrice = highestBid == null
         ? auction.getStartingPrice()
         : highestBid.getAmount();
+    long increment = auctionService.calculateMinimumIncrement(auction);
+    Long minimumNextBid;
+    try {
+      minimumNextBid = Math.addExact(currentPrice, increment);
+    } catch (ArithmeticException e) {
+      minimumNextBid = null;
+    }
 
     return new PublicLotDetail(
         auction.getId(),
@@ -584,7 +590,8 @@ public class AuctionServiceGatewayImpl
         auction.getStartTimeUtc().toString(),
         auction.getEndTimeUtc().toString(),
         auction.getBids().size(),
-        auction.getSessionId());
+        auction.getSessionId(),
+        minimumNextBid);
   }
 
   @Override

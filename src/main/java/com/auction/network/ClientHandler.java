@@ -267,6 +267,7 @@ public class ClientHandler implements Runnable, AutoCloseable {
     AuctionServiceGateway.AuthResult result = gateway.authenticate(username, password);
 
     if (result.isAuthenticated()) {
+      System.out.println("[AUTH DEBUG] role = " + result.getRole());
       session.authenticate(result.getUserId(), result.getRole(), result.getDisplayName());
     }
 
@@ -454,13 +455,16 @@ public class ClientHandler implements Runnable, AutoCloseable {
 
   private boolean requireMediaUploadRole(String requestId) {
     String role = session.getRole();
-    if ("SELLER".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role)) {
+    if ("SELLER".equalsIgnoreCase(role)
+        || "BIDDER".equalsIgnoreCase(role)
+        || "ADMIN".equalsIgnoreCase(role)) {
       return true;
     }
+
     sendSafe(AuctionMessage.error(
         requestId,
         AuctionMessage.ERR_FORBIDDEN,
-        "Only SELLER or ADMIN can upload media."));
+        "Only SELLER, or BIDDER can upload media."));
     return false;
   }
 

@@ -204,7 +204,9 @@ public interface AuctionServiceGateway {
    */
   List<MySellingItem> listMySelling(long ownerId) throws ServiceException;
 
-  /** hello */
+  /**
+   * Retrieves public lot details for the specified auction.
+   */
   PublicLotDetail getPublicLotDetail(long auctionId) throws ServiceException;
 
   /**
@@ -936,6 +938,9 @@ public interface AuctionServiceGateway {
     }
   }
 
+  /**
+   * Represents public lot details that can be viewed by guests.
+   */
   record PublicLotDetail(
       long auctionId,
       long itemId,
@@ -950,7 +955,8 @@ public interface AuctionServiceGateway {
       String startTimeUtc,
       String endTimeUtc,
       int bidCount,
-      Long sessionId) {
+      Long sessionId,
+      Long minimumNextBid) {
 
     public JsonObject toJson() {
       JsonObject obj = new JsonObject();
@@ -976,6 +982,7 @@ public interface AuctionServiceGateway {
       if (sessionId != null) {
         obj.addProperty("sessionId", sessionId);
       }
+      obj.addProperty("minimumNextBid", minimumNextBid);
       return obj;
     }
   }
