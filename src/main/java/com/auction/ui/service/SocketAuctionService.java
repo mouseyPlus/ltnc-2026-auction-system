@@ -15,6 +15,7 @@ import com.google.gson.JsonObject;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -358,7 +359,7 @@ public class SocketAuctionService {
    *     submission
    * @return server-ready payload containing ordered media IDs and the cover media ID
    * @throws IOException if file reading or an upload fails
-   * @throws InterruptedException if interrupted or cancelled while uploading
+   * @throws InterruptedException if interrupted or canceled while uploading
    * @throws TimeoutException if an upload request times out
    */
   public static PendingListing uploadGallery(
@@ -548,61 +549,11 @@ public class SocketAuctionService {
   }
 
   /**
-   * Fetches the authenticated user's profile using the shared socket connection.
+   * Updates the authenticated user's profile fields using the shared socket connection.
    *
-   * @return user profile snapshot with user ID, username, display name, email, phone, and roles
-   * @throws IOException if communication fails or the server returns an error
-   * @throws InterruptedException if the waiting thread is interrupted
-   * @throws ExecutionException if the connection closes before a response arrives
-   * @throws TimeoutException if the server does not respond in time
-   */
-  public static AuctionServiceGateway.UserProfile getCurrentUserProfile()
-      throws IOException, InterruptedException, ExecutionException, TimeoutException {
-    return getCurrentUserProfile(SocketClientManager.getClient());
-  }
-
-  /**
-   * Fetches the authenticated user's profile through a specific {@link AuctionClient} instance.
-   *
-   * @param client connected and authenticated auction client
-   * @return user profile snapshot with user ID, username, display name, email, phone, and roles
-   * @throws IOException if communication fails or the server returns an error
-   * @throws InterruptedException if the waiting thread is interrupted
-   * @throws ExecutionException if the connection closes before a response arrives
-   * @throws TimeoutException if the server does not respond in time
-   */
-  public static AuctionServiceGateway.UserProfile getCurrentUserProfile(AuctionClient client)
-      throws IOException, InterruptedException, ExecutionException, TimeoutException {
-    Objects.requireNonNull(client, "client");
-
-    AuctionMessage request = AuctionMessage.getCurrentUserProfile(client.nextRequestId());
-    AuctionMessage response =
-        client.sendAndAwait(request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-
-    validateResponse(response, MessageType.USER_PROFILE, "GET_CURRENT_USER_PROFILE");
-    return parseUserProfile(response.getPayload());
-  }
-
-  /**
-   * Updates the authenticated user's display name.
-   *
-   * @param displayName new display name
-   * @return the updated profile snapshot
-   * @throws IOException if communication fails or the server returns an error
-   * @throws InterruptedException if the waiting thread is interrupted
-   * @throws ExecutionException if the connection closes before a response arrives
-   * @throws TimeoutException if the server does not respond in time
-   */
-  public static AuctionServiceGateway.UserProfile updateCurrentUserProfile(String displayName)
-      throws IOException, InterruptedException, ExecutionException, TimeoutException {
-    return updateCurrentUserProfile(SocketClientManager.getClient(), displayName);
-  }
-
-  /**
-   * Updates the authenticated user's display name.
-   *
-   * @param client connected and authenticated auction client
-   * @param displayName new display name
+   * @param displayName optional new display name
+   * @param email optional new email address
+   * @param phone optional new phone number
    * @return the updated profile snapshot
    * @throws IOException if communication fails or the server returns an error
    * @throws InterruptedException if the waiting thread is interrupted
@@ -610,11 +561,30 @@ public class SocketAuctionService {
    * @throws TimeoutException if the server does not respond in time
    */
   public static AuctionServiceGateway.UserProfile updateCurrentUserProfile(
-      AuctionClient client, String displayName)
+      String displayName, String email, String phone)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    return updateCurrentUserProfile(SocketClientManager.getClient(), displayName, email, phone);
+  }
+
+  /**
+   * Updates the authenticated user's profile fields through a specific {@link AuctionClient}.
+   *
+   * @param client connected and authenticated auction client
+   * @param displayName optional new display name
+   * @param email optional new email address
+   * @param phone optional new phone number
+   * @return the updated profile snapshot
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static AuctionServiceGateway.UserProfile updateCurrentUserProfile(
+      AuctionClient client, String displayName, String email, String phone)
       throws IOException, InterruptedException, ExecutionException, TimeoutException {
     Objects.requireNonNull(client, "client");
-    AuctionMessage request =
-        AuctionMessage.updateCurrentUserProfile(client.nextRequestId(), displayName);
+    AuctionMessage request = AuctionMessage.updateCurrentUserProfile(
+        client.nextRequestId(), displayName, email, phone, null);
     AuctionMessage response =
         client.sendAndAwait(request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     validateResponse(response, MessageType.USER_PROFILE, "UPDATE_CURRENT_USER_PROFILE");
@@ -622,18 +592,79 @@ public class SocketAuctionService {
   }
 
   /**
-   * Changes the authenticated user's password.
+   * Updates the authenticated user's avatar to an already-uploaded READY media ID.
    *
-   * @param currentPassword current raw password
-   * @param newPassword replacement raw password
+   * @param mediaId verified media ID owned by the authenticated user
+   * @return the updated profile snapshot
    * @throws IOException if communication fails or the server returns an error
    * @throws InterruptedException if the waiting thread is interrupted
    * @throws ExecutionException if the connection closes before a response arrives
    * @throws TimeoutException if the server does not respond in time
    */
-  public static void changePassword(String currentPassword, String newPassword)
+  public static AuctionServiceGateway.UserProfile updateCurrentUserAvatar(long mediaId)
       throws IOException, InterruptedException, ExecutionException, TimeoutException {
-    changePassword(SocketClientManager.getClient(), currentPassword, newPassword);
+    return updateCurrentUserAvatar(SocketClientManager.getClient(), mediaId);
+  }
+
+  /**
+   * Updates the authenticated user's avatar to an already-uploaded READY media ID through a
+   * specific {@link AuctionClient}.
+   *
+   * @param client connected and authenticated auction client
+   * @param mediaId verified media ID owned by the authenticated user
+   * @return the updated profile snapshot
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static AuctionServiceGateway.UserProfile updateCurrentUserAvatar(
+      AuctionClient client, long mediaId)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    Objects.requireNonNull(client, "client");
+    AuctionMessage request =
+        AuctionMessage.updateCurrentUserAvatar(client.nextRequestId(), mediaId);
+    AuctionMessage response =
+        client.sendAndAwait(request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    validateResponse(response, MessageType.USER_PROFILE, "UPDATE_CURRENT_USER_AVATAR");
+    return parseUserProfile(response.getPayload());
+  }
+
+  /**
+   * Uploads an image file and sets it as the authenticated user's avatar using the shared client.
+   *
+   * @param imageFile local JPEG or PNG image file
+   * @return the updated profile snapshot
+   * @throws IOException if file reading, upload, or avatar update fails
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static AuctionServiceGateway.UserProfile updateAvatar(Path imageFile)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    return updateAvatar(SocketClientManager.getClient(), imageFile);
+  }
+
+  /**
+   * Uploads an image file and sets it as the authenticated user's avatar through a specific
+   * {@link AuctionClient}.
+   *
+   * @param client connected and authenticated auction client
+   * @param imageFile local JPEG or PNG image file
+   * @return the updated profile snapshot
+   * @throws IOException if file reading, upload, or avatar update fails
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static AuctionServiceGateway.UserProfile updateAvatar(
+      AuctionClient client, Path imageFile)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    Objects.requireNonNull(client, "client");
+    Objects.requireNonNull(imageFile, "imageFile");
+    byte[] imageBytes = Files.readAllBytes(imageFile);
+    long mediaId = client.uploadMedia(imageBytes).mediaId();
+    return updateCurrentUserAvatar(client, mediaId);
   }
 
   /**

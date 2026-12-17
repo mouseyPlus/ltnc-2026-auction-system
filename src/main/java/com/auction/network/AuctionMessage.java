@@ -535,6 +535,12 @@ public final class AuctionMessage {
     return request(MessageType.CHANGE_PASSWORD, requestId, payload);
   }
 
+  public static AuctionMessage updateCurrentUserAvatar(String requestId, long mediaId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("mediaId", mediaId);
+    return new AuctionMessage(MessageType.UPDATE_CURRENT_USER_AVATAR, requestId, payload);
+  }
+
   /**
    * Creates a {@code START_MEDIA_UPLOAD} request.
    *

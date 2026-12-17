@@ -630,6 +630,32 @@ public class AuctionServiceGatewayImpl
   }
 
   @Override
+  public UserProfile updateCurrentUserAvatar(long userId, long avatarMediaId)
+      throws ServiceException {
+    if (mediaStorageService == null) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR,
+          "Media storage is not configured on this server.");
+    }
+    try {
+      mediaStorageService.requireOwnedReadyMedia(userId, avatarMediaId);
+      User updated = authService.updateCurrentUserProfile(
+          userId, null, null, null, avatarMediaId);
+      return toUserProfile(updated);
+    } catch (SecurityException forbidden) {
+      throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, forbidden.getMessage());
+    } catch (MediaStorageService.UnknownMediaException
+             | IllegalArgumentException
+             | IllegalStateException invalid) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, invalid.getMessage());
+    } catch (SQLException sqlFailure) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR,
+          "Database error while updating user avatar.");
+    }
+  }
+
+  @Override
   public MediaUploadSession startMediaUpload(long userId, long expectedSizeBytes)
       throws ServiceException {
     MediaStorageService storage = requireMediaStorageService();

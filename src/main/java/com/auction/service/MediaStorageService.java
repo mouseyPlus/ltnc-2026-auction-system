@@ -307,6 +307,28 @@ public final class MediaStorageService implements AutoCloseable {
   }
 
   /**
+   * Verifies that a media object exists, is READY, and belongs to the authenticated user.
+   *
+   * @param authenticatedUserId trusted user ID from the authenticated session
+   * @param mediaId target media ID
+   * @throws SQLException if metadata cannot be read
+   */
+  public void requireOwnedReadyMedia(long authenticatedUserId, long mediaId)
+      throws SQLException {
+    validateUserId(authenticatedUserId);
+    if (mediaId <= 0) {
+      throw new IllegalArgumentException("Media ID must be positive");
+    }
+    MediaRecord media = mediaDao.findById(mediaId).orElseThrow(UnknownMediaException::new);
+    if (media.uploadedByUserId() != authenticatedUserId) {
+      throw new SecurityException("Media belongs to another user");
+    }
+    if (!"READY".equals(media.state())) {
+      throw new IllegalStateException("Media upload is not ready");
+    }
+  }
+
+  /**
    * Lists authorized READY media attached to an item in gallery-position order.
    *
    * @param itemId item whose gallery is requested

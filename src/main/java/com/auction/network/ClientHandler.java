@@ -163,6 +163,8 @@ public class ClientHandler implements Runnable, AutoCloseable {
         case UPDATE_CURRENT_USER_PROFILE:
           handleUpdateCurrentUserProfile(requestId, payload);
           break;
+        case UPDATE_CURRENT_USER_AVATAR:
+          handleUpdateCurrentUserAvatar(requestId, payload);
         case CHANGE_PASSWORD:
           handleChangePassword(requestId, payload);
           break;
@@ -260,18 +262,27 @@ public class ClientHandler implements Runnable, AutoCloseable {
   private void handleUpdateCurrentUserProfile(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
     String displayName = optionalNonBlankString(payload, "displayName");
-    if (displayName == null) {
+    String email = optionalNonBlankString(payload, "email");
+    String phone = optionalNonBlankString(payload, "phone");
+    if (displayName == null && email == null && phone == null) {
       throw new MessageCodec.ProtocolException(
           AuctionMessage.ERR_INVALID_REQUEST,
-          "displayName is required.");
+          "At least one profile field must be provided.");
     }
 
-    AuctionServiceGateway.UserProfile profile =
-        gateway.updateCurrentUserProfile(session.getUserId(), displayName);
+    AuctionServiceGateway.UserProfile profile = gateway.updateCurrentUserProfile(
+        session.getUserId(), displayName, email, phone, null);
     session.updateDisplayName(profile.displayName());
 
-    sendSafe(AuctionMessage.response(
-        MessageType.USER_PROFILE, requestId, profile.toJson()));
+    sendSafe(AuctionMessage.response(MessageType.USER_PROFILE, requestId, profile.toJson()));
+  }
+
+  private void handleUpdateCurrentUserAvatar(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    long mediaId = requirePositiveLong(payload, "mediaId");
+    AuctionServiceGateway.UserProfile profile =
+        gateway.updateCurrentUserAvatar(session.getUserId(), mediaId);
+    sendSafe(AuctionMessage.response(MessageType.USER_PROFILE, requestId, profile.toJson()));
   }
 
   private void handleChangePassword(String requestId, JsonObject payload)

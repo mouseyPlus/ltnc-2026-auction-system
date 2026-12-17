@@ -318,6 +318,13 @@ public interface AuctionServiceGateway {
         "changePassword is not supported by this gateway.");
   }
 
+  default UserProfile updateCurrentUserAvatar(long userId, long avatarMediaId)
+      throws ServiceException {
+    throw new ServiceException(
+        AuctionMessage.ERR_INTERNAL_ERROR,
+        "Avatar updates are not supported by this gateway.");
+  }
+
   /**
    * Starts image storage for the authenticated seller.
    *
