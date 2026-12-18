@@ -454,6 +454,26 @@ public final class AuctionMessage {
     return request(MessageType.LIST_AUCTION_SESSIONS, requestId, new JsonObject());
   }
 
+  /**
+   * Creates a {@code LIST_AUCTION_ITEMS} request to retrieve
+   * all auction items belonging to a specific session.
+   *
+   * @param requestId unique request identifier
+   * @param sessionId ID of the auction session
+   * @return the constructed {@code LIST_AUCTION_ITEMS} request
+   * @throws IllegalArgumentException if sessionId is not positive
+   */
+  public static AuctionMessage listAuctionItems(String requestId, long sessionId) {
+    if (sessionId <= 0) {
+      throw new IllegalArgumentException("sessionId must be positive.");
+    }
+
+    JsonObject payload = new JsonObject();
+    payload.addProperty("sessionId", sessionId);
+
+    return request(MessageType.LIST_AUCTION_ITEMS, requestId, payload);
+  }
+
   /** Creates a request for the authenticated seller's complete item inventory. */
   public static AuctionMessage listMySelling(String requestId) {
     return request(MessageType.LIST_MY_SELLING, requestId, new JsonObject());
