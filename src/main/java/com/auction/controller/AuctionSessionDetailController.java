@@ -42,6 +42,7 @@ public class AuctionSessionDetailController {
   @FXML private FlowPane lotGrid;
 
   private AuctionSession session;
+  private boolean attachedBefore;
 
   private Task<List<LotDisplayData>> loadingTask;
 
@@ -65,6 +66,10 @@ public class AuctionSessionDetailController {
           sessionStatusLabel.setText(session.displayStatusLabel());
         }
         statusTimer.play();
+        if (attachedBefore && session != null) {
+          loadLots();
+        }
+        attachedBefore = true;
       }
     });
   }
@@ -252,7 +257,7 @@ public class AuctionSessionDetailController {
           .<LotDetailController>push(
               "lot-detail.fxml",
               "Online Auction - " + lot.name(),
-              controller -> controller.setLot(lot));
+              controller -> controller.setSessionLot(lot));
 
     } catch (IOException e) {
 

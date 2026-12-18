@@ -134,6 +134,11 @@
 
                     <Button fx:id="favoriteButton" disable="true" maxWidth="Infinity" prefHeight="50" style="-fx-background-color: white;                                    -fx-text-fill: #142B50;                                    -fx-border-color: #142B50;                                    -fx-border-radius: 25;                                    -fx-background-radius: 25;                                    -fx-cursor: hand;                                    -fx-font-size: 15px;" text="♡  ADD TO FAVORITES" />
 
+                    <HBox fx:id="resultActions" managed="false" visible="false" spacing="12">
+                        <Button fx:id="exitSessionButton" text="EXIT SESSION" maxWidth="Infinity" prefHeight="48" HBox.hgrow="ALWAYS" style="-fx-background-color: white; -fx-border-color: #142B50; -fx-border-radius: 25; -fx-text-fill: #142B50; -fx-cursor: hand;" />
+                        <Button fx:id="nextLotButton" text="NEXT LOT →" maxWidth="Infinity" prefHeight="48" HBox.hgrow="ALWAYS" style="-fx-background-color: #142B50; -fx-background-radius: 25; -fx-text-fill: white; -fx-cursor: hand;" />
+                    </HBox>
+
                     <Label fx:id="messageLabel" style="-fx-text-fill: #777777;" wrapText="true" />
 
                 </VBox>

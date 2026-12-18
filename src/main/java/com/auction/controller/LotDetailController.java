@@ -81,6 +81,11 @@ public class LotDetailController {
   private boolean favoriteBusy;
   private boolean favoriteLoaded;
   private boolean pageClosed;
+  private boolean sessionOrigin;
+  private boolean movingLot;
+  @FXML private HBox resultActions;
+  @FXML private Button nextLotButton;
+  @FXML private Button exitSessionButton;
 
   private AuctionLot lot;
   private boolean bidBusy;
@@ -134,6 +139,8 @@ public class LotDetailController {
         loadBidHistory();
       }
     });
+    nextLotButton.setOnAction(event -> handleNextLot());
+    exitSessionButton.setOnAction(event -> handleBack());
     placeBidButton.setDisable(true);
     favoriteButton.setDisable(true);
 
@@ -152,6 +159,12 @@ public class LotDetailController {
     renderLot(lot);
 
     loadLotDetails(lot.auctionId());
+  }
+
+  /** Opens a lot from its session page. */
+  public void setSessionLot(AuctionLot lot) {
+    sessionOrigin = true;
+    setLot(lot);
   }
 
   private void loadLotDetails(long auctionId) {
@@ -250,7 +263,8 @@ public class LotDetailController {
         formatPrice(lot.startingPrice()));
 
     currentPriceCaptionLabel.setText(
-        "Current bid");
+        lot.isEnded() && lot.bidCount() > 0 && "FINISHED".equals(lot.status())
+            ? "Final price" : "Current bid");
 
     currentPriceLabel.setText(
         lot.bidCount() == 0
@@ -444,7 +458,7 @@ public class LotDetailController {
         countdownLabel.setText(
             remaining.isNegative()
                 ? "Awaiting auction result"
-                : "Ends in: "
+                : "Session deadline: "
                 + formatDuration(remaining));
       }
 
@@ -527,7 +541,15 @@ public class LotDetailController {
   private void updateBidControls() {
     placeBidButton.setDisable(!canBid());
     bidAmountField.setDisable(!canBid());
-    auctionHeaderController.setBackDisabled(bidBusy);
+    auctionHeaderController.setBackDisabled(bidBusy || movingLot);
+    boolean ended = lot != null && lot.isEnded() && bidReady;
+    resultActions.setVisible(ended);
+    resultActions.setManaged(ended);
+    nextLotButton.setVisible(sessionOrigin && lot != null && lot.sessionId() != null);
+    nextLotButton.setManaged(nextLotButton.isVisible());
+    nextLotButton.setDisable(bidBusy || movingLot);
+    exitSessionButton.setDisable(bidBusy || movingLot);
+    exitSessionButton.setText(sessionOrigin ? "EXIT SESSION" : "BACK");
   }
 
   private void handlePlaceBid() {
@@ -648,7 +670,7 @@ public class LotDetailController {
   }
 
   private void refreshBidData(Runnable afterRefresh) {
-    if (pageClosed || bidBusy || lot == null) {
+    if (pageClosed || movingLot || bidBusy || lot == null) {
       return;
     }
     final long auctionId = lot.auctionId();
@@ -702,9 +724,14 @@ public class LotDetailController {
   }
 
   private void handleBack() {
-    if (bidBusy) {
+    if (bidBusy || movingLot) {
       return;
     }
+    closeLotPage();
+    NavigationManager.goBack();
+  }
+
+  private void closeLotPage() {
     pageClosed = true;
     if (resultTask != null) {
       resultTask.cancel();
@@ -724,7 +751,60 @@ public class LotDetailController {
       loadingTask = null;
     }
 
-    NavigationManager.goBack();
+  }
+
+  private void handleNextLot() {
+    if (pageClosed || movingLot || bidBusy || !sessionOrigin || lot == null
+        || !lot.isEnded() || lot.sessionId() == null) {
+      return;
+    }
+    final long sessionId = lot.sessionId();
+    final long currentId = lot.auctionId();
+    movingLot = true;
+    updateBidControls();
+    messageLabel.setText("Finding the next live lot...");
+    Task<AuctionLot> task = new Task<>() {
+      @Override
+      protected AuctionLot call() throws Exception {
+        return SocketAuctionService.listSessionLots(sessionId).stream()
+            .filter(candidate -> candidate.auctionId() != currentId)
+            .filter(AuctionLot::isLive)
+            .filter(candidate -> Instant.now().isBefore(candidate.endTimeUtc()))
+            .min(Comparator.comparingInt((AuctionLot candidate) ->
+                    candidate.auctionId() > currentId ? 0 : 1)
+                .thenComparingLong(AuctionLot::auctionId))
+            .orElse(null);
+      }
+    };
+    task.setOnSucceeded(event -> {
+      movingLot = false;
+      if (pageClosed) {
+        return;
+      }
+      AuctionLot next = task.getValue();
+      if (next == null) {
+        handleBack();
+        return;
+      }
+      try {
+        // Replace the current page; keep the original session in history.
+        NavigationManager.<LotDetailController>navigate(
+            "lot-detail.fxml", "Online Auction - " + next.name(),
+            controller -> controller.setSessionLot(next));
+        closeLotPage();
+      } catch (IOException e) {
+        messageLabel.setText("Unable to open the next lot. Please retry.");
+        updateBidControls();
+      }
+    });
+    task.setOnFailed(event -> {
+      movingLot = false;
+      if (!pageClosed) {
+        messageLabel.setText("Unable to retrieve live lots. Please retry.");
+        updateBidControls();
+      }
+    });
+    runTask(task, "find-next-lot");
   }
 
   private void updateFavoriteButton() {
@@ -1066,7 +1146,7 @@ public class LotDetailController {
       return;
     }
     // Periodic reconciliation also covers guests and missed events.
-    if (!bidBusy && !confirming && !lot.isEnded() && ++ticks % 5 == 0) {
+    if (!movingLot && !bidBusy && !confirming && !lot.isEnded() && ++ticks % 5 == 0) {
       refreshBidData(null);
     }
   }
