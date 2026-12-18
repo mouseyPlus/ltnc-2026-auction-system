@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Hyperlink?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.control.Separator?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.shape.Circle?>
+<?import javafx.scene.text.Font?>
+
+<BorderPane fx:id="accountRoot" maxHeight="1.7976931348623157E308" maxWidth="1.7976931348623157E308" minHeight="500.0" minWidth="700.0" prefHeight="900.0" prefWidth="1440.0" style="-fx-background-color: #ffffff;" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.auction.controller.AccountController">
+    <top>
+        <fx:include fx:id="header" source="header.fxml" />
+    </top>
+    <center>
+      <ScrollPane fitToWidth="true" hbarPolicy="NEVER" style="-fx-background-color: transparent; -fx-border-width: 0;" BorderPane.alignment="CENTER">
+         <content>
+            <VBox maxHeight="1.7976931348623157E308" maxWidth="1.7976931348623157E308" minHeight="0.0" minWidth="0.0" prefWidth="1440.0" spacing="28.0" style="-fx-background-color: #ffffff;">
+               <children>
+                  <Label text="My account" textFill="#142b50">
+                     <font>
+                        <Font name="Bodoni Moda 28pt Medium" size="44.0" />
+                     </font>
+                  </Label>
+                  <HBox maxHeight="1.7976931348623157E308" maxWidth="1.7976931348623157E308" minHeight="0.0" minWidth="0.0" spacing="48.0">
+                     <children>
+                        <VBox fx:id="accountSidebar" alignment="TOP_CENTER" maxHeight="1.7976931348623157E308" maxWidth="280.0" minHeight="620.0" minWidth="280.0" prefHeight="620.0" prefWidth="280.0" style="-fx-background-color: #F5F2EB;" HBox.hgrow="NEVER">
+                           <children>
+                              <VBox alignment="CENTER" maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="0.0" prefWidth="280.0" spacing="8.0">
+                                 <children>
+                                    <StackPane fx:id="sidebarAvatarPane" maxHeight="100.0" maxWidth="100.0" minHeight="100.0" minWidth="100.0" prefHeight="100.0" prefWidth="100.0">
+                                       <children>
+                                          <Circle fill="#142b50" radius="50.0" stroke="BLACK" strokeType="INSIDE" style="-fx-stroke: transparent;" />
+                                          <Label fx:id="sidebarAvatarLabel" text="07" textFill="WHITE">
+                                             <font>
+                                                <Font name="Inter 18pt Medium" size="30.0" />
+                                             </font></Label>
+                                       </children>
+                                    </StackPane>
+                                    <Label fx:id="sidebarDisplayNameLabel" alignment="CENTER" text="07dec.24" textFill="#171717" wrapText="true">
+                                       <font>
+                                          <Font name="Bodoni Moda 28pt Regular" size="24.0" />
+                                       </font></Label>
+                                    <Label fx:id="sidebarUsernameLabel" text="\@07dec.24" textFill="#888888">
+                                       <font>
+                                          <Font name="Inter 18pt Regular" size="13.0" />
+                                       </font></Label>
+                                 </children>
+                                 <padding>
+                                    <Insets bottom="28.0" left="20.0" right="20.0" top="28.0" />
+                                 </padding>
+                              </VBox>
+                              <Button fx:id="editProfileButton" focusTraversable="false" maxHeight="56.0" maxWidth="1.7976931348623157E308" minHeight="56.0" minWidth="0.0" mnemonicParsing="false" prefHeight="56.0" prefWidth="280.0" styleClass="account-nav-button, account-nav-active" text="Edit your profile" />
+                              <Button fx:id="mySellingButton" focusTraversable="false" maxHeight="56.0" maxWidth="1.7976931348623157E308" minHeight="56.0" minWidth="0.0" mnemonicParsing="false" prefHeight="56.0" prefWidth="280.0" styleClass="account-nav-button" text="My selling" />
+                              <Button fx:id="myFavoritesButton" focusTraversable="false" maxHeight="56.0" maxWidth="1.7976931348623157E308" minHeight="56.0" minWidth="0.0" mnemonicParsing="false" prefHeight="56.0" prefWidth="280.0" styleClass="account-nav-button" text="My favorites" />
+                              <Button fx:id="shoppingCartButton" focusTraversable="false" maxHeight="56.0" maxWidth="1.7976931348623157E308" minHeight="56.0" minWidth="0.0" mnemonicParsing="false" prefHeight="56.0" prefWidth="280.0" styleClass="account-nav-button" text="Shopping cart" />
+                              <Region maxHeight="1.7976931348623157E308" maxWidth="1.7976931348623157E308" minHeight="0.0" minWidth="0.0" prefHeight="0.0" prefWidth="0.0" VBox.vgrow="ALWAYS" />
+                              <Separator maxHeight="-Infinity" maxWidth="232.0" minWidth="0.0" prefWidth="232.0">
+                                 <VBox.margin>
+                                    <Insets bottom="8.0" left="24.0" right="24.0" top="24.0" />
+                                 </VBox.margin>
+                              </Separator>
+                              <Button fx:id="signOutButton" focusTraversable="false" maxHeight="56.0" maxWidth="1.7976931348623157E308" minHeight="56.0" minWidth="0.0" mnemonicParsing="false" prefHeight="56.0" prefWidth="280.0" styleClass="account-nav-button, account-nav-signout" text="Sign out" />
+                           </children>
+                        </VBox>
+                        <VBox fx:id="profileContent" layoutX="10.0" layoutY="10.0" maxHeight="1.7976931348623157E308" maxWidth="1.7976931348623157E308" minHeight="0.0" minWidth="0.0" spacing="16.0" HBox.hgrow="ALWAYS">
+                           <children>
+                              <Label text="Edit your profile" textFill="#142b50">
+                                 <font>
+                                    <Font name="Bodoni Moda 28pt Medium" size="36.0" />
+                                 </font>
+                              </Label>
+                              <Label layoutX="10.0" layoutY="10.0" text="Manage your personal information and account settings." textFill="#888888" wrapText="true">
+                                 <font>
+                                    <Font name="Inter 18pt Medium" size="14.0" />
+                                 </font>
+                              </Label>
+                              <HBox alignment="CENTER_LEFT" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minHeight="110.0" minWidth="0.0" prefHeight="110.0" spacing="24.0">
+                                 <children>
+                                    <StackPane fx:id="profileAvatarPane" maxHeight="110.0" maxWidth="110.0" minHeight="110.0" minWidth="110.0" prefHeight="110.0" prefWidth="110.0">
+                                       <children>
+                                          <Circle fill="#142b50" radius="55.0" stroke="BLACK" strokeType="INSIDE" style="-fx-stroke: transparent;" />
+                                          <Label fx:id="profileAvatarLabel" text="07" textFill="WHITE">
+                                             <font>
+                                                <Font name="Inter 18pt Medium" size="32.0" />
+                                             </font>
+                                          </Label>
+                                       </children>
+                                       <HBox.margin>
+                                          <Insets />
+                                       </HBox.margin>
+                                    </StackPane>
+                                    <VBox alignment="CENTER_LEFT" spacing="8.0">
+                                       <children>
+                                          <Button fx:id="changePhotoButton" maxHeight="44.0" maxWidth="180.0" minHeight="44.0" minWidth="180.0" mnemonicParsing="false" prefHeight="44.0" prefWidth="180.0" styleClass="profile-outline-button" text="CHANGE PHOTO" textFill="#142b50">
+                                             <font>
+                                                <Font name="Inter 18pt Regular" size="12.0" />
+                                             </font></Button>
+                                          <Label text="JPG or PNG" textFill="#888888">
+                                             <font>
+                                                <Font name="Inter 18pt Regular" size="12.0" />
+                                             </font>
+                                          </Label>
+                                       </children>
+                                    </VBox>
+                                 </children>
+                              </HBox>
+                              <VBox maxWidth="1.7976931348623157E308" minWidth="0.0" spacing="6.0">
+                                 <children>
+                                    <Label text="Display name" textFill="#171717">
+                                       <VBox.margin>
+                                          <Insets />
+                                       </VBox.margin>
+                                       <font>
+                                          <Font name="Inter 18pt Medium" size="14.0" />
+                                       </font>
+                                    </Label>
+                                    <TextField fx:id="displayNameField" maxHeight="44.0" maxWidth="1.7976931348623157E308" minHeight="44.0" minWidth="0.0" prefHeight="44.0" styleClass="profile-text-field" text="07dec.24">
+                                       <font>
+                                          <Font name="Inter 18pt Regular" size="14.0" />
+                                       </font>
+                                    </TextField>
+                                 </children>
+                              </VBox>
+                              <VBox layoutX="10.0" layoutY="245.0" maxWidth="1.7976931348623157E308" minWidth="0.0" spacing="6.0">
+                                 <children>
+                                    <Label text="Username" textFill="#171717">
+                                       <font>
+                                          <Font name="Inter 18pt Medium" size="14.0" />
+                                       </font>
+                                    </Label>
+                                    <TextField fx:id="usernameField" maxHeight="44.0" maxWidth="1.7976931348623157E308" minHeight="44.0" minWidth="0.0" prefHeight="44.0" styleClass="profile-text-field" text="07dec.24">
+                                       <font>
+                                          <Font name="Inter 18pt Regular" size="14.0" />
+                                       </font>
+                                    </TextField>
+                                 </children>
+                              </VBox>
+                              <VBox layoutX="10.0" layoutY="445.0" maxWidth="1.7976931348623157E308" minWidth="0.0" spacing="6.0">
+                                 <children>
+                                    <Label text="Email" textFill="#171717">
+                                       <font>
+                                          <Font name="Inter 18pt Medium" size="14.0" />
+                                       </font>
+                                    </Label>
+                                    <TextField fx:id="emailField" maxHeight="44.0" maxWidth="1.7976931348623157E308" minHeight="44.0" minWidth="0.0" prefHeight="44.0" styleClass="profile-text-field" text="user@example.com">
+                                       <font>
+                                          <Font name="Inter 18pt Regular" size="14.0" />
+                                       </font>
+                                    </TextField>
+                                 </children>
+                              </VBox>
+                              <VBox layoutX="10.0" layoutY="645.0" maxWidth="1.7976931348623157E308" minWidth="0.0" spacing="6.0">
+                                 <children>
+                                    <Label text="Phone number" textFill="#171717">
+                                       <font>
+                                          <Font name="Inter 18pt Medium" size="14.0" />
+                                       </font>
+                                    </Label>
+                                    <TextField fx:id="phoneField" maxHeight="44.0" maxWidth="1.7976931348623157E308" minHeight="44.0" minWidth="0.0" prefHeight="44.0" styleClass="profile-text-field" text="0912345678">
+                                       <font>
+                                          <Font name="Inter 18pt Regular" size="14.0" />
+                                       </font>
+                                    </TextField>
+                                 </children>
+                              </VBox>
+                              <HBox alignment="CENTER_LEFT" prefHeight="100.0" prefWidth="200.0" spacing="16.0">
+                                 <children>
+                                    <Hyperlink fx:id="changePasswordLink" text="Change password" textFill="#142b50" underline="true">
+                                       <font>
+                                          <Font size="13.0" />
+                                       </font></Hyperlink>
+                                    <Region maxHeight="0.0" maxWidth="1.7976931348623157E308" minHeight="0.0" minWidth="0.0" prefHeight="0.0" prefWidth="0.0" HBox.hgrow="ALWAYS" />
+                                    <Button fx:id="saveChangesButton" maxHeight="50.0" maxWidth="220.0" minHeight="50.0" minWidth="220.0" mnemonicParsing="false" prefHeight="50.0" prefWidth="220.0" styleClass="profile-save-button" text="SAVE CHANGES">
+                                       <font>
+                                          <Font name="Inter 18pt Regular" size="12.0" />
+                                       </font></Button>
+                                 </children>
+                                 <padding>
+                                    <Insets top="16.0" />
+                                 </padding>
+                              </HBox>
+                           </children>
+                           <HBox.margin>
+                              <Insets />
+                           </HBox.margin></VBox>
+                     </children>
+                  </HBox>
+               </children>
+               <padding>
+                  <Insets bottom="40.0" left="60.0" right="60.0" top="40.0" />
+               </padding>
+            </VBox>
+         </content>
+      </ScrollPane>
+   </center>
+</BorderPane>

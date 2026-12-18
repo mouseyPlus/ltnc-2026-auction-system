@@ -23,6 +23,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -53,6 +54,8 @@ public class AuctionClient implements AutoCloseable {
 
   private volatile Socket socket;
   private ConnectionWriter writer;
+  private final CopyOnWriteArrayList<Consumer<AuctionMessage>> messageListeners =
+      new CopyOnWriteArrayList<>();
   private Thread readerThread;
 
   /**
@@ -63,7 +66,31 @@ public class AuctionClient implements AutoCloseable {
    * @throws IOException nếu không thể kết nối tới máy chủ
    */
   public void connect(String host, int port) throws IOException {
+    connect(host, port, null);
+  }
+
+  /**
+   * Mở kết nối TCP tới server đấu giá và khởi chạy luồng đọc tin nhắn nền.
+   *
+   * @param host địa chỉ máy chủ
+   * @param port cổng kết nối của máy chủ
+   * @param messageListener hàm xử lý mỗi tin nhắn từ server (có thể {@code null})
+   * @throws IOException nếu không thể kết nối hoặc client đã đóng/đã kết nối
+   */
+  public void connect(
+      String host, int port, Consumer<AuctionMessage> messageListener) throws IOException {
     Objects.requireNonNull(host, "host must be non-null.");
+
+    if (closed.get()) {
+      throw new IOException("Client has already been closed.");
+    }
+    if (socket != null) {
+      throw new IllegalStateException("Client is already connected.");
+    }
+    if (messageListener != null) {
+      wildcardListeners.add(messageListener);
+    }
+
     this.socket = new Socket(host, port);
     this.writer = new ConnectionWriter(socket.getOutputStream(), codec);
 
@@ -73,18 +100,23 @@ public class AuctionClient implements AutoCloseable {
   }
 
   /**
-   * Mở kết nối TCP tới server đấu giá và khởi chạy luồng đọc tin nhắn nền.
-   * Đăng ký {@code listener} để nhận mọi bản tin (khớp hành vi listener duy nhất cũ).
+   * Registers a listener for messages received from the server.
    *
-   * @param host địa chỉ máy chủ
-   * @param port cổng kết nối của máy chủ
-   * @param listener hàm xử lý nhận mọi bản tin từ server
-   * @throws IOException nếu không thể kết nối tới máy chủ
+   * @param listener callback that handles an incoming message
    */
-  public void connect(String host, int port, Consumer<AuctionMessage> listener) throws IOException {
-    connect(host, port);
+  public void addMessageListener(Consumer<AuctionMessage> listener) {
+    Objects.requireNonNull(listener, "listener must be non-null.");
+    messageListeners.addIfAbsent(listener);
+  }
+
+  /**
+   * Removes a previously registered message listener.
+   *
+   * @param listener callback to remove
+   */
+  public void removeMessageListener(Consumer<AuctionMessage> listener) {
     if (listener != null) {
-      wildcardListeners.add(listener);
+      messageListeners.remove(listener);
     }
   }
 
@@ -760,20 +792,7 @@ public class AuctionClient implements AutoCloseable {
       JsonElement highestBidder = auctionJson.get("highestBidderId");
       JsonElement session = auctionJson.get("sessionId");
       AuctionServiceGateway.AuctionSnapshot auction =
-          new AuctionServiceGateway.AuctionSnapshot(
-              auctionJson.get("auctionId").getAsLong(),
-              auctionJson.get("itemId").getAsLong(),
-              auctionJson.get("sellerId").getAsLong(),
-              auctionJson.get("startingPrice").getAsLong(),
-              auctionJson.get("currentPrice").getAsLong(),
-              auctionJson.get("status").getAsString(),
-              auctionJson.get("startTimeUtc").getAsString(),
-              auctionJson.get("endTimeUtc").getAsString(),
-              auctionJson.get("bidCount").getAsInt(),
-              highestBidder == null || highestBidder.isJsonNull()
-                  ? null
-                  : highestBidder.getAsLong(),
-              session == null || session.isJsonNull() ? null : session.getAsLong());
+          parseAuctionSnapshot(auctionJson);
       String responseSubmissionId = payload.get("submissionId").getAsString();
       if (!submissionId.equalsIgnoreCase(responseSubmissionId)
           || payload.get("itemId").getAsLong() != item.itemId()
@@ -825,7 +844,9 @@ public class AuctionClient implements AutoCloseable {
     return value == null || value.isJsonNull() ? null : value.getAsLong();
   }
 
-  private static AuctionServiceGateway.AuctionSnapshot parseAuctionSnapshot(JsonObject json) {
+  private static AuctionServiceGateway.AuctionSnapshot parseAuctionSnapshot(
+      JsonObject json) {
+
     return new AuctionServiceGateway.AuctionSnapshot(
         json.get("auctionId").getAsLong(),
         json.get("itemId").getAsLong(),
@@ -837,7 +858,8 @@ public class AuctionClient implements AutoCloseable {
         json.get("endTimeUtc").getAsString(),
         json.get("bidCount").getAsInt(),
         nullableLong(json, "highestBidderId"),
-        nullableLong(json, "sessionId"));
+        nullableLong(json, "sessionId"),
+        nullableLong(json, "minimumNextBid"));
   }
 
   private static void validateAuctionId(long auctionId) {
@@ -1560,7 +1582,6 @@ public class AuctionClient implements AutoCloseable {
         } catch (MessageCodec.ProtocolException e) {
           continue;
         }
-
         if (message == null) {
           break;
         }
@@ -1596,6 +1617,15 @@ public class AuctionClient implements AutoCloseable {
           }
         }
 
+        // Listener tổng quát đăng ký qua addMessageListener.
+        for (Consumer<AuctionMessage> listener : messageListeners) {
+          try {
+            listener.accept(message);
+          } catch (Exception _) {
+            // Ignore callback failures so the reader thread can continue.
+          }
+        }
+
         // Sự kiện cập nhật lot theo đợt: chỉ phát cho các listener của đúng đợt đó.
         if (message.getType() == MessageType.ITEM_LIST_UPDATED) {
           dispatchSessionItemListeners(message);
@@ -1622,6 +1652,7 @@ public class AuctionClient implements AutoCloseable {
     pendingRequests.clear();
     eventListeners.clear();
     sessionItemListeners.clear();
+    messageListeners.clear();
 
     if (writer != null) {
       try {

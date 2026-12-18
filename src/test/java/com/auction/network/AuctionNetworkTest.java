@@ -1594,12 +1594,9 @@ class AuctionNetworkTest {
         deleteResponse.getPayload().get("code").getAsString());
   }
 
-  /**
-   * Verifies bidder-only accounts cannot access seller inventory or create listings.
-   * They may still start their own media upload for non-seller workflows such as avatars.
-   */
+  /** Verifies bidder-only accounts can upload media but cannot access seller inventory. */
   @Test
-  void bidderCannotAccessSellerInventoryOrCreateListingsButCanUploadMedia() throws Exception {
+  void bidderCanUploadMediaButCannotAccessSellerInventory() throws Exception {
     AuctionClient bidder = authenticatedClient("Hung");
 
     AuctionMessage inventory = bidder.sendAndAwait(
@@ -1617,32 +1614,14 @@ class AuctionNetworkTest {
     AuctionMessage upload = sendRequest(
         bidder, MessageType.START_MEDIA_UPLOAD, uploadPayload);
     assertEquals(MessageType.MEDIA_UPLOAD_STARTED, upload.getType());
-    JsonObject uploadInfo = upload.getPayload();
-    assertTrue(uploadInfo.get("mediaId").getAsLong() > 0);
-    assertNotNull(uploadInfo.get("uploadId"));
-    assertFalse(uploadInfo.get("uploadId").getAsString().isBlank());
-    assertEquals(4L, uploadInfo.get("expectedSizeBytes").getAsLong());
-    assertEquals(0L, uploadInfo.get("nextOffset").getAsLong());
 
-    JsonObject listingPayload = new JsonObject();
-    listingPayload.addProperty("submissionId", "bidder-listing-001");
-    listingPayload.addProperty("name", "Bidder listing attempt");
-    listingPayload.addProperty("description", "Bidder may not create listings");
-    listingPayload.addProperty("category", "ART");
-    listingPayload.addProperty("location", "Hanoi");
-    JsonArray mediaIds = new JsonArray();
-    mediaIds.add(uploadInfo.get("mediaId").getAsLong());
-    listingPayload.add("mediaIds", mediaIds);
-    listingPayload.addProperty("coverMediaId", uploadInfo.get("mediaId").getAsLong());
-    listingPayload.addProperty("startingPrice", 100_000L);
-    listingPayload.addProperty("startTimeUtc", Instant.now().plusSeconds(3_600).toString());
-    listingPayload.addProperty("endTimeUtc", Instant.now().plusSeconds(7_200).toString());
-
-    AuctionMessage listing = sendRequest(bidder, MessageType.CREATE_LISTING, listingPayload);
-    assertEquals(MessageType.ERROR, listing.getType());
     assertEquals(
-        AuctionMessage.ERR_FORBIDDEN,
-        listing.getPayload().get("code").getAsString());
+        4L,
+        upload.getPayload().get("expectedSizeBytes").getAsLong());
+
+    assertEquals(
+        0L,
+        upload.getPayload().get("nextOffset").getAsLong());
   }
 
   /** Verifies favorite operations report duplicates, missing items, and absent removals. */

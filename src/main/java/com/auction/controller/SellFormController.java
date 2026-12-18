@@ -24,6 +24,7 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.image.Image;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
@@ -78,6 +79,7 @@ public class SellFormController {
   private final ListingSubmissionLifecycle submissionLifecycle =
       new ListingSubmissionLifecycle();
   private SocketAuctionService.PendingSubmission pendingSubmission;
+  private String pendingSessionName;
   private SocketAuctionService.PendingListing pendingListing;
   private final Map<Integer, Long> uploadedMediaIds = new ConcurrentHashMap<>();
 
@@ -277,6 +279,7 @@ public class SellFormController {
           reviewController.getCountryCode(),
           reviewController.getPhone());
 
+      pendingSessionName = session.name();
       pendingSubmission = new SocketAuctionService.PendingSubmission(
           UUID.randomUUID().toString(),
           itemName,
@@ -340,15 +343,27 @@ public class SellFormController {
 
     task.setOnSucceeded(event -> submissionLifecycle.runIfActive(generation, () -> {
       submissionLifecycle.finish(generation);
+      SocketAuctionService.PendingSubmission submitted = pendingSubmission;
+      String sessionName = pendingSessionName;
       clearPendingSubmission();
       updateSubmissionControls();
       AuctionServiceGateway.ListingSnapshot result = task.getValue();
-      showInformation(
-          "Listing submitted successfully! Auction #" + result.auction().auctionId());
       try {
-        NavigationManager.navigate("sell.fxml", "Online Auction - Sell");
-      } catch (IOException navigationFailure) {
-        showWarning("Submitted, but unable to return to Sell page.");
+        Image coverImage = new Image(
+            submitted.photos().get(submitted.coverPhotoIndex()).toURI().toString(),
+            1024, 1024, true, true);
+        NavigationManager.<SubmissionSuccessController>navigate(
+            "submission-success.fxml",
+            "Online Auction - Submission Successful",
+            controller -> controller.setSubmissionData(
+                submitted.category(), submitted.name(), sessionName,
+                submitted.startingPrice(), coverImage));
+        submissionLifecycle.close();
+      } catch (IOException | RuntimeException navigationFailure) {
+        showInformation("Listing submitted successfully! Auction #"
+            + result.auction().auctionId() + ". Unable to open confirmation page.");
+        continueButton.setDisable(true);
+        backButton.setDisable(true);
       }
     }));
 
@@ -363,6 +378,7 @@ public class SellFormController {
 
   private void clearPendingSubmission() {
     pendingSubmission = null;
+    pendingSessionName = null;
     pendingListing = null;
     uploadedMediaIds.clear();
   }

@@ -774,3 +774,541 @@
     -fx-border-color: #142B50;
     -fx-border-width: 2;
 }
+
+/* =========================
+   ACCOUNT DROPDOWN MENU
+   ========================= */
+
+.account-menu {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 10;
+    -fx-background-insets: 0;
+    -fx-border-color: #D6D2C9;
+    -fx-border-radius: 10;
+    -fx-border-width: 1;
+    -fx-border-insets: 0;
+    -fx-padding: 8 0 8 0;
+    -fx-min-width: 260px;
+    -fx-effect: null;
+}
+
+.account-menu .menu-item {
+    -fx-padding: 12 20 12 20;
+    -fx-background-color: transparent;
+}
+
+.account-menu .menu-item .label {
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 14px;
+    -fx-text-fill: #171717;
+}
+
+.account-menu .menu-item:focused {
+    -fx-background-color: #F5F2EB;
+    -fx-background-radius: 5;
+    -fx-background-insets: 0 6 0 6;
+}
+
+.account-menu .menu-item:focused .label {
+    -fx-text-fill: #142B50;
+}
+
+.account-menu .separator {
+    -fx-padding: 4 16 4 16;
+}
+
+.account-menu .separator .line {
+    -fx-border-color: #E5E5E5;
+    -fx-border-width: 1 0 0 0;
+}
+
+.account-menu-info {
+    -fx-padding: 4 0 4 0;
+}
+
+.account-menu .account-menu-name {
+    -fx-font-family: "Inter 18pt SemiBold";
+    -fx-font-size: 17px;
+    -fx-text-fill: #142B50;
+}
+
+.account-menu .account-menu-subtitle {
+    -fx-font-size: 12px;
+    -fx-text-fill: #888888;
+}
+
+/* =========================
+   ACCOUNT SIDEBAR
+   ========================= */
+
+.account-nav-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 15px;
+    -fx-text-fill: #142B50;
+    -fx-alignment: center-left;
+    -fx-padding: 0 24 0 28;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 0 3;
+    -fx-cursor: hand;
+}
+
+.account-nav-button:hover {
+    -fx-background-color: #EAE7DF;
+}
+
+.account-nav-active,
+.account-nav-active:hover {
+    -fx-background-color: #E1E5EC;
+    -fx-border-color: transparent transparent transparent #142B50;
+    -fx-font-family: "Inter 18pt Medium";
+}
+
+.account-nav-signout {
+    -fx-text-fill: #9B4545;
+}
+
+.account-nav-signout:hover {
+    -fx-background-color: #EFE3DF;
+}
+
+/* =========================
+   ACCOUNT PROFILE
+   ========================= */
+
+.profile-outline-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-border-color: #142B50;
+    -fx-border-width: 1;
+    -fx-font-family: "Inter 18pt Medium";
+    -fx-font-size: 13px;
+    -fx-text-fill: #142B50;
+    -fx-cursor: hand;
+}
+
+.profile-outline-button:hover {
+    -fx-background-color: #F5F2EB;
+}
+
+.profile-text-field {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 0;
+    -fx-border-color: #D6D2C9;
+    -fx-border-radius: 0;
+    -fx-border-width: 1;
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 15px;
+    -fx-text-fill: #171717;
+    -fx-padding: 0 14 0 14;
+}
+
+.profile-text-field:focused {
+    -fx-border-color: #142B50;
+}
+
+.profile-password-link {
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 14px;
+    -fx-text-fill: #142B50;
+    -fx-border-color: transparent;
+    -fx-padding: 0;
+    -fx-underline: false;
+    -fx-cursor: hand;
+}
+
+.profile-password-link:hover {
+    -fx-underline: true;
+}
+
+.profile-save-button {
+    -fx-background-color: #142B50;
+    -fx-background-radius: 0;
+    -fx-font-family: "Inter 18pt Medium";
+    -fx-font-size: 14px;
+    -fx-text-fill: #FFFFFF;
+    -fx-cursor: hand;
+}
+
+.profile-save-button:hover {
+    -fx-background-color: #29466B;
+}
+
+/* CUSTOM SCROLLBAR */
+
+.account-scroll-pane .scroll-bar:vertical {
+    -fx-background-color: transparent;
+    -fx-pref-width: 8px;
+    -fx-padding: 0 2px 0 0;
+}
+
+.account-scroll-pane .scroll-bar .track {
+    -fx-background-color: transparent;
+}
+
+.account-scroll-pane .scroll-bar .thumb {
+    -fx-background-color: #D4D1CA;
+    -fx-background-radius: 10px;
+}
+
+.account-scroll-pane .scroll-bar .thumb:hover {
+    -fx-background-color: #A8A59E;
+}
+
+.account-scroll-pane .scroll-bar .thumb:pressed {
+    -fx-background-color: #142B50;
+}
+
+.account-scroll-pane .scroll-bar .increment-button,
+.account-scroll-pane .scroll-bar .decrement-button {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.account-scroll-pane .scroll-bar .increment-arrow,
+.account-scroll-pane .scroll-bar .decrement-arrow {
+    -fx-shape: "";
+    -fx-padding: 0;
+}
+
+.account-scroll-pane .corner {
+    -fx-background-color: transparent;
+}
+
+/* =========================
+   MY SELLING - FILTER BAR
+   ========================= */
+
+.selling-filter-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 15px;
+    -fx-text-fill: #888888;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 3 0;
+    -fx-padding: 0 12 0 12;
+    -fx-cursor: hand;
+}
+
+.selling-filter-button:hover {
+    -fx-text-fill: #142B50;
+}
+
+.selling-filter-active,
+.selling-filter-active:hover {
+    -fx-font-family: "Inter 18pt Medium";
+    -fx-text-fill: #142B50;
+    -fx-border-color: transparent transparent #142B50 transparent;
+}
+
+/* =========================
+   MY SELLING - ITEM STATUS
+   ========================= */
+
+.selling-status-label {
+    -fx-font-family: "Inter 18pt Medium";
+    -fx-font-size: 11px;
+    -fx-padding: 8 12 8 12;
+    -fx-background-radius: 3;
+}
+
+.selling-status-pending {
+    -fx-background-color: #F5F0E4;
+    -fx-text-fill: #96753E;
+}
+
+.selling-status-active {
+    -fx-background-color: #E8EDF5;
+    -fx-text-fill: #142B50;
+}
+
+.selling-status-sold {
+    -fx-background-color: #E8F2EB;
+    -fx-text-fill: #34775B;
+}
+
+.selling-status-cancelled {
+    -fx-background-color: #F5E8E8;
+    -fx-text-fill: #A64B4B;
+}
+
+.selling-empty-label {
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 15px;
+    -fx-text-fill: #888888;
+    -fx-alignment: center;
+    -fx-padding: 60 20 60 20;
+    -fx-max-width: infinity;
+}
+
+/* ========================================
+   SHOPPING CART
+   ======================================== */
+
+.cart-item-card {
+    -fx-background-color: #FFFFFF;
+    -fx-border-color: #E0DDD6;
+    -fx-border-width: 1px;
+}
+
+.cart-item-card:hover {
+    -fx-border-color: #A7B3C4;
+}
+
+.cart-checkbox {
+    -fx-font-family: "Inter 18pt";
+    -fx-font-size: 14px;
+    -fx-text-fill: #142B50;
+    -fx-cursor: hand;
+}
+
+.cart-checkbox .box {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 2px;
+    -fx-border-color: #BDBDBD;
+    -fx-border-radius: 2px;
+    -fx-border-width: 1px;
+    -fx-padding: 4px;
+}
+
+.cart-checkbox:selected .box {
+    -fx-background-color: #142B50;
+    -fx-border-color: #142B50;
+}
+
+.cart-checkbox:selected .mark {
+    -fx-background-color: #FFFFFF;
+}
+
+.cart-checkbox:indeterminate .box {
+    -fx-background-color: #142B50;
+    -fx-border-color: #142B50;
+}
+
+.cart-checkbox:indeterminate .mark {
+    -fx-background-color: #FFFFFF;
+}
+
+.cart-payment-status {
+    -fx-font-family: "Inter 18pt Medium";
+    -fx-font-size: 11px;
+    -fx-text-fill: #34775B;
+}
+
+.cart-empty-title {
+    -fx-font-family: "Bodoni Moda 28pt";
+    -fx-font-size: 32px;
+    -fx-text-fill: #142B50;
+}
+
+.cart-empty-description {
+    -fx-font-family: "Inter 18pt";
+    -fx-font-size: 14px;
+    -fx-text-fill: #888888;
+    -fx-text-alignment: center;
+}
+
+.profile-save-button:disabled {
+    -fx-background-color: #D6D9DF;
+    -fx-text-fill: #FFFFFF;
+    -fx-opacity: 1;
+}
+
+/* Favorites navigation tabs */
+
+.favorites-tab {
+    -fx-background-color: transparent;
+    -fx-text-fill: #888888;
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 18px;
+    -fx-font-weight: normal;
+    -fx-padding: 12px 0px;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 2px 0;
+    -fx-background-radius: 0;
+    -fx-cursor: hand;
+}
+
+.favorites-tab:hover {
+    -fx-text-fill: #142B50;
+}
+
+.favorites-tab-active {
+    -fx-text-fill: #142B50;
+    -fx-font-weight: normal;
+    -fx-border-color: transparent transparent #142B50 transparent;
+    -fx-border-width: 0 0 2px 0;
+}
+
+/* ==================== CHANGE PASSWORD ==================== */
+
+.change-password-root {
+    -fx-background-color: #FFFFFF;
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 14px;
+}
+
+.change-password-root .dialog-title {
+    -fx-font-family: "Bodoni Moda 28pt SemiBold";
+    -fx-font-size: 32px;
+    -fx-text-fill: #142B50;
+}
+
+.change-password-root .dialog-subtitle {
+    -fx-font-size: 12px;
+    -fx-text-fill: #7A8492;
+}
+
+.change-password-root .field-label {
+    -fx-font-size: 13px;
+    -fx-text-fill: #142B50;
+}
+
+.change-password-root .password-field,
+.change-password-root .text-field {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 7px;
+    -fx-background-insets: 0;
+    -fx-border-color: #D4D8DF;
+    -fx-border-width: 1px;
+    -fx-border-radius: 7px;
+    -fx-padding: 11px 14px;
+    -fx-font-size: 14px;
+    -fx-text-fill: #142B50;
+    -fx-prompt-text-fill: #9CA3AF;
+    -fx-highlight-fill: #142B50;
+    -fx-highlight-text-fill: white;
+}
+
+.change-password-root .password-field:hover,
+.change-password-root .text-field:hover {
+    -fx-border-color: #A0A9B7;
+}
+
+.change-password-root .password-field:focused,
+.change-password-root .text-field:focused {
+    -fx-border-color: #142B50;
+}
+
+.change-password-root .requirement-label {
+    -fx-font-size: 11px;
+    -fx-text-fill: #8993A1;
+}
+
+.change-password-root .check-box {
+    -fx-font-size: 12px;
+    -fx-text-fill: #142B50;
+    -fx-cursor: hand;
+}
+
+.change-password-root .check-box .box {
+    -fx-background-color: white;
+    -fx-background-radius: 3px;
+    -fx-border-color: #BCC4D0;
+    -fx-border-radius: 3px;
+}
+
+.change-password-root .check-box:selected .box {
+    -fx-background-color: #142B50;
+    -fx-border-color: #142B50;
+}
+
+.change-password-root .check-box:selected .mark {
+    -fx-background-color: white;
+}
+
+.change-password-root .primary-button {
+    -fx-background-color: #142B50;
+    -fx-background-radius: 7px;
+    -fx-text-fill: white;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-cursor: hand;
+}
+
+.change-password-root .primary-button:hover {
+    -fx-background-color: #203E68;
+}
+
+.change-password-root .primary-button:pressed {
+    -fx-background-color: #0D203D;
+}
+
+.change-password-root .primary-button:disabled {
+    -fx-background-color: #A4ADBA;
+    -fx-opacity: 1;
+    -fx-cursor: default;
+}
+
+.change-password-root .cancel-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 7px;
+    -fx-text-fill: #142B50;
+    -fx-font-size: 12px;
+    -fx-cursor: hand;
+}
+
+.change-password-root .cancel-button:hover {
+    -fx-background-color: #F1F3F6;
+}
+
+.change-password-root .error-label {
+    -fx-text-fill: #B42318;
+    -fx-font-size: 12px;
+}
+
+.change-password-root .separator .line {
+    -fx-border-color: #E5E7EB;
+    -fx-border-width: 1px 0 0 0;
+}
+
+/* ==================== CONFIRM BID ==================== */
+
+.confirm-bid-dialog {
+    -fx-background-color: white;
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-padding: 24px;
+}
+
+.confirm-bid-dialog .label {
+    -fx-text-fill: #142B50;
+    -fx-font-size: 14px;
+}
+
+.confirm-bid-dialog .confirm-bid-title {
+    -fx-font-family: "Bodoni Moda 28pt SemiBold";
+    -fx-font-size: 30px;
+}
+
+.confirm-bid-dialog .confirm-bid-amount {
+    -fx-font-family: "Inter 18pt SemiBold";
+    -fx-font-size: 30px;
+    -fx-text-fill: #142B50;
+}
+
+.confirm-bid-dialog .button {
+    -fx-background-color: #F1F3F6;
+    -fx-background-radius: 7px;
+    -fx-text-fill: #142B50;
+    -fx-padding: 12px 24px;
+    -fx-cursor: hand;
+}
+
+.confirm-bid-dialog .button:hover {
+    -fx-background-color: #E5E9EF;
+}
+
+.confirm-bid-dialog .confirm-bid-primary {
+    -fx-background-color: #142B50;
+    -fx-text-fill: white;
+}
+
+.confirm-bid-dialog .confirm-bid-primary:hover {
+    -fx-background-color: #203E68;
+}
+
+.confirm-bid-dialog .confirm-bid-primary:pressed {
+    -fx-background-color: #0D203D;
+}

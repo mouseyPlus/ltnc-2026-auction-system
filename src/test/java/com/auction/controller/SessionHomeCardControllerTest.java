@@ -248,7 +248,6 @@ class SessionHomeCardControllerTest {
         document.getDocumentElement().getAttribute("fx:controller"));
 
     for (String id : List.of(
-        "accountButton",
         "mainScrollPane",
         "pageContent",
         "heroSection",
@@ -274,6 +273,17 @@ class SessionHomeCardControllerTest {
         "auctionGrid")) {
       assertNotNull(findById(document, id), "Missing home.fxml fx:id " + id);
     }
+
+    // Nút tài khoản đã chuyển vào header dùng chung (header.fxml), home.fxml
+    // nhúng header qua fx:include thay vì khai báo trực tiếp.
+    String homeText = fxmlText("/com/auction/fxml/home.fxml");
+    assertFalse(homeText.contains("accountButton"));
+    assertTrue(homeText.contains("fx:include") && homeText.contains("header.fxml"));
+
+    Document headerDocument = parseFxml("/com/auction/fxml/header.fxml");
+    assertNotNull(
+        findById(headerDocument, "accountButton"),
+        "Missing header.fxml fx:id accountButton");
 
     assertFalse(fxmlText("/com/auction/fxml/home.fxml").contains("auction-card.fxml"));
   }

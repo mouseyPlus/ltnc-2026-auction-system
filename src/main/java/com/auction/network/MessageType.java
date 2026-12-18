@@ -39,6 +39,8 @@ public enum MessageType {
   LIST_AUCTION_SESSIONS,        // yêu cầu danh sách đợt đấu giá (Auction Session)
   SUBSCRIBE_SESSION,            // đăng ký nhận cập nhật vật phẩm của một đợt đấu giá
   UNSUBSCRIBE_SESSION,          // hủy đăng ký cập nhật vật phẩm của một đợt đấu giá
+  LIST_AUCTION_ITEMS,           // lấy danh sách lot thuộc một Auction Session
+  LEAVE_AUCTION_SESSION,        // rời theo dõi một Auction Session
   JOIN_AUCTION,                 // vào phòng đấu giá
   PLACE_BID,                    // đặt giá và đấu giá
   LEAVE_AUCTION,                // rời phòng đấu giá
@@ -69,6 +71,8 @@ public enum MessageType {
   AUCTION_LIST,                 // show danh sách đấu giá, kể cả trường hợp danh sách rỗng ([])
   AUCTION_SESSION_LIST,         // trả về danh sách các đợt đấu giá kèm số lot hiện tại
   AUCTION_SESSION_CREATED,      // trả về đợt đấu giá vừa tạo (admin)
+  AUCTION_ITEM_LIST,            // trả về danh sách lot thuộc một Auction Session
+  LEAVE_AUCTION_SESSION_RESULT, // xác nhận đã rời theo dõi Auction Session
   JOIN_RESULT,                  // xác nhận đã vào phòng
   BID_RESULT,                   // báo riêng người đặt là hợp lệ/ từ chối
   LEAVE_RESULT,                 // xác nhận đã rời phòng

@@ -126,7 +126,7 @@ public class HomeController {
   private MenuButton categoryMenuButton;
 
   @FXML
-  private Button accountButton;
+  private HeaderController headerController;
 
   @FXML
   private Region bannerGradient;
@@ -142,6 +142,7 @@ public class HomeController {
   private final Set<String> selectedCategories = new HashSet<>();
 
   private List<AuctionSession> allSessions = List.of();
+  private String searchKeyword = "";
   private boolean loadingSessions;
   private boolean sessionLoadFailed;
   private Consumer<AuctionSession> sessionBrowseHandler;
@@ -169,7 +170,10 @@ public class HomeController {
     renderSessions();
     setupStickyScroll();
 
-    accountButton.setOnAction(event -> handleAccount());
+    headerController.setCurrentPage(
+        "home.fxml", "Online Auction - Home");
+    headerController.setSearchHandler(this::applySearch);
+
     loadSessions();
     registerSessionUpdateListener();
     setupSceneDisposeCleanup();
@@ -359,7 +363,9 @@ public class HomeController {
     }
 
     List<AuctionSession> visibleSessions =
-        HomeSessionCatalog.visibleSessions(allSessions);
+        HomeSessionCatalog.visibleSessions(allSessions).stream()
+            .filter(this::matchesSearch)
+            .toList();
 
     List<AuctionSession> sessions = HomeSessionCatalog.filterSessions(
         visibleSessions,
@@ -640,30 +646,6 @@ public class HomeController {
     );
   }
 
-  @FXML
-  private void handleAccount() {
-    if (UserSession.isLoggedIn()) {
-      return;
-    }
-
-    try {
-      NavigationManager.navigateProtected(
-          "home.fxml",
-          "Online Auction - Home",
-          "home.fxml",
-          "Online Auction - Home");
-    } catch (IOException e) {
-      throw new IllegalStateException(
-          "Cannot open Sign In.", e);
-    }
-  }
-
-  @FXML
-  private void handleSell(ActionEvent event) throws IOException {
-    NavigationManager.navigate(
-        "sell.fxml", "Online Auction - Sell");
-  }
-
   /**
    * Registers the callback invoked when a buyer selects Browse on a session
    * card. Until a handler is registered, Browse remains disabled.
@@ -672,6 +654,35 @@ public class HomeController {
    */
   public void setSessionBrowseHandler(Consumer<AuctionSession> handler) {
     this.sessionBrowseHandler = handler;
+  }
+
+  /** Applies the keyword typed in the header search box to the session catalog. */
+  public void applySearch(String keyword) {
+    searchKeyword = keyword == null ? "" : keyword.strip();
+    headerController.setSearchText(searchKeyword);
+    renderSessions();
+  }
+
+  private String normalizeSearch(String value) {
+    if (value == null) {
+      return "";
+    }
+    String normalized = java.text.Normalizer.normalize(
+        value, java.text.Normalizer.Form.NFD);
+    return normalized.replaceAll("\\p{M}", "").toLowerCase(Locale.ENGLISH).strip();
+  }
+
+  private boolean matchesSearch(AuctionSession session) {
+    String keyword = normalizeSearch(searchKeyword);
+    if (keyword.isEmpty()) {
+      return true;
+    }
+    String name = normalizeSearch(session.name());
+    String category = normalizeSearch(session.category());
+    String location = normalizeSearch(session.location());
+    return name.contains(keyword)
+        || category.contains(keyword)
+        || location.contains(keyword);
   }
 
   private void loadSessions() {

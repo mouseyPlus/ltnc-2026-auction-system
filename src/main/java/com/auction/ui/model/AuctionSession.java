@@ -1,5 +1,6 @@
 package com.auction.ui.model;
 
+import com.auction.enums.AuctionStatus;
 import java.time.Instant;
 import java.util.Locale;
 
@@ -79,6 +80,29 @@ public record AuctionSession(
       case "OPEN", "CLOSED", "COMPLETED", "CANCELED" -> true;
       case "DRAFT" -> false;
       default -> false;
+    };
+  }
+
+  /** Returns the buyer-facing status without changing submission eligibility. */
+  public AuctionStatus displayStatus() {
+    String lifecycle = status == null ? "" : status.trim().toUpperCase(Locale.ROOT);
+    if ("CANCELED".equals(lifecycle)) {
+      return AuctionStatus.CANCELED;
+    }
+    Instant now = Instant.now();
+    if ("COMPLETED".equals(lifecycle) || !now.isBefore(endTimeUtc)) {
+      return AuctionStatus.FINISHED;
+    }
+    return now.isBefore(startTimeUtc) ? AuctionStatus.OPEN : AuctionStatus.RUNNING;
+  }
+
+  /** Returns the buyer-facing status label. */
+  public String displayStatusLabel() {
+    return switch (displayStatus()) {
+      case OPEN -> "UPCOMING";
+      case RUNNING -> "HAPPENING NOW";
+      case FINISHED -> "ENDED";
+      case CANCELED -> "CANCELLED";
     };
   }
 

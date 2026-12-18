@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.control.Separator?>
+<?import javafx.scene.layout.FlowPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.text.Font?>
+
+<VBox prefHeight="900.0" prefWidth="1440.0" style="-fx-background-color: white;" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.auction.controller.AuctionSessionDetailController">
+
+    <children>
+
+        <fx:include fx:id="auctionHeader" source="auction-header.fxml" />
+
+        <ScrollPane fitToWidth="true" hbarPolicy="NEVER" style="-fx-background-color: white;" VBox.vgrow="ALWAYS">
+
+            <content>
+
+                <VBox spacing="24.0" style="-fx-background-color: white;">
+
+                    <padding>
+                        <Insets bottom="50" left="60" right="60" top="40" />
+                    </padding>
+
+                    <Label fx:id="sessionCodeLabel" text="AUCTION" textFill="#888888">
+                        <font>
+                            <Font name="Inter 18pt Medium" size="13" />
+                        </font>
+                    </Label>
+
+                    <Label fx:id="sessionNameLabel" text="Auction session" textFill="#142B50" wrapText="true">
+                        <font>
+                            <Font name="Bodoni Moda 28pt Medium" size="48.0" />
+                        </font>
+                    </Label>
+
+                    <Label fx:id="sessionDescriptionLabel" textFill="#666666" wrapText="true">
+                        <font>
+                            <Font name="Inter 18pt Regular" size="15" />
+                        </font>
+                    </Label>
+
+                    <HBox alignment="CENTER_LEFT" spacing="20">
+
+                        <Label fx:id="sessionDateLabel" textFill="#666666" />
+
+                        <Region HBox.hgrow="ALWAYS" />
+
+                        <Label fx:id="sessionStatusLabel" style="-fx-background-color: #F3E9D6;                                       -fx-background-radius: 5;                                       -fx-padding: 10 16;" textFill="#142B50" />
+
+                    </HBox>
+
+                    <Separator />
+
+                    <HBox alignment="CENTER_LEFT">
+
+                        <Label text="Explore the lots" textFill="#142B50">
+                            <font>
+                                <Font name="Bodoni Moda 28pt Medium" size="34.0" />
+                            </font>
+                        </Label>
+
+                        <Region HBox.hgrow="ALWAYS" />
+
+                        <Label fx:id="lotCountLabel" text="0 lots" textFill="#888888" />
+
+                    </HBox>
+
+                    <FlowPane fx:id="lotGrid" hgap="24" prefWrapLength="1200" vgap="24" />
+
+                </VBox>
+
+            </content>
+
+        </ScrollPane>
+
+    </children>
+
+</VBox>

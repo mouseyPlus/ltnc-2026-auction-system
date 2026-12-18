@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.CheckBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.image.Image?>
+<?import javafx.scene.image.ImageView?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.text.Font?>
+
+
+<HBox fx:id="cartItemCard" alignment="CENTER_LEFT" maxHeight="160.0" maxWidth="1.7976931348623157E308" minHeight="160.0" minWidth="0.0" prefHeight="160.0" prefWidth="1320.0" spacing="24.0" styleClass="cart-item-card" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.auction.controller.CartItemCardController">
+   <children>
+      <CheckBox fx:id="itemCheckBox" maxHeight="28.0" maxWidth="28.0" minHeight="28.0" minWidth="28.0" mnemonicParsing="false" prefHeight="28.0" prefWidth="28.0" selected="true" styleClass="cart-checkbox" />
+      <ImageView fx:id="itemImageView" fitHeight="126.0" fitWidth="160.0" pickOnBounds="true" preserveRatio="true">
+         <image>
+            <Image url="@../image/auctions/art1.jpg" />
+         </image>
+      </ImageView>
+      <VBox alignment="CENTER_LEFT" maxWidth="1.7976931348623157E308" minWidth="0.0" spacing="8.0" HBox.hgrow="ALWAYS">
+         <children>
+            <Label fx:id="lotCodeLabel" text="ART · LOT 001" textFill="#888888">
+               <font>
+                  <Font name="Inter 18pt Regular" size="12.0" />
+               </font>
+            </Label>
+            <Label fx:id="itemNameLabel" layoutX="10.0" layoutY="10.0" text="Landscape painting" textFill="#142b50">
+               <font>
+                  <Font name="Bodoni Moda 28pt Medium" size="28.0" />
+               </font>
+            </Label>
+            <Label fx:id="sessionNameLabel" layoutX="10.0" layoutY="28.0" text="Fine Art &amp; Collectibles" textFill="#666666">
+               <font>
+                  <Font name="Inter 18pt Regular" size="14.0" />
+               </font>
+            </Label>
+            <Label fx:id="paymentStatusLabel" layoutX="10.0" layoutY="45.0" styleClass="cart-payment-status" text="WON · AWAITING PAYMENT" />
+         </children>
+      </VBox>
+      <VBox alignment="CENTER_RIGHT" maxWidth="240.0" minWidth="180.0" prefWidth="240.0" spacing="8.0">
+         <children>
+            <Label text="Winning bid" textFill="#888888">
+               <font>
+                  <Font name="Inter 18pt Regular" size="13.0" />
+               </font>
+            </Label>
+            <Label fx:id="winningPriceLabel" layoutX="10.0" layoutY="10.0" text="15,000,000 VND" textFill="#142b50">
+               <font>
+                  <Font name="Inter 18pt SemiBold" size="20.0" />
+               </font>
+            </Label>
+         </children>
+      </VBox>
+   </children>
+   <padding>
+      <Insets bottom="16.0" left="16.0" right="16.0" top="16.0" />
+   </padding>
+</HBox>

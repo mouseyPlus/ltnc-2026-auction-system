@@ -1,6 +1,7 @@
 package com.auction.network;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -34,6 +35,40 @@ class GatewayImplTest {
       }
       return defaultValue(method.getReturnType());
     });
+  }
+
+  @Test
+  void userProfileJsonIncludesAvatarMetadata() {
+    AuctionServiceGateway.AvatarMetadata metadata =
+        new AuctionServiceGateway.AvatarMetadata(
+            123L,
+            4096L,
+            "image/png",
+            "a".repeat(64));
+
+    AuctionServiceGateway.UserProfile profile =
+        new AuctionServiceGateway.UserProfile(
+            10L,
+            "seller-one",
+            "Seller One",
+            "seller@example.com",
+            "0901000001",
+            123L,
+            metadata,
+            List.of("SELLER"));
+
+    var json = profile.toJson();
+
+    assertEquals(123L, json.get("avatarMediaId").getAsLong());
+    assertTrue(json.has("avatarMetadata"));
+    assertFalse(json.get("avatarMetadata").isJsonNull());
+
+    var avatar = json.getAsJsonObject("avatarMetadata");
+
+    assertEquals(123L, avatar.get("mediaId").getAsLong());
+    assertEquals(4096L, avatar.get("sizeBytes").getAsLong());
+    assertEquals("image/png", avatar.get("contentType").getAsString());
+    assertEquals("a".repeat(64), avatar.get("sha256").getAsString());
   }
 
   @Test
