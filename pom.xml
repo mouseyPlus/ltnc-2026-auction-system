@@ -12,6 +12,10 @@
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <javafx.version>25.0.4</javafx.version>
+        <!-- Server the client connects to; override on the command line, e.g.
+             mvn javafx:run -Dauction.server.host=192.168.1.10 -->
+        <auction.server.host>127.0.0.1</auction.server.host>
+        <auction.server.port>8080</auction.server.port>
     </properties>
 
     <dependencies>
@@ -100,8 +104,8 @@
                 <configuration>
                     <mainClass>com.auction.Main</mainClass>
                     <options>
-                        <option>-Dauction.server.host=127.0.0.1</option>
-                        <option>-Dauction.server.port=8080</option>
+                        <option>-Dauction.server.host=${auction.server.host}</option>
+                        <option>-Dauction.server.port=${auction.server.port}</option>
                     </options>
                 </configuration>
             </plugin>

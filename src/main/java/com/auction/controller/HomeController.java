@@ -2,9 +2,9 @@ package com.auction.controller;
 
 import com.auction.network.AuctionClient;
 import com.auction.network.AuctionMessage;
-import com.auction.network.MessageType;
 import com.auction.ui.model.AuctionSession;
 import com.auction.ui.navigation.NavigationManager;
+import com.auction.ui.service.ServerConfig;
 import com.auction.ui.service.SocketAuctionService;
 import com.auction.ui.service.SocketClientManager;
 import com.auction.ui.session.UserSession;
@@ -682,13 +682,7 @@ public class HomeController {
     Task<List<AuctionSession>> task = new Task<>() {
       @Override
       protected List<AuctionSession> call() throws Exception {
-        String host = System.getProperty(
-            "auction.server.host", "127.0.0.1");
-
-        int port = Integer.getInteger(
-            "auction.server.port", 8080);
-
-        SocketClientManager.connect(host, port);
+        SocketClientManager.connect(ServerConfig.host(), ServerConfig.port());
 
         return fetchSessions();
       }
@@ -731,8 +725,7 @@ public class HomeController {
    */
   private void registerSessionUpdateListener() {
     try {
-      AuctionClient client = SocketClientManager.getClient();
-      client.addEventListener(MessageType.SESSION_LIST_UPDATED, sessionUpdateListener);
+      SocketAuctionService.addSessionListListener(sessionUpdateListener);
     } catch (IllegalStateException _) {
       // Client chưa kết nối; listener sẽ được đăng ký sau khi connect thành công
       // thông qua loadSessions() -> SocketClientManager.connect().
@@ -770,9 +763,7 @@ public class HomeController {
     Task<List<AuctionSession>> task = new Task<>() {
       @Override
       protected List<AuctionSession> call() throws Exception {
-        String host = System.getProperty("auction.server.host", "127.0.0.1");
-        int port = Integer.getInteger("auction.server.port", 8080);
-        SocketClientManager.connect(host, port);
+        SocketClientManager.connect(ServerConfig.host(), ServerConfig.port());
         return fetchSessions();
       }
     };
@@ -815,13 +806,7 @@ public class HomeController {
     }
     bannerStackPane.getScene().windowProperty().addListener((obs, oldWindow, newWindow) -> {
       if (newWindow == null) {
-        try {
-          AuctionClient client = SocketClientManager.getClient();
-          client.removeEventListener(
-              MessageType.SESSION_LIST_UPDATED, sessionUpdateListener);
-        } catch (IllegalStateException _) {
-          // Client không kết nối, không có listener để gỡ
-        }
+        SocketAuctionService.removeSessionListListener(sessionUpdateListener);
       }
     });
   }

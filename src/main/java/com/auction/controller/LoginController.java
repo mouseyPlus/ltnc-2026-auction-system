@@ -3,6 +3,7 @@ package com.auction.controller;
 import com.auction.network.AuctionMessage;
 import com.auction.network.AuctionServiceGateway.UserProfile;
 import com.auction.ui.navigation.NavigationManager;
+import com.auction.ui.service.ServerConfig;
 import com.auction.ui.service.SocketAuctionService;
 import com.auction.ui.service.SocketAuthService;
 import com.auction.ui.service.SocketClientManager;
@@ -83,13 +84,8 @@ public class LoginController {
     Task<UserProfile> loginTask = new Task<>() {
       @Override
       protected UserProfile call() throws Exception {
-        String host = System.getProperty(
-            "auction.server.host", "127.0.0.1");
-        int port = Integer.getInteger(
-            "auction.server.port", 8080);
-
         try {
-          SocketClientManager.connect(host, port);
+          SocketClientManager.connect(ServerConfig.host(), ServerConfig.port());
 
           AuctionMessage response =
               SocketAuthService.login(identifier, password);

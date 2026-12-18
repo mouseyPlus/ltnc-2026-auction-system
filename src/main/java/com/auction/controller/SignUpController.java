@@ -3,6 +3,7 @@ package com.auction.controller;
 import com.auction.network.AuctionMessage;
 import com.auction.network.MessageType;
 import com.auction.ui.navigation.NavigationManager;
+import com.auction.ui.service.ServerConfig;
 import com.auction.ui.service.SocketAuthService;
 import com.auction.ui.service.SocketClientManager;
 import com.google.gson.JsonObject;
@@ -312,13 +313,7 @@ public class SignUpController {
     Task<AuctionMessage> task = new Task<>() {
       @Override
       protected AuctionMessage call() throws Exception {
-        String host = System.getProperty(
-            "auction.server.host", "127.0.0.1");
-
-        int port = Integer.getInteger(
-            "auction.server.port", 8080);
-
-        SocketClientManager.connect(host, port);
+        SocketClientManager.connect(ServerConfig.host(), ServerConfig.port());
 
         return SocketAuthService.register(
             username, phone, email, password);

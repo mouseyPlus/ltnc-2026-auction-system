@@ -21,6 +21,7 @@ import com.auction.service.AuctionScheduler;
 import com.auction.service.AuctionServiceImplement;
 import com.auction.service.AuthenticationServiceImpl;
 import com.auction.service.PasswordHasher;
+import com.auction.ui.service.SocketClientManager;
 import com.auction.ui.service.SocketAuctionService;
 import java.io.IOException;
 import java.lang.reflect.Field;
@@ -498,6 +499,86 @@ class SessionSyncMultiClientTest {
     assertEquals(0, reloaded.stream()
         .filter(s -> s.id() == session1Id)
         .findFirst().orElseThrow().currentLots());
+  }
+
+  /** Push event không bị nhầm với response của request đang chờ trên cùng kết nối. */
+  @Test
+  void pushEventDoesNotInterfereWithOutstandingRequestResponse() throws Exception {
+    BlockingQueue<AuctionMessage> pushQueue = new LinkedBlockingQueue<>();
+
+    AuctionClient admin = newClient(new LinkedBlockingQueue<>());
+    AuctionClient observer = newClient(new LinkedBlockingQueue<>());
+
+    assertAuthenticated(admin, "root_admin", adminId);
+    assertAuthenticated(observer, "sync_seller", sellerId);
+
+    observer.addEventListener(MessageType.SESSION_LIST_UPDATED, pushQueue::offer);
+
+    // Gửi request LIST_AUCTION_SESSIONS rồi ngay lập tức tạo session trên client khác,
+    // để response và push event về gần như đồng thời trên cùng kết nối của observer.
+    SocketAuctionService.listAuctionSessions(admin);
+
+    com.auction.ui.model.AuctionSession created = SocketAuctionService.createAuctionSession(
+        admin, "Racing Push Session", null, "ART", null, null,
+        Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200),
+        Instant.now().plusSeconds(1800), null, "OPEN");
+    assertTrue(created.id() > 0);
+
+    // Observer vừa nhận push event...
+    AuctionMessage push = awaitEvent(pushQueue, MessageType.SESSION_LIST_UPDATED, 3000L);
+    assertNotNull(push);
+
+    // ... vừa nhận đúng response AUCTION_SESSION_LIST cho request của mình,
+    // không phải nhầm push event (không requestId) làm response.
+    AuctionMessage reply = observer.sendAndAwait(
+        AuctionMessage.listAuctionSessions(observer.nextRequestId()),
+        3,
+        TimeUnit.SECONDS);
+    assertEquals(MessageType.AUCTION_SESSION_LIST, reply.getType());
+    assertNotNull(reply.getRequestId());
+    assertTrue(reply.getPayload().has("sessions"));
+    assertTrue(reply.getPayload().getAsJsonArray("sessions").size() >= 3);
+
+    // Request tiếp theo trên cùng kết nối vẫn hoạt động bình thường sau push.
+    List<com.auction.ui.model.AuctionSession> reloaded
+        = SocketAuctionService.listAuctionSessions(observer);
+    assertTrue(reloaded.stream().anyMatch(s -> "Racing Push Session".equals(s.name())));
+  }
+
+  /** Listener đã gỡ qua API của SocketAuctionService không còn nhận push event. */
+  @Test
+  void removedSessionListListenerStopsReceivingEvents() throws Exception {
+    BlockingQueue<AuctionMessage> removedQueue = new LinkedBlockingQueue<>();
+    BlockingQueue<AuctionMessage> keptQueue = new LinkedBlockingQueue<>();
+
+    AuctionClient admin = newClient(new LinkedBlockingQueue<>());
+
+    assertAuthenticated(admin, "root_admin", adminId);
+
+    // Kết nối qua SocketClientManager như production để kiểm thử API của service.
+    SocketClientManager.connect("127.0.0.1", server.getLocalPort());
+
+    Consumer<AuctionMessage> removedListener = removedQueue::offer;
+    SocketAuctionService.addSessionListListener(removedListener);
+    SocketAuctionService.addSessionListListener(keptQueue::offer);
+
+    // Gỡ listener thứ nhất; listener thứ hai vẫn giữ nguyên đăng ký.
+    SocketAuctionService.removeSessionListListener(removedListener);
+
+    com.auction.ui.model.AuctionSession created = SocketAuctionService.createAuctionSession(
+        admin, "Post Removal Session", null, "ART", null, null,
+        Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200),
+        Instant.now().plusSeconds(1800), null, "OPEN");
+    assertTrue(created.id() > 0);
+
+    // Listener còn đăng ký nhận sự kiện...
+    assertNotNull(awaitEvent(keptQueue, MessageType.SESSION_LIST_UPDATED, 3000L));
+
+    // ... còn listener đã gỡ không nhận nữa.
+    assertNull(awaitEvent(removedQueue, MessageType.SESSION_LIST_UPDATED, 1200L));
+
+    SocketAuctionService.removeSessionListListener(keptQueue::offer);
+    SocketClientManager.disconnect();
   }
 
   // ------------------------------------------------------------------

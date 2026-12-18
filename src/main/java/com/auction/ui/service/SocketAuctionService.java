@@ -30,6 +30,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 
 /** Retrieves auction data from the auction server through the shared socket client. */
 public class SocketAuctionService {
@@ -40,6 +41,34 @@ public class SocketAuctionService {
   private static final String DEFAULT_JEWELRY_IMAGE = "/com/auction/image/auctions/jewel1.jpg";
 
   private SocketAuctionService() {}
+
+  /**
+   * Subscribes a listener to server-push {@code SESSION_LIST_UPDATED} events using
+   * the shared socket connection. The same listener instance registered twice is
+   * stored once; a listener that throws is isolated from other listeners.
+   *
+   * @param listener callback invoked from the client reader thread on each event
+   * @throws IllegalStateException if the client is not connected yet
+   */
+  public static void addSessionListListener(Consumer<AuctionMessage> listener) {
+    SocketClientManager.getClient()
+        .addEventListener(MessageType.SESSION_LIST_UPDATED, listener);
+  }
+
+  /**
+   * Removes a previously registered {@code SESSION_LIST_UPDATED} listener.
+   * No-op when the client is disconnected or the listener was never registered.
+   *
+   * @param listener the exact listener instance to remove
+   */
+  public static void removeSessionListListener(Consumer<AuctionMessage> listener) {
+    try {
+      SocketClientManager.getClient()
+          .removeEventListener(MessageType.SESSION_LIST_UPDATED, listener);
+    } catch (IllegalStateException _) {
+      // Not connected: no listener registry to clean up.
+    }
+  }
 
   /**
    * Fetches all auctions using the shared socket connection.
