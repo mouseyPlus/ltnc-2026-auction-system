@@ -341,6 +341,163 @@ class MultiClientTest {
    * - Giá khởi điểm = 0 được tạo phiên thành công
    * - Đặt giá 0 đồng bị từ chối (ERR_MINIMUM_INCREMENT_NOT_MET), đặt giá 1 đồng được chấp nhận.
    */
+
+
+  @Test
+  void registerLoginAndAuctionLifecycleUsesRealSqlite() throws Exception {
+    String username = "e2e_registered_seller";
+    String email = "e2e-registered-seller@auction.local";
+    String phone = "0987654321";
+    String password = "secret123";
+
+    BlockingQueue<AuctionMessage> sellerInbox = new LinkedBlockingQueue<>();
+    BlockingQueue<AuctionMessage> bidderInbox = new LinkedBlockingQueue<>();
+
+    AuctionClient seller = newClient(sellerInbox);
+
+    // 1. Register through real TCP server and SQLite.
+    AuctionMessage registerResponse = seller.sendAndAwait(
+            AuctionMessage.register(
+                    seller.nextRequestId(),
+                    username,
+                    phone,
+                    email,
+                    password),
+            3,
+            TimeUnit.SECONDS);
+
+    assertEquals(MessageType.REGISTER_RESULT, registerResponse.getType());
+    assertTrue(registerResponse.getPayload().get("registered").getAsBoolean());
+
+    long registeredUserId =
+            registerResponse.getPayload().get("userId").getAsLong();
+
+    assertTrue(registeredUserId > 0);
+
+    // 2. Verify user and password hash were persisted.
+    User registeredUser = userDao.findById(registeredUserId).orElseThrow();
+
+    assertTrue(PasswordHasher.verify(
+            password, registeredUser.getPasswordHash()));
+
+    assertEquals(Set.of(Role.BIDDER, Role.SELLER), registeredUser.getRoles());
+
+    // 3. Registration must not automatically authenticate the connection.
+    AuctionMessage unauthenticatedResponse = seller.sendAndAwait(
+            AuctionMessage.getAuction(seller.nextRequestId(), 999_999L),
+            3,
+            TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, unauthenticatedResponse.getType());
+    assertEquals(
+            AuctionMessage.ERR_UNAUTHENTICATED,
+            unauthenticatedResponse.getPayload().get("code").getAsString());
+
+    // 4. Login using the account just registered.
+    assertAuthenticated(seller, username, password, registeredUserId);
+
+    // 5. Create an item through the real network stack.
+    AuctionMessage itemResponse = seller.sendAndAwait(
+            AuctionMessage.createItem(
+                    seller.nextRequestId(),
+                    "Register E2E item",
+                    "Created through real SQLite network stack",
+                    "ART",
+                    "Hanoi",
+                    null,
+                    "Registered Seller",
+                    email,
+                    phone),
+            5,
+            TimeUnit.SECONDS);
+
+    assertEquals(
+            MessageType.ITEM_CREATED,
+            itemResponse.getType(),
+            () -> "Item creation failed: " + itemResponse.getPayload());
+
+    long itemId = itemResponse.getPayload().get("itemId").getAsLong();
+    assertTrue(itemId > 0);
+
+    Item persistedItem = itemDao.findById(itemId).orElseThrow();
+    assertEquals(registeredUserId, persistedItem.getOwnerId());
+
+    // 6. Create an auction for the newly created item.
+    Instant start = Instant.now().minusSeconds(10);
+    Instant end = Instant.now().plusSeconds(120);
+
+    AuctionMessage auctionResponse = seller.sendAndAwait(
+            AuctionMessage.createAuction(
+                    seller.nextRequestId(),
+                    itemId,
+                    100_000L,
+                    start.toString(),
+                    end.toString()),
+            5,
+            TimeUnit.SECONDS);
+
+    assertEquals(
+            MessageType.AUCTION_CREATED,
+            auctionResponse.getType(),
+            () -> "Auction creation failed: " + auctionResponse.getPayload());
+
+    long auctionId = auctionResponse.getPayload().get("auctionId").getAsLong();
+    assertTrue(auctionId > 0);
+
+    // 7. A second client joins the auction.
+    AuctionClient bidder = newClient(bidderInbox);
+    assertAuthenticated(bidder, "hung_bidder", "123456", bidder1Id);
+
+    AuctionMessage sellerJoin = seller.sendAndAwait(
+            AuctionMessage.joinAuction(seller.nextRequestId(), auctionId),
+            3,
+            TimeUnit.SECONDS);
+
+    AuctionMessage bidderJoin = bidder.sendAndAwait(
+            AuctionMessage.joinAuction(bidder.nextRequestId(), auctionId),
+            3,
+            TimeUnit.SECONDS);
+
+    assertTrue(sellerJoin.getPayload().get("joined").getAsBoolean());
+    assertTrue(bidderJoin.getPayload().get("joined").getAsBoolean());
+
+    sellerInbox.clear();
+    bidderInbox.clear();
+
+    // 8. Bidder places a valid bid.
+    AuctionMessage bidResponse = bidder.sendAndAwait(
+            AuctionMessage.placeBid(bidder.nextRequestId(), auctionId, 120_000L),
+            3,
+            TimeUnit.SECONDS);
+
+    assertEquals(MessageType.BID_RESULT, bidResponse.getType());
+    assertTrue(bidResponse.getPayload().get("accepted").getAsBoolean());
+
+    long bidId = bidResponse.getPayload().get("bidId").getAsLong();
+    assertTrue(bidId > 0);
+
+    // 9. Verify realtime broadcast reaches both connected clients.
+    AuctionMessage sellerEvent = awaitEvent(sellerInbox, MessageType.BID_UPDATE);
+    AuctionMessage bidderEvent = awaitEvent(bidderInbox, MessageType.BID_UPDATE);
+
+    assertNotNull(sellerEvent);
+    assertNotNull(bidderEvent);
+
+    assertEquals(bidId, sellerEvent.getPayload().get("bidId").getAsLong());
+    assertEquals(bidId, bidderEvent.getPayload().get("bidId").getAsLong());
+
+    // 10. Verify auction and bid were persisted in SQLite.
+    Auction persistedAuction = auctionDao.findById(auctionId).orElseThrow();
+    assertEquals(registeredUserId, persistedAuction.getSellerId());
+
+    List<Bid> persistedBids = bidDao.findByAuctionId(auctionId);
+
+    assertEquals(1, persistedBids.size());
+    assertEquals(bidder1Id, persistedBids.getFirst().getBidderId());
+    assertEquals(120_000L, persistedBids.getFirst().getAmount());
+  }
+
+
   @Test
   void shouldAllowZeroStartingPrice() throws Exception {
     AuctionClient seller = newClient(new LinkedBlockingQueue<>());
