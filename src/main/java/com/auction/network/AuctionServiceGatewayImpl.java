@@ -748,6 +748,8 @@ public class AuctionServiceGatewayImpl
             session.id(),
             session.name(),
             session.description(),
+                session.location(),
+                session.viewingTime(),
             session.category(),
             session.startTimeUtc().toString(),
             session.endTimeUtc().toString(),

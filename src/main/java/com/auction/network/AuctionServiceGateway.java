@@ -855,6 +855,8 @@ public interface AuctionServiceGateway {
       long sessionId,
       String name,
       String description,
+      String location,
+      String viewingTime,
       String category,
       String startTimeUtc,
       String endTimeUtc,
@@ -862,6 +864,46 @@ public interface AuctionServiceGateway {
       int maxLots,
       int currentLots,
       String status) {
+
+    /**
+     * Creates a session snapshot without optional location details.
+     *
+     * @param sessionId persisted session ID
+     * @param name session display name
+     * @param description optional session description
+     * @param category session category
+     * @param startTimeUtc session start time
+     * @param endTimeUtc session end time
+     * @param submissionDeadlineUtc submission deadline
+     * @param maxLots maximum lot count
+     * @param currentLots current lot count
+     * @param status session status
+     */
+    public AuctionSessionSnapshot(
+            long sessionId,
+            String name,
+            String description,
+            String category,
+            String startTimeUtc,
+            String endTimeUtc,
+            String submissionDeadlineUtc,
+            int maxLots,
+            int currentLots,
+            String status) {
+      this(
+              sessionId,
+              name,
+              description,
+              null,
+              null,
+              category,
+              startTimeUtc,
+              endTimeUtc,
+              submissionDeadlineUtc,
+              maxLots,
+              currentLots,
+              status);
+    }
 
     /**
      * Converts this auction session snapshot into a JSON object.
@@ -874,6 +916,12 @@ public interface AuctionServiceGateway {
       obj.addProperty("name", name);
       if (description != null) {
         obj.addProperty("description", description);
+      }
+      if (location != null) {
+        obj.addProperty("location", location);
+      }
+      if (viewingTime != null) {
+        obj.addProperty("viewingTime", viewingTime);
       }
       obj.addProperty("category", category);
       obj.addProperty("startTimeUtc", startTimeUtc);

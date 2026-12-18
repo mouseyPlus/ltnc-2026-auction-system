@@ -1,18 +1,17 @@
 package com.auction.network;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import com.auction.service.AuctionService;
 import com.auction.service.AuthenticationService;
+import com.auction.database.SessionDAO;
+import java.time.Instant;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Unit tests for the public operations exposed by AuctionServiceGatewayImpl.
@@ -393,6 +392,79 @@ class GatewayImplTest {
     gateway.addEventListener(10, listener);
     gateway.removeEventListener(10, listener);
     assertNotNull(gateway);
+  }
+
+  @Test
+  void listAuctionSessionsMapsLocationAndViewingTime() throws Exception {
+    Instant start = Instant.parse("2026-12-18T10:00:00Z");
+    Instant end = Instant.parse("2026-12-18T12:00:00Z");
+    Instant deadline = Instant.parse("2026-12-18T09:00:00Z");
+    Instant created = Instant.parse("2026-12-17T10:00:00Z");
+
+    SessionDAO.AuctionSession detailedSession =
+            new SessionDAO.AuctionSession(
+                    101L,
+                    "Hanoi Art Session",
+                    "Fine art auction",
+                    "Hanoi",
+                    "09:00 - 17:00",
+                    "ART",
+                    start,
+                    end,
+                    deadline,
+                    15,
+                    "OPEN",
+                    created);
+
+    SessionDAO.AuctionSession sessionWithoutDetails =
+            new SessionDAO.AuctionSession(
+                    102L,
+                    "General Art Session",
+                    "No additional details",
+                    null,
+                    null,
+                    "ART",
+                    start,
+                    end,
+                    deadline,
+                    15,
+                    "OPEN",
+                    created);
+
+    AuctionService sessionsService = serviceProxy((proxy, method, args) -> {
+      if (method.getName().equals("registerBidCommitListener")) {
+        return true;
+      }
+      if (method.getName().equals("getAllSessions")) {
+        return List.of(detailedSession, sessionWithoutDetails);
+      }
+      if (method.getName().equals("getSessionLotCounts")) {
+        return Map.of(101L, 3, 102L, 0);
+      }
+      return defaultValue(method.getReturnType());
+    });
+
+    List<AuctionServiceGateway.AuctionSessionSnapshot> snapshots =
+            new AuctionServiceGatewayImpl(sessionsService, null, null)
+                    .listAuctionSessions();
+
+    assertEquals(2, snapshots.size());
+
+    var detailed = snapshots.getFirst();
+    assertEquals("Hanoi", detailed.location());
+    assertEquals("09:00 - 17:00", detailed.viewingTime());
+    assertEquals(3, detailed.currentLots());
+
+    assertEquals("Hanoi", detailed.toJson().get("location").getAsString());
+    assertEquals(
+            "09:00 - 17:00",
+            detailed.toJson().get("viewingTime").getAsString());
+
+    var withoutDetails = snapshots.get(1);
+    assertEquals(null, withoutDetails.location());
+    assertEquals(null, withoutDetails.viewingTime());
+    assertFalse(withoutDetails.toJson().has("location"));
+    assertFalse(withoutDetails.toJson().has("viewingTime"));
   }
 
   private static AuthenticationService authProxy() {
