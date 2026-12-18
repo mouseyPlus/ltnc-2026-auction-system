@@ -112,6 +112,28 @@ public class SocketAuctionService {
   }
 
   /**
+   * Fetches all auction sessions through a specific {@link AuctionClient} instance.
+   *
+   * @param client connected auction client
+   * @return parsed list of auction sessions for the seller UI
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static List<AuctionSession> listAuctionSessions(AuctionClient client)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    Objects.requireNonNull(client, "client");
+
+    AuctionMessage request = AuctionMessage.listAuctionSessions(client.nextRequestId());
+    AuctionMessage response =
+        client.sendAndAwait(request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+    validateResponse(response, MessageType.AUCTION_SESSION_LIST, "LIST_AUCTION_SESSIONS");
+    return parseAuctionSessionList(response.getPayload());
+  }
+
+  /**
    * Fetches all auction items belonging to a session using the shared socket.
    *
    * @param sessionId auction session ID
@@ -212,28 +234,6 @@ public class SocketAuctionService {
     if (listeners.isEmpty()) {
       sessionItemListeners.remove(sessionId, listeners);
     }
-  }
-
-  /**
-   * Fetches all auction sessions through a specific {@link AuctionClient} instance.
-   *
-   * @param client connected auction client
-   * @return parsed list of auction sessions for the seller UI
-   * @throws IOException if communication fails or the server returns an error
-   * @throws InterruptedException if the waiting thread is interrupted
-   * @throws ExecutionException if the connection closes before a response arrives
-   * @throws TimeoutException if the server does not respond in time
-   */
-  public static List<AuctionSession> listAuctionSessions(AuctionClient client)
-      throws IOException, InterruptedException, ExecutionException, TimeoutException {
-    Objects.requireNonNull(client, "client");
-
-    AuctionMessage request = AuctionMessage.listAuctionSessions(client.nextRequestId());
-    AuctionMessage response =
-        client.sendAndAwait(request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-
-    validateResponse(response, MessageType.AUCTION_SESSION_LIST, "LIST_AUCTION_SESSIONS");
-    return parseAuctionSessionList(response.getPayload());
   }
 
   /**

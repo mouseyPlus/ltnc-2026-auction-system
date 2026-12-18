@@ -1,5 +1,6 @@
 package com.auction.network;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -159,6 +160,100 @@ class MediaUploadNetworkTest {
   private static String sha256(byte[] bytes) throws Exception {
     return HexFormat.of().formatHex(
         MessageDigest.getInstance("SHA-256").digest(bytes));
+  }
+
+  @Test
+  void avatarMetadataSurvivesReloginAndOnlyOwnerCanDownloadAvatar()
+      throws Exception {
+
+    // 1. User A đăng nhập và upload Avatar.
+    AuctionClient userA = newClient();
+    authenticate(userA, "seller-one");
+
+    byte[] originalAvatar = pngImage(64, 64);
+    AuctionClient.CompletedMedia uploaded = userA.uploadMedia(originalAvatar);
+
+    // 2. User A cập nhật Avatar.
+    AuctionMessage updateResponse = userA.sendAndAwait(
+        AuctionMessage.updateCurrentUserAvatar(
+            userA.nextRequestId(), uploaded.mediaId()),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.USER_PROFILE, updateResponse.getType());
+
+    JsonObject updatedProfile = updateResponse.getPayload();
+    assertEquals(
+        uploaded.mediaId(),
+        updatedProfile.get("avatarMediaId").getAsLong());
+
+    JsonObject updatedMetadata =
+        updatedProfile.getAsJsonObject("avatarMetadata");
+
+    assertNotNull(updatedMetadata);
+    assertEquals(uploaded.mediaId(), updatedMetadata.get("mediaId").getAsLong());
+    assertEquals(originalAvatar.length, updatedMetadata.get("sizeBytes").getAsLong());
+    assertEquals("image/png", updatedMetadata.get("contentType").getAsString());
+    assertEquals(uploaded.sha256(), updatedMetadata.get("sha256").getAsString());
+
+    // 3. Đóng kết nối cũ, mô phỏng User A đăng nhập lại.
+    userA.close();
+
+    AuctionClient userARelogin = newClient();
+    authenticate(userARelogin, "seller-one");
+
+    // 4. Lấy lại profile sau khi đăng nhập.
+    AuctionMessage profileResponse = userARelogin.sendAndAwait(
+        AuctionMessage.getCurrentUserProfile(userARelogin.nextRequestId()),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.USER_PROFILE, profileResponse.getType());
+
+    JsonObject profile = profileResponse.getPayload();
+
+    assertEquals(
+        uploaded.mediaId(),
+        profile.get("avatarMediaId").getAsLong());
+
+    JsonObject avatarMetadata = profile.getAsJsonObject("avatarMetadata");
+
+    assertNotNull(avatarMetadata);
+    assertEquals(uploaded.mediaId(), avatarMetadata.get("mediaId").getAsLong());
+    assertEquals(originalAvatar.length, avatarMetadata.get("sizeBytes").getAsLong());
+    assertEquals("image/png", avatarMetadata.get("contentType").getAsString());
+    assertEquals(uploaded.sha256(), avatarMetadata.get("sha256").getAsString());
+
+    // 5. User A tải Avatar sau khi đăng nhập lại.
+    AuctionClient.MediaMetadata downloadMetadata =
+        new AuctionClient.MediaMetadata(
+            uploaded.mediaId(),
+            0,
+            false,
+            avatarMetadata.get("contentType").getAsString(),
+            avatarMetadata.get("sizeBytes").getAsLong(),
+            avatarMetadata.get("sha256").getAsString());
+
+    AuctionClient.DownloadedMedia downloaded =
+        userARelogin.downloadMedia(downloadMetadata);
+
+    assertArrayEquals(originalAvatar, downloaded.bytes());
+    assertEquals(uploaded.sha256(), downloaded.metadata().sha256());
+
+    // 6. User B không được tải Avatar riêng của User A.
+    AuctionClient userB = newClient();
+    authenticate(userB, "seller-two");
+
+    assertThrows(
+        IOException.class,
+        () -> userB.downloadMediaChunk(uploaded.mediaId(), 0));
+
+    // 7. Guest cũng không được tải Avatar riêng của User A.
+    AuctionClient guest = newClient();
+
+    assertThrows(
+        IOException.class,
+        () -> guest.downloadMediaChunk(uploaded.mediaId(), 0));
   }
 
   @Test

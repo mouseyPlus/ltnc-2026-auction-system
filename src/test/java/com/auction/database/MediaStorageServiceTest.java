@@ -696,6 +696,90 @@ class MediaStorageServiceTest {
         () -> fixture.service.startUpload(0, 10));
   }
 
+
+  @Test
+  void returnsVerifiedAvatarMetadataOnlyToItsOwner(@TempDir Path temporaryDirectory)
+      throws Exception {
+    Fixture fixture = new Fixture(temporaryDirectory);
+
+    byte[] image = encodedImage("png", 32, 32);
+    MediaStorageService.UploadSession upload =
+        fixture.service.startUpload(1, image.length);
+
+    fixture.service.appendChunk(1, upload.uploadId(), 0, image);
+
+    MediaStorageService.CompletedMedia completed =
+        fixture.service.completeUpload(1, upload.uploadId());
+
+    MediaStorageService.ReadyMediaMetadata metadata =
+        fixture.service.getOwnedReadyMediaMetadata(1, completed.mediaId());
+
+    assertEquals(completed.mediaId(), metadata.mediaId());
+    assertEquals(image.length, metadata.sizeBytes());
+    assertEquals("image/png", metadata.contentType());
+    assertEquals(completed.sha256(), metadata.sha256());
+
+    // User B không được đọc metadata Avatar của User A.
+    assertThrows(
+        SecurityException.class,
+        () -> fixture.service.getOwnedReadyMediaMetadata(2, completed.mediaId()));
+
+    // ID không hợp lệ phải bị từ chối.
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> fixture.service.getOwnedReadyMediaMetadata(1, 0));
+  }
+
+  @Test
+  void onlyAvatarOwnerCanDownloadPrivateAvatarChunks(@TempDir Path temporaryDirectory)
+      throws Exception {
+    Fixture fixture = new Fixture(temporaryDirectory);
+
+    byte[] originalImage = encodedImage("png", 32, 32);
+    MediaStorageService.UploadSession upload =
+        fixture.service.startUpload(1, originalImage.length);
+
+    fixture.service.appendChunk(1, upload.uploadId(), 0, originalImage);
+
+    MediaStorageService.CompletedMedia completed =
+        fixture.service.completeUpload(1, upload.uploadId());
+
+    // Mô phỏng User A đăng nhập lại: server nhận lại đúng userId từ session mới.
+    MediaStorageService.MediaDownloadChunk chunk =
+        fixture.service.readMediaChunk(
+            completed.mediaId(), 0, 1L, "SELLER");
+
+    assertEquals(completed.mediaId(), chunk.mediaId());
+    assertEquals(0, chunk.offset());
+    assertEquals(originalImage.length, chunk.nextOffset());
+    assertArrayEquals(originalImage, chunk.data());
+
+    // User B không được tải Avatar riêng của User A.
+    assertThrows(
+        MediaStorageService.UnknownMediaException.class,
+        () -> fixture.service.readMediaChunk(
+            completed.mediaId(), 0, 2L, "SELLER"));
+
+    // Guest cũng không được tải Avatar riêng.
+    assertThrows(
+        MediaStorageService.UnknownMediaException.class,
+        () -> fixture.service.readMediaChunk(
+            completed.mediaId(), 0, null, null));
+  }
+
+  @Test
+  void doesNotExposeMetadataForPendingAvatarUpload(@TempDir Path temporaryDirectory)
+      throws Exception {
+    Fixture fixture = new Fixture(temporaryDirectory);
+
+    MediaStorageService.UploadSession upload =
+        fixture.service.startUpload(1, 128);
+
+    assertThrows(
+        IllegalStateException.class,
+        () -> fixture.service.getOwnedReadyMediaMetadata(1, upload.mediaId()));
+  }
+
   private static byte[] encodedImage(String format, int width, int height) throws Exception {
     return encodedImage(format, width, height, 17);
   }

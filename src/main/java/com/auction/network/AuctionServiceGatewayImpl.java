@@ -1094,23 +1094,62 @@ public class AuctionServiceGatewayImpl
     return mediaStorageService;
   }
 
-  private static UserProfile toUserProfile(User user) {
+  /**
+   * Converts a User entity into a profile snapshot, including Avatar metadata
+   * when the user has uploaded an Avatar.
+   *
+   * @param user user entity loaded from AuthenticationService
+   * @return profile snapshot with Avatar metadata
+   * @throws ServiceException if Avatar metadata cannot be retrieved safely
+   */
+  private UserProfile toUserProfile(User user) throws ServiceException {
     String displayName = (user.getDisplayName() != null && !user.getDisplayName().isBlank())
         ? user.getDisplayName()
         : user.getUsername();
+
     List<String> roles = (user.getRoles() == null)
         ? List.of()
         : user.getRoles().stream()
         .map(Role::name)
         .sorted()
         .toList();
+
+    Long avatarMediaId = user.getAvatarMediaId();
+    AvatarMetadata avatarMetadata = null;
+
+    if (avatarMediaId != null) {
+      MediaStorageService storage = requireMediaStorageService();
+
+      try {
+        MediaStorageService.ReadyMediaMetadata metadata =
+            storage.getOwnedReadyMediaMetadata(user.getId(), avatarMediaId);
+
+        avatarMetadata = new AvatarMetadata(
+            metadata.mediaId(),
+            metadata.sizeBytes(),
+            metadata.contentType(),
+            metadata.sha256());
+
+      } catch (SecurityException forbidden) {
+        throw new ServiceException(
+            AuctionMessage.ERR_FORBIDDEN,
+            "Avatar does not belong to the authenticated user.");
+
+      } catch (SQLException | RuntimeException failure) {
+        throw new ServiceException(
+            AuctionMessage.ERR_INTERNAL_ERROR,
+            "Avatar metadata could not be retrieved.");
+      }
+    }
+
     return new UserProfile(
         user.getId(),
         user.getUsername(),
         displayName,
         user.getEmail(),
         user.getPhone(),
-        user.getAvatarMediaId(),
+        avatarMediaId,
+        avatarMetadata,
         roles);
   }
 

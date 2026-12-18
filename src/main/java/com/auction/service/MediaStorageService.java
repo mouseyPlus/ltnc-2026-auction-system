@@ -329,6 +329,55 @@ public final class MediaStorageService implements AutoCloseable {
   }
 
   /**
+   * Returns verified metadata for an Avatar owned by the authenticated user.
+   *
+   * <p>Only READY media with complete and valid metadata can be returned.
+   * Metadata belonging to another user is never exposed.</p>
+   *
+   * @param authenticatedUserId trusted ID from the authenticated session
+   * @param mediaId Avatar media ID
+   * @return metadata required by the client to download and verify the Avatar
+   * @throws SQLException if media metadata cannot be read
+   */
+  public ReadyMediaMetadata getOwnedReadyMediaMetadata(
+      long authenticatedUserId, long mediaId) throws SQLException {
+
+    validateUserId(authenticatedUserId);
+
+    if (mediaId <= 0) {
+      throw new IllegalArgumentException("Media ID must be positive");
+    }
+
+    MediaRecord media =
+        mediaDao.findById(mediaId).orElseThrow(UnknownMediaException::new);
+
+    if (media.uploadedByUserId() != authenticatedUserId) {
+      throw new SecurityException("Media belongs to another user");
+    }
+
+    if (!"READY".equals(media.state())) {
+      throw new IllegalStateException("Media upload is not ready");
+    }
+
+    Long sizeBytes = media.sizeBytes();
+
+    if (sizeBytes == null
+        || sizeBytes < 1
+        || sizeBytes > MediaDAO.MAX_SIZE_BYTES
+        || sizeBytes != media.expectedSizeBytes()
+        || !isSupportedContentType(media.contentType())
+        || !isSha256(media.sha256())) {
+      throw new IllegalStateException("Avatar media metadata is inconsistent");
+    }
+
+    return new ReadyMediaMetadata(
+        media.mediaId(),
+        sizeBytes,
+        media.contentType(),
+        media.sha256());
+  }
+
+  /**
    * Lists authorized READY media attached to an item in gallery-position order.
    *
    * @param itemId item whose gallery is requested
@@ -1294,6 +1343,14 @@ public final class MediaStorageService implements AutoCloseable {
   /** Verified metadata returned after successful completion. */
   public record CompletedMedia(
       long mediaId, String uploadId, long sizeBytes, String contentType, String sha256) {
+  }
+
+  /** Verified metadata for an owned READY media object. */
+  public record ReadyMediaMetadata(
+      long mediaId,
+      long sizeBytes,
+      String contentType,
+      String sha256) {
   }
 
   /** Authorized gallery metadata, without upload IDs or server storage keys. */
