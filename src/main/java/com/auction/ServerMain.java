@@ -5,6 +5,7 @@ import com.auction.database.BidDAO;
 import com.auction.database.ConnectionProvider;
 import com.auction.database.DatabaseConnection;
 import com.auction.database.DatabaseInitializer;
+import com.auction.database.DemoDataSeeder;
 import com.auction.database.FavoriteDAO;
 import com.auction.database.ItemDAO;
 import com.auction.database.ItemDetailsDAO;
@@ -57,7 +58,11 @@ public final class ServerMain {
       AuctionDAO auctionDao = new AuctionDAO(provider);
       BidDAO bidDao = new BidDAO(provider);
       SessionDAO sessionDao = new SessionDAO(provider);
-      sessionDao.seedDefaultSessionsIfEmpty();
+      if (Boolean.parseBoolean(System.getenv("AUCTION_DEMO_SEED"))) {
+        DemoDataSeeder.seed(provider);
+      } else {
+        sessionDao.seedDefaultSessionsIfEmpty();
+      }
       MediaDAO mediaDao = new MediaDAO(provider);
       ItemMediaDAO itemMediaDao = new ItemMediaDAO(provider);
       MediaStorageService mediaStorageService =
