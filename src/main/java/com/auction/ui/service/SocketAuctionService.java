@@ -27,12 +27,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.function.Consumer;
 
 /** Retrieves auction data from the auction server through the shared socket client. */
 public class SocketAuctionService {
@@ -41,23 +38,6 @@ public class SocketAuctionService {
   private static final String DEFAULT_ART_IMAGE = "/com/auction/image/auctions/art1.jpg";
   private static final String DEFAULT_VEHICLE_IMAGE = "/com/auction/image/auctions/vehicle1.jpg";
   private static final String DEFAULT_JEWELRY_IMAGE = "/com/auction/image/auctions/jewel1.jpg";
-
-  /**
-   * Listeners waiting for item-list updates, grouped by auction session ID.
-   */
-  private static final Map<Long, CopyOnWriteArrayList<
-      Consumer<List<AuctionServiceGateway.AuctionListItem>>>> sessionItemListeners =
-      new ConcurrentHashMap<>();
-
-  /**
-   * One shared listener receives server messages and dispatches session updates.
-   */
-  private static final Consumer<AuctionMessage> SERVER_MESSAGE_LISTENER =
-      SocketAuctionService::handleServerMessage;
-
-  static {
-    SocketClientManager.addMessageListener(SERVER_MESSAGE_LISTENER);
-  }
 
   private SocketAuctionService() {}
 
@@ -109,109 +89,6 @@ public class SocketAuctionService {
   public static List<AuctionSession> listAuctionSessions()
       throws IOException, InterruptedException, ExecutionException, TimeoutException {
     return listAuctionSessions(SocketClientManager.getClient());
-  }
-
-  /**
-   * Fetches all auction items belonging to a session using the shared socket.
-   *
-   * @param sessionId auction session ID
-   * @return items currently belonging to the session
-   */
-  public static List<AuctionServiceGateway.AuctionListItem> listAuctionItems(
-      long sessionId)
-      throws IOException, InterruptedException, ExecutionException, TimeoutException {
-    return listAuctionItems(SocketClientManager.getClient(), sessionId);
-  }
-
-  /**
-   * Fetches all auction items belonging to a session through a specific client.
-   *
-   * @param client connected auction client
-   * @param sessionId auction session ID
-   * @return items currently belonging to the session
-   */
-  public static List<AuctionServiceGateway.AuctionListItem> listAuctionItems(
-      AuctionClient client,
-      long sessionId)
-      throws IOException, InterruptedException, ExecutionException, TimeoutException {
-
-    Objects.requireNonNull(client, "client");
-
-    AuctionMessage request =
-        AuctionMessage.listAuctionItems(client.nextRequestId(), sessionId);
-
-    AuctionMessage response =
-        client.sendAndAwait(request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-
-    validateResponse(response, MessageType.AUCTION_ITEM_LIST, "LIST_AUCTION_ITEMS");
-
-    long responseSessionId = response.getPayload().get("sessionId").getAsLong();
-    if (responseSessionId != sessionId) {
-      throw new IOException("Server returned items for an unexpected session.");
-    }
-
-    return parseAuctionSessionItems(response.getPayload());
-  }
-
-  /**
-   * Subscribes to item-list updates for a session and returns its initial item list.
-   *
-   * @param sessionId auction session ID
-   * @param listener callback invoked whenever the session item list changes
-   * @return initial item list returned by the server
-   */
-  public static List<AuctionServiceGateway.AuctionListItem> subscribeAuctionSession(
-      long sessionId,
-      Consumer<List<AuctionServiceGateway.AuctionListItem>> listener)
-      throws IOException, InterruptedException, ExecutionException, TimeoutException {
-
-    Objects.requireNonNull(listener, "listener");
-
-    CopyOnWriteArrayList<Consumer<List<AuctionServiceGateway.AuctionListItem>>> listeners =
-        sessionItemListeners.computeIfAbsent(
-            sessionId, ignored -> new CopyOnWriteArrayList<>());
-
-    listeners.addIfAbsent(listener);
-
-    try {
-      // The listener is registered before the request so an update cannot be missed.
-      return listAuctionItems(sessionId);
-    } catch (IOException | InterruptedException | ExecutionException | TimeoutException
-             | RuntimeException e) {
-      listeners.remove(listener);
-      if (listeners.isEmpty()) {
-        sessionItemListeners.remove(sessionId, listeners);
-      }
-      throw e;
-    }
-  }
-
-  /**
-   * Removes a listener for updates to a session's item list.
-   *
-   * @param sessionId auction session ID
-   * @param listener callback previously registered
-   */
-  public static void removeAuctionSessionListener(
-      long sessionId,
-      Consumer<List<AuctionServiceGateway.AuctionListItem>> listener) {
-
-    if (listener == null) {
-      return;
-    }
-
-    CopyOnWriteArrayList<Consumer<List<AuctionServiceGateway.AuctionListItem>>> listeners =
-        sessionItemListeners.get(sessionId);
-
-    if (listeners == null) {
-      return;
-    }
-
-    listeners.remove(listener);
-
-    if (listeners.isEmpty()) {
-      sessionItemListeners.remove(sessionId, listeners);
-    }
   }
 
   /**
@@ -1211,94 +1088,6 @@ public class SocketAuctionService {
   }
 
   // --- HELPERS ---
-  /**
-   * Handles unsolicited server messages and dispatches session item updates.
-   *
-   * @param message message received from the server
-   */
-  private static void handleServerMessage(AuctionMessage message) {
-    if (message == null || message.getType() != MessageType.ITEM_LIST_UPDATED) {
-      return;
-    }
-
-    try {
-      JsonObject payload = message.getPayload();
-      long sessionId = payload.get("sessionId").getAsLong();
-
-      CopyOnWriteArrayList<Consumer<List<AuctionServiceGateway.AuctionListItem>>> listeners =
-          sessionItemListeners.get(sessionId);
-
-      if (listeners == null || listeners.isEmpty()) {
-        return;
-      }
-
-      List<AuctionServiceGateway.AuctionListItem> updatedItems =
-          parseAuctionSessionItems(payload);
-
-      for (Consumer<List<AuctionServiceGateway.AuctionListItem>> listener : listeners) {
-        try {
-          listener.accept(updatedItems);
-        } catch (RuntimeException e) {
-          // One UI listener must not interrupt delivery to other listeners.
-        }
-      }
-    } catch (IOException | RuntimeException e) {
-      // Ignore malformed update messages and keep the socket reader alive.
-    }
-  }
-
-  /**
-   * Parses the item list contained in an AUCTION_ITEM_LIST or ITEM_LIST_UPDATED payload.
-   *
-   * @param payload server response or event payload
-   * @return immutable list of auction items
-   * @throws IOException if an item has an invalid payload
-   */
-  static List<AuctionServiceGateway.AuctionListItem> parseAuctionSessionItems(
-      JsonObject payload) throws IOException {
-
-    if (payload == null
-        || !payload.has("items")
-        || payload.get("items").isJsonNull()) {
-      return List.of();
-    }
-
-    JsonArray array = payload.getAsJsonArray("items");
-    List<AuctionServiceGateway.AuctionListItem> items = new ArrayList<>(array.size());
-
-    for (JsonElement element : array) {
-      if (element == null || !element.isJsonObject()) {
-        continue;
-      }
-
-      JsonObject item = element.getAsJsonObject();
-
-      try {
-        items.add(new AuctionServiceGateway.AuctionListItem(
-            item.get("auctionId").getAsLong(),
-            item.get("itemId").getAsLong(),
-            readRequiredString(item, "itemName"),
-            readOptionalString(item, "category"),
-            readOptionalString(item, "location"),
-            readOptionalString(item, "imagePath"),
-            item.get("sellerId").getAsLong(),
-            item.get("startingPrice").getAsLong(),
-            item.get("currentPrice").getAsLong(),
-            readRequiredString(item, "status"),
-            readRequiredString(item, "startTimeUtc"),
-            readRequiredString(item, "endTimeUtc"),
-            item.get("bidCount").getAsInt(),
-            readOptionalLong(item, "highestBidderId"),
-            readOptionalLong(item, "sessionId"),
-            readOptionalLong(item, "coverMediaId")));
-      } catch (RuntimeException e) {
-        throw new IOException("Invalid auction session item payload: " + item, e);
-      }
-    }
-
-    return List.copyOf(items);
-  }
-
   static List<Auction> parseAuctionList(JsonObject payload) throws IOException {
     if (payload == null || !payload.has("auctions") || payload.get("auctions").isJsonNull()) {
       return List.of();

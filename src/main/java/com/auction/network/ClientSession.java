@@ -13,8 +13,6 @@ public class ClientSession {
   private volatile String role;
   private volatile String displayName;
   private final Set<Long> subscribedAuctionIds = ConcurrentHashMap.newKeySet();
-  private final Set<Long> subscribedAuctionSessionIds
-      = ConcurrentHashMap.newKeySet();
 
   /**
    * Khởi tạo một phiên kết nối client chưa xác thực.
@@ -98,39 +96,5 @@ public class ClientSession {
   /** Xóa toàn bộ đăng ký theo dõi phiên đấu giá của phiên kết nối này. */
   public void clearSubscriptions() {
     subscribedAuctionIds.clear();
-  }
-
-  /**
-   * Đăng ký theo dõi danh sách item của một Auction Session.
-   *
-   * @param sessionId mã Auction Session
-   * @return true nếu đăng ký mới thành công
-   */
-  public boolean addSessionSubscription(long sessionId) {
-    return subscribedAuctionSessionIds.add(sessionId);
-  }
-
-  /**
-   * Hủy theo dõi danh sách item của một Auction Session.
-   *
-   * @param sessionId mã Auction Session
-   * @return true nếu trước đó client đang theo dõi
-   */
-  public boolean removeSessionSubscription(long sessionId) {
-    return subscribedAuctionSessionIds.remove(sessionId);
-  }
-
-  /**
-   * Lấy danh sách Auction Session mà client đang theo dõi.
-   *
-   * @return danh sách ID không thể chỉnh sửa trực tiếp
-   */
-  public Set<Long> getSubscribedAuctionSessionIds() {
-    return Collections.unmodifiableSet(subscribedAuctionSessionIds);
-  }
-
-  /** Xóa toàn bộ đăng ký theo dõi Auction Session. */
-  public void clearSessionSubscriptions() {
-    subscribedAuctionSessionIds.clear();
   }
 }

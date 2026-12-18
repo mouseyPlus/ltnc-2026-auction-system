@@ -212,17 +212,10 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
     if (handler == null) {
       return;
     }
-
     activeHandlers.remove(handler);
-
     for (Long auctionId : subscriptions.keySet()) {
       unsubscribe(auctionId, handler);
     }
-<<<<<<< HEAD
-=======
-
-    // Gỡ client khỏi tất cả Auction Session đang theo dõi.
->>>>>>> origin/fix/media-authorization-tests
     for (Long sessionId : sessionSubscriptions.keySet()) {
       unsubscribeSession(sessionId, handler);
     }
@@ -244,81 +237,6 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
   public void onAuctionClosed(AuctionServiceGateway.AuctionClosedEvent event) {
     broadcast(
         event.auctionId(), AuctionMessage.event(MessageType.AUCTION_CLOSED, event.toJson()));
-  }
-
-  /**
-   * Broadcasts an event to all clients currently connected to the server.
-   *
-   * <p>It is intended for server-wide notifications, such as updates to the
-   * auction session list displayed on the Home page.</p>
-   *
-   * @param event the event message to send to all connected clients
-   * @throws NullPointerException if the event is null
-   */
-  public void broadcastSessions(AuctionMessage event) {
-    Objects.requireNonNull(event, "event");
-
-    for (ClientHandler handler : activeHandlers) {
-      if (!handler.sendEvent(event)) {
-        handler.close();
-      }
-    }
-  }
-
-  /**
-   * Đăng ký một client nhận cập nhật danh sách item của Auction Session.
-   *
-   * @param sessionId mã Auction Session cần theo dõi
-   * @param handler client đăng ký theo dõi
-   */
-  public void subscribeSession(long sessionId, ClientHandler handler) {
-    if (sessionId <= 0) {
-      throw new IllegalArgumentException("Invalid sessionId: " + sessionId);
-    }
-    Objects.requireNonNull(handler, "handler");
-
-    sessionSubscriptions.compute(sessionId, (id, set) -> {
-      Set<ClientHandler> target =
-          (set == null) ? ConcurrentHashMap.newKeySet() : set;
-      target.add(handler);
-      return target;
-    });
-  }
-
-  /**
-   * Hủy đăng ký nhận cập nhật danh sách item của Auction Session.
-   *
-   * @param sessionId mã Auction Session cần hủy theo dõi
-   * @param handler client cần gỡ đăng ký
-   */
-  public void unsubscribeSession(long sessionId, ClientHandler handler) {
-    if (handler == null) {
-      return;
-    }
-
-    sessionSubscriptions.computeIfPresent(sessionId, (id, set) -> {
-      set.remove(handler);
-      return set.isEmpty() ? null : set;
-    });
-  }
-
-  /**
-   * Phát cập nhật danh sách item đến các client đang xem đúng Auction Session.
-   *
-   * @param sessionId mã Auction Session nhận cập nhật
-   * @param event bản tin cập nhật danh sách item
-   */
-  public void broadcastItems(long sessionId, AuctionMessage event) {
-    Set<ClientHandler> subscribers = sessionSubscriptions.get(sessionId);
-    if (subscribers == null || subscribers.isEmpty()) {
-      return;
-    }
-
-    for (ClientHandler handler : subscribers) {
-      if (!handler.sendEvent(event)) {
-        handler.close();
-      }
-    }
   }
 
   private void broadcast(long auctionId, AuctionMessage event) {
