@@ -41,7 +41,7 @@ jobs:
         run: |
           if [[ -f ./mvnw ]]; then
             chmod +x ./mvnw
-            ./mvnw --batch-mode clean verify
+            xvfb-run -a ./mvnw --batch-mode clean verify
           else
-            mvn --batch-mode clean verify
+            xvfb-run -a mvn --batch-mode clean verify
           fi
