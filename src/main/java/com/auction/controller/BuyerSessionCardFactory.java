@@ -4,8 +4,6 @@ import com.auction.ui.model.AuctionSession;
 import com.auction.ui.navigation.NavigationManager;
 import com.auction.ui.service.SessionFavoritesService;
 import com.auction.ui.session.UserSession;
-import javafx.scene.paint.Color;
-import javafx.scene.shape.SVGPath;
 import java.io.IOException;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -18,7 +16,9 @@ import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
 import javafx.scene.shape.Rectangle;
+import javafx.scene.shape.SVGPath;
 
 /** Creates buyer-facing auction session cards. */
 public final class BuyerSessionCardFactory {
@@ -48,7 +48,7 @@ public final class BuyerSessionCardFactory {
           BuyerSessionCardFactory.class.getResource(
               "/com/auction/fxml/auction-card.fxml"));
 
-      VBox card = loader.load();
+      final VBox card = loader.load();
 
       Label codeLabel = (Label)
           loader.getNamespace().get("auctionCodeLabel");
@@ -59,22 +59,22 @@ public final class BuyerSessionCardFactory {
       Label dateLabel = (Label)
           loader.getNamespace().get("auctionDateLabel");
 
-      Label locationLabel = (Label)
+      final Label locationLabel = (Label)
           loader.getNamespace().get("locationLabel");
 
-      Label statusLabel = (Label)
+      final Label statusLabel = (Label)
           loader.getNamespace().get("statusLabel");
 
-      Label viewingTimesLabel = (Label)
+      final Label viewingTimesLabel = (Label)
           loader.getNamespace().get("viewingTimesLabel");
 
-      ImageView imageView = (ImageView)
+      final ImageView imageView = (ImageView)
           loader.getNamespace().get("auctionImageView");
 
-      Button browseButton = (Button)
+      final Button browseButton = (Button)
           loader.getNamespace().get("browseButton");
 
-      Button favoriteButton = (Button)
+      final Button favoriteButton = (Button)
           loader.getNamespace().get("favoriteButton");
 
       codeLabel.setText(String.format(
@@ -99,7 +99,7 @@ public final class BuyerSessionCardFactory {
               ? "Viewing time to be announced"
               : session.viewingTime());
 
-      statusLabel.setText(session.status());
+      statusLabel.setText(session.displayStatusLabel());
 
       statusLabel.setVisible(true);
       statusLabel.setManaged(true);

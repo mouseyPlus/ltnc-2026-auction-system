@@ -1,13 +1,24 @@
 package com.auction.controller;
 
+import com.auction.ui.model.AuctionLot;
 import com.auction.ui.model.AuctionSession;
 import com.auction.ui.navigation.NavigationManager;
 import com.auction.ui.service.SessionFavoritesService;
+import com.auction.ui.service.SocketAuctionService;
+import com.auction.ui.service.SocketLotMediaService;
 import com.auction.ui.session.UserSession;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
+import javafx.fxml.FXMLLoader;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -15,6 +26,7 @@ import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.util.Duration;
 
 /** Controls the user's saved sessions and lots. */
 public class MyFavoritesController {
@@ -47,7 +59,17 @@ public class MyFavoritesController {
   private String sessionFilter = "ALL";
   private String lotFilter = "ALL";
 
+  private List<String> renderedSessionStatuses = List.of();
   private int columnCount = 3;
+  private List<SavedLot> savedLots = List.of();
+  private int savedItemCount;
+  private boolean loadingLots;
+  private boolean lotsFailed;
+  private Task<FavoriteData> lotsTask;
+
+  private record SavedLot(AuctionLot lot, byte[] cover) {}
+
+  private record FavoriteData(int count, List<SavedLot> lots) {}
 
   @FXML
   private void initialize() {
@@ -58,6 +80,34 @@ public class MyFavoritesController {
     setupActions();
 
     selectTab(FavoriteTab.SESSIONS);
+    Timeline statusTimer = new Timeline(new KeyFrame(Duration.seconds(1), event -> {
+      if (selectedTab == FavoriteTab.SESSIONS
+          && !renderedSessionStatuses.equals(currentSessionStatuses())) {
+        renderFavorites();
+      }
+    }));
+    statusTimer.setCycleCount(Timeline.INDEFINITE);
+    favoritesItemsBox.sceneProperty().addListener((obs, oldScene, newScene) -> {
+      if (newScene == null) {
+        statusTimer.stop();
+      } else {
+        if (selectedTab == FavoriteTab.SESSIONS) {
+          renderFavorites();
+        }
+        statusTimer.play();
+      }
+    });
+    if (favoritesItemsBox.getScene() != null) {
+      statusTimer.play();
+    }
+    favoritesItemsBox.sceneProperty().addListener((obs, oldScene, newScene) -> {
+      if (newScene != null) {
+        loadSavedLots();
+      }
+    });
+    if (favoritesItemsBox.getScene() != null) {
+      loadSavedLots();
+    }
 
     favoritesItemsBox.widthProperty().addListener(
         (observable, oldWidth, newWidth) -> {
@@ -218,10 +268,16 @@ public class MyFavoritesController {
             + getSavedSessions().size()
             + ")");
 
-    lotsTabButton.setText("Lots");
+    lotsTabButton.setText(loadingLots || lotsFailed ? "Lots" : "Lots (" + savedItemCount + ")");
+  }
+
+  private List<String> currentSessionStatuses() {
+    return getSavedSessions().stream()
+        .map(session -> session.id() + ":" + session.displayStatus().name()).toList();
   }
 
   private void renderSessions() {
+    renderedSessionStatuses = currentSessionStatuses();
 
     List<AuctionSession> allFavorites =
         getSavedSessions();
@@ -264,18 +320,125 @@ public class MyFavoritesController {
     }
   }
 
+  private void loadSavedLots() {
+    if (!UserSession.isLoggedIn()) {
+      return;
+    }
+    if (lotsTask != null) {
+      lotsTask.cancel();
+    }
+    final Long userId = UserSession.getUserId();
+    loadingLots = true;
+    lotsFailed = false;
+    renderFavorites();
+    Task<FavoriteData> task = new Task<>() {
+      @Override
+      protected FavoriteData call() throws Exception {
+        Set<Long> ids = new HashSet<>();
+        for (var item : SocketAuctionService.listMyFavorites()) {
+          ids.add(item.itemId());
+        }
+        List<SavedLot> result = new ArrayList<>();
+        if (!ids.isEmpty()) {
+          for (AuctionLot lot : SocketAuctionService.listAllLots()) {
+            if (isCancelled()) {
+              break;
+            }
+            if (!ids.contains(lot.itemId())) {
+              continue;
+            }
+            byte[] cover = null;
+            try {
+              cover = SocketLotMediaService.loadCover(lot);
+            } catch (IOException | java.util.concurrent.TimeoutException e) {
+              // Keep the card visible even if its cover is unavailable.
+            }
+            result.add(new SavedLot(lot, cover));
+          }
+        }
+        return new FavoriteData(ids.size(), List.copyOf(result));
+      }
+    };
+    lotsTask = task;
+    task.setOnSucceeded(event -> {
+      if (lotsTask != task || !Objects.equals(userId, UserSession.getUserId())) {
+        return;
+      }
+      lotsTask = null;
+      loadingLots = false;
+      savedLots = task.getValue().lots();
+      savedItemCount = task.getValue().count();
+      renderFavorites();
+    });
+    task.setOnFailed(event -> {
+      if (lotsTask != task || !Objects.equals(userId, UserSession.getUserId())) {
+        return;
+      }
+      lotsTask = null;
+      loadingLots = false;
+      lotsFailed = true;
+      task.getException().printStackTrace();
+      renderFavorites();
+    });
+    Thread thread = new Thread(task, "load-saved-lots");
+    thread.setDaemon(true);
+    thread.start();
+  }
+
   private void renderLots() {
+    if (loadingLots || lotsFailed) {
+      favoritesCountLabel.setText("Saved lots");
+      favoritesGrid.setVisible(false);
+      favoritesGrid.setManaged(false);
+      showMessage(loadingLots ? "Loading saved lots..." : "Unable to load saved lots",
+          loadingLots ? "" : "Reopen My Favorites to try again.", false);
+      return;
+    }
+    List<SavedLot> filtered = savedLots.stream()
+        .filter(entry -> switch (selectedFilter) {
+          case "RUNNING" -> entry.lot().isLive();
+          case "OPEN" -> entry.lot().isUpcoming();
+          case "ENDED" -> entry.lot().isEnded();
+          default -> true;
+        })
+        .sorted(Comparator.comparingInt((SavedLot entry) ->
+                entry.lot().isLive() ? 0 : entry.lot().isUpcoming() ? 1 : 2)
+            .thenComparing(entry -> entry.lot().startTimeUtc()))
+        .toList();
+    favoritesCountLabel.setText(filtered.size() + " saved lots");
+    if (filtered.isEmpty()) {
+      favoritesGrid.setVisible(false);
+      favoritesGrid.setManaged(false);
+      if (savedItemCount > 0 && savedLots.isEmpty()) {
+        showMessage("Saved items unavailable", "No public lots match your saved items.", false);
+      } else {
+        showEmptyState(savedItemCount == 0);
+      }
+      return;
+    }
+    for (int i = 0; i < filtered.size(); i++) {
+      SavedLot entry = filtered.get(i);
+      try {
+        FXMLLoader loader = new FXMLLoader(getClass().getResource(
+            "/com/auction/fxml/lot-card.fxml"));
+        VBox card = loader.load();
+        LotCardController controller = loader.getController();
+        controller.setLot(entry.lot(), entry.cover(), () -> openLot(entry.lot()));
+        favoritesGrid.add(card, i % columnCount, i / columnCount);
+      } catch (IOException e) {
+        e.printStackTrace();
+        favoritesGrid.add(new Label("Unable to display lot"), i % columnCount, i / columnCount);
+      }
+    }
+  }
 
-    favoritesCountLabel.setText(
-        "Saved lots");
-
-    favoritesGrid.setVisible(false);
-    favoritesGrid.setManaged(false);
-
-    showMessage(
-        "Saved lots",
-        "Lot favorites are not connected yet.",
-        false);
+  private void openLot(AuctionLot lot) {
+    try {
+      NavigationManager.<LotDetailController>push("lot-detail.fxml",
+          "Online Auction - " + lot.name(), controller -> controller.setLot(lot));
+    } catch (IOException e) {
+      e.printStackTrace();
+    }
   }
 
   private boolean matchesFilter(
@@ -284,15 +447,15 @@ public class MyFavoritesController {
     return switch (selectedFilter) {
 
       case "RUNNING" ->
-          "RUNNING".equals(session.status());
+          "RUNNING".equals(session.displayStatus().name());
 
       case "OPEN" ->
-          "OPEN".equals(session.status());
+          "OPEN".equals(session.displayStatus().name());
 
       case "ENDED" ->
-          "FINISHED".equals(session.status())
+          "FINISHED".equals(session.displayStatus().name())
               || "CANCELED".equals(
-              session.status());
+              session.displayStatus().name());
 
       default -> true;
     };
@@ -301,7 +464,7 @@ public class MyFavoritesController {
   private int statusPriority(
       AuctionSession session) {
 
-    return switch (session.status()) {
+    return switch (session.displayStatus().name()) {
       case "RUNNING" -> 0;
       case "OPEN" -> 1;
       case "FINISHED" -> 2;

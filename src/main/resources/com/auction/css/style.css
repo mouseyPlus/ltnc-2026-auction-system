@@ -1141,3 +1141,174 @@
     -fx-border-color: transparent transparent #142B50 transparent;
     -fx-border-width: 0 0 2px 0;
 }
+
+/* ==================== CHANGE PASSWORD ==================== */
+
+.change-password-root {
+    -fx-background-color: #FFFFFF;
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 14px;
+}
+
+.change-password-root .dialog-title {
+    -fx-font-family: "Bodoni Moda 28pt SemiBold";
+    -fx-font-size: 32px;
+    -fx-text-fill: #142B50;
+}
+
+.change-password-root .dialog-subtitle {
+    -fx-font-size: 12px;
+    -fx-text-fill: #7A8492;
+}
+
+.change-password-root .field-label {
+    -fx-font-size: 13px;
+    -fx-text-fill: #142B50;
+}
+
+.change-password-root .password-field,
+.change-password-root .text-field {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 7px;
+    -fx-background-insets: 0;
+    -fx-border-color: #D4D8DF;
+    -fx-border-width: 1px;
+    -fx-border-radius: 7px;
+    -fx-padding: 11px 14px;
+    -fx-font-size: 14px;
+    -fx-text-fill: #142B50;
+    -fx-prompt-text-fill: #9CA3AF;
+    -fx-highlight-fill: #142B50;
+    -fx-highlight-text-fill: white;
+}
+
+.change-password-root .password-field:hover,
+.change-password-root .text-field:hover {
+    -fx-border-color: #A0A9B7;
+}
+
+.change-password-root .password-field:focused,
+.change-password-root .text-field:focused {
+    -fx-border-color: #142B50;
+}
+
+.change-password-root .requirement-label {
+    -fx-font-size: 11px;
+    -fx-text-fill: #8993A1;
+}
+
+.change-password-root .check-box {
+    -fx-font-size: 12px;
+    -fx-text-fill: #142B50;
+    -fx-cursor: hand;
+}
+
+.change-password-root .check-box .box {
+    -fx-background-color: white;
+    -fx-background-radius: 3px;
+    -fx-border-color: #BCC4D0;
+    -fx-border-radius: 3px;
+}
+
+.change-password-root .check-box:selected .box {
+    -fx-background-color: #142B50;
+    -fx-border-color: #142B50;
+}
+
+.change-password-root .check-box:selected .mark {
+    -fx-background-color: white;
+}
+
+.change-password-root .primary-button {
+    -fx-background-color: #142B50;
+    -fx-background-radius: 7px;
+    -fx-text-fill: white;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-cursor: hand;
+}
+
+.change-password-root .primary-button:hover {
+    -fx-background-color: #203E68;
+}
+
+.change-password-root .primary-button:pressed {
+    -fx-background-color: #0D203D;
+}
+
+.change-password-root .primary-button:disabled {
+    -fx-background-color: #A4ADBA;
+    -fx-opacity: 1;
+    -fx-cursor: default;
+}
+
+.change-password-root .cancel-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 7px;
+    -fx-text-fill: #142B50;
+    -fx-font-size: 12px;
+    -fx-cursor: hand;
+}
+
+.change-password-root .cancel-button:hover {
+    -fx-background-color: #F1F3F6;
+}
+
+.change-password-root .error-label {
+    -fx-text-fill: #B42318;
+    -fx-font-size: 12px;
+}
+
+.change-password-root .separator .line {
+    -fx-border-color: #E5E7EB;
+    -fx-border-width: 1px 0 0 0;
+}
+
+/* ==================== CONFIRM BID ==================== */
+
+.confirm-bid-dialog {
+    -fx-background-color: white;
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-padding: 24px;
+}
+
+.confirm-bid-dialog .label {
+    -fx-text-fill: #142B50;
+    -fx-font-size: 14px;
+}
+
+.confirm-bid-dialog .confirm-bid-title {
+    -fx-font-family: "Bodoni Moda 28pt SemiBold";
+    -fx-font-size: 30px;
+}
+
+.confirm-bid-dialog .confirm-bid-amount {
+    -fx-font-family: "Inter 18pt SemiBold";
+    -fx-font-size: 30px;
+    -fx-text-fill: #142B50;
+}
+
+.confirm-bid-dialog .button {
+    -fx-background-color: #F1F3F6;
+    -fx-background-radius: 7px;
+    -fx-text-fill: #142B50;
+    -fx-padding: 12px 24px;
+    -fx-cursor: hand;
+}
+
+.confirm-bid-dialog .button:hover {
+    -fx-background-color: #E5E9EF;
+}
+
+.confirm-bid-dialog .confirm-bid-primary {
+    -fx-background-color: #142B50;
+    -fx-text-fill: white;
+}
+
+.confirm-bid-dialog .confirm-bid-primary:hover {
+    -fx-background-color: #203E68;
+}
+
+.confirm-bid-dialog .confirm-bid-primary:pressed {
+    -fx-background-color: #0D203D;
+}

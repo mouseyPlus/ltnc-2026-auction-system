@@ -5,8 +5,8 @@ import com.auction.ui.service.SocketAuctionService;
 import com.auction.ui.service.SocketClientManager;
 import com.auction.ui.session.UserSession;
 import java.io.IOException;
-import java.util.function.Consumer;
 import java.util.Locale;
+import java.util.function.Consumer;
 import javafx.beans.value.ChangeListener;
 import javafx.concurrent.Task;
 import javafx.fxml.FXML;
@@ -443,6 +443,7 @@ public class HeaderController {
     }
   }
 
+  /** Updates the text displayed in the search field. */
   public void setSearchText(String keyword) {
     if (!searchField.getText().equals(keyword)) {
       searchField.setText(keyword);

@@ -1,60 +1,74 @@
 package com.auction.ui.service;
 
 import com.auction.network.AuctionClient;
+import com.auction.network.AuctionMessage;
 import java.io.IOException;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+import javafx.application.Platform;
 
-/** Manages the shared socket connection for the user interface. */
+/** Manages the shared socket connection and realtime event listeners. */
 public final class SocketClientManager {
+  private static volatile AuctionClient client;
+  private static final CopyOnWriteArrayList<Consumer<AuctionMessage>> LISTENERS =
+      new CopyOnWriteArrayList<>();
 
-  private static AuctionClient client;
+  private SocketClientManager() {}
 
-  private SocketClientManager() {
-  }
-
-  /**
-   * Connects the client to the auction server.
-   *
-   * @param host the server address
-   * @param port the server port
-   * @throws IOException if the connection fails
-   */
-  public static synchronized void connect(String host, int port)
-      throws IOException {
-    // nếu đang kết nối rồi thì giữ nguyên, chưa kết nối (hoặc đã đứt) thì mới mở mới.
+  /** Establishes a connection to the auction server. */
+  public static synchronized void connect(String host, int port) throws IOException {
     if (client != null && client.isConnected()) {
       return;
     }
     disconnect();
-
-    AuctionClient newClient = new AuctionClient();
-
+    AuctionClient next = new AuctionClient();
     try {
-      newClient.connect(host, port, null);
-      client = newClient;
+      next.connect(host, port, message -> dispatch(next, message));
+      client = next;
     } catch (IOException e) {
-      newClient.close();
+      next.close();
       throw e;
     }
   }
 
-  /**
-   * Returns the shared auction client.
-   *
-   * @return the auction client
-   */
+  /** Registers a listener for incoming auction messages. */
+  public static void addListener(Consumer<AuctionMessage> listener) {
+    LISTENERS.addIfAbsent(listener);
+  }
+
+  /** Registers a listener for incoming auction messages. */
+  public static void removeListener(Consumer<AuctionMessage> listener) {
+    LISTENERS.remove(listener);
+  }
+
+  private static void dispatch(AuctionClient source, AuctionMessage message) {
+    switch (message.getType()) {
+      case AUCTION_STARTED, BID_UPDATE, AUCTION_CLOSED -> Platform.runLater(() -> {
+        if (client == source) {
+          for (Consumer<AuctionMessage> listener : LISTENERS) {
+            listener.accept(message);
+          }
+        }
+      });
+      default -> {
+      }
+    }
+  }
+
+  /** Returns the currently connected auction client. */
   public static synchronized AuctionClient getClient() {
     if (client == null || !client.isConnected()) {
       throw new IllegalStateException("Client is not connected.");
     }
-
     return client;
   }
 
-  /** Closes the current socket connection. */
+  /** Closes the current connection to the auction server. */
   public static synchronized void disconnect() {
     if (client != null) {
       client.close();
       client = null;
     }
+    LISTENERS.clear();
   }
 }

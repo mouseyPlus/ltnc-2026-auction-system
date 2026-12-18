@@ -1,6 +1,5 @@
 package com.auction.ui.service;
 
-import com.auction.ui.model.AuctionLot;
 import com.auction.enums.AuctionStatus;
 import com.auction.model.ItemDetails;
 import com.auction.model.ListingContact;
@@ -9,6 +8,7 @@ import com.auction.network.AuctionMessage;
 import com.auction.network.AuctionServiceGateway;
 import com.auction.network.MessageType;
 import com.auction.ui.model.Auction;
+import com.auction.ui.model.AuctionLot;
 import com.auction.ui.model.AuctionSession;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -1275,6 +1275,17 @@ public class SocketAuctionService {
       throws IOException, InterruptedException,
       ExecutionException, TimeoutException {
 
+    return listAllLots().stream()
+        .filter(lot -> lot.sessionId() != null
+            && lot.sessionId() == sessionId)
+        .toList();
+  }
+
+  /** Retrieves all lots exposed by the public auction list. */
+  public static List<AuctionLot> listAllLots()
+      throws IOException, InterruptedException,
+      ExecutionException, TimeoutException {
+
     AuctionClient client = SocketClientManager.getClient();
 
     AuctionMessage request =
@@ -1296,20 +1307,13 @@ public class SocketAuctionService {
     }
 
     for (JsonElement element : auctions) {
+
       JsonObject item = element.getAsJsonObject();
-
-      Long currentSessionId = readNullableLong(
-          item, "sessionId");
-
-      if (currentSessionId == null
-          || currentSessionId != sessionId) {
-        continue;
-      }
 
       lots.add(new AuctionLot(
           item.get("auctionId").getAsLong(),
           item.get("itemId").getAsLong(),
-          currentSessionId,
+          readNullableLong(item, "sessionId"),
           readRequiredString(item, "itemName"),
           readOptionalString(item, "description"),
           readOptionalString(item, "category"),
@@ -1323,8 +1327,7 @@ public class SocketAuctionService {
               readRequiredString(item, "startTimeUtc")),
           Instant.parse(
               readRequiredString(item, "endTimeUtc")),
-          item.get("bidCount").getAsInt()
-      ));
+          item.get("bidCount").getAsInt()));
     }
 
     return List.copyOf(lots);

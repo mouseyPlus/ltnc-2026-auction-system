@@ -8,8 +8,8 @@ import com.auction.ui.service.SocketClientManager;
 import java.io.IOException;
 import java.text.Normalizer;
 import java.time.YearMonth;
-import java.time.format.DateTimeFormatter;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -136,6 +136,7 @@ public class HomeController {
   private List<AuctionSession> allAuctions = List.of();
   private boolean loadingAuctions;
   private boolean auctionLoadFailed;
+  private List<AuctionStatus> renderedStatuses = List.of();
 
   private static final DateTimeFormatter DATE_FORMAT =
       DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
@@ -162,6 +163,23 @@ public class HomeController {
     loadAuctions();
 
     headerController.setSearchHandler(this::applySearch);
+    Timeline statusTimer = new Timeline(new KeyFrame(Duration.seconds(1), event -> {
+      if (!renderedStatuses.equals(currentStatuses())) {
+        renderAuctions();
+      }
+    }));
+    statusTimer.setCycleCount(Timeline.INDEFINITE);
+    auctionGrid.sceneProperty().addListener((obs, oldScene, newScene) -> {
+      if (newScene == null) {
+        statusTimer.stop();
+      } else {
+        renderAuctions();
+        statusTimer.play();
+      }
+    });
+    if (auctionGrid.getScene() != null) {
+      statusTimer.play();
+    }
   }
 
   private String searchKeyword = "";
@@ -336,7 +354,12 @@ public class HomeController {
     }
   }
 
+  private List<AuctionStatus> currentStatuses() {
+    return allAuctions.stream().map(AuctionSession::displayStatus).toList();
+  }
+
   private void renderAuctions() {
+    renderedStatuses = currentStatuses();
     auctionGrid.getChildren().clear();
 
     if (loadingAuctions) {
@@ -367,8 +390,8 @@ public class HomeController {
         .filter(session ->
             selectedStatuses.isEmpty()
                 || selectedStatuses.stream().anyMatch(
-                status -> status.name().equals(session.status())))
-        .filter(session ->
+                  status -> status == session.displayStatus()))
+          .filter(session ->
             selectedCategories.isEmpty()
                 || selectedCategories.contains(
                 formatCategory(session.category())))
@@ -388,6 +411,7 @@ public class HomeController {
           "No auctions match your selection.");
     }
   }
+
   private void setupStickyScroll() {
     filterBar.setViewOrder(-2);
     monthSidebar.setViewOrder(-1);
@@ -438,16 +462,16 @@ public class HomeController {
     categoryMenuButton.getItems().clear();
 
     addFilterOption(statusMenuButton, "Filters",
-        "Open", AuctionStatus.OPEN, selectedStatuses);
+        "Upcoming", AuctionStatus.OPEN, selectedStatuses);
 
     addFilterOption(statusMenuButton, "Filters",
         "Happening now", AuctionStatus.RUNNING, selectedStatuses);
 
     addFilterOption(statusMenuButton, "Filters",
-        "Finished", AuctionStatus.FINISHED, selectedStatuses);
+        "Ended", AuctionStatus.FINISHED, selectedStatuses);
 
     addFilterOption(statusMenuButton, "Filters",
-        "Canceled", AuctionStatus.CANCELED, selectedStatuses);
+        "Cancelled", AuctionStatus.CANCELED, selectedStatuses);
 
     for (String location : List.of(
         "Hanoi",
@@ -985,6 +1009,7 @@ public class HomeController {
     return false;
   }
 
+  /** Applies the search keyword and refreshes the auction list. */
   public void applySearch(String keyword) {
     searchKeyword = keyword == null ? "" : keyword.strip();
     headerController.setSearchText(searchKeyword);

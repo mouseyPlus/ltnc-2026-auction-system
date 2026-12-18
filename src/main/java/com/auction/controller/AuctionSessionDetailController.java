@@ -12,13 +12,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeoutException;
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
 import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
-import javafx.scene.control.Alert;
 import javafx.scene.control.Label;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.VBox;
+import javafx.util.Duration;
 
 /** Controls an auction session and its lots. */
 public class AuctionSessionDetailController {
@@ -49,6 +51,22 @@ public class AuctionSessionDetailController {
   @FXML
   private void initialize() {
     auctionHeaderController.setOnBack(this::handleBack);
+    Timeline statusTimer = new Timeline(new KeyFrame(Duration.seconds(1), event -> {
+      if (session != null) {
+        sessionStatusLabel.setText(session.displayStatusLabel());
+      }
+    }));
+    statusTimer.setCycleCount(Timeline.INDEFINITE);
+    sessionStatusLabel.sceneProperty().addListener((obs, oldScene, newScene) -> {
+      if (newScene == null) {
+        statusTimer.stop();
+      } else {
+        if (session != null) {
+          sessionStatusLabel.setText(session.displayStatusLabel());
+        }
+        statusTimer.play();
+      }
+    });
   }
 
   /** Configures the session displayed on this page. */
@@ -66,13 +84,7 @@ public class AuctionSessionDetailController {
             + " - "
             + DATE_FORMAT.format(session.endTimeUtc()));
 
-    sessionStatusLabel.setText(switch (session.status()) {
-      case "OPEN" -> "UPCOMING";
-      case "RUNNING" -> "LIVE";
-      case "FINISHED" -> "ENDED";
-      case "CANCELED" -> "CANCELLED";
-      default -> session.status();
-    });
+    sessionStatusLabel.setText(session.displayStatusLabel());
 
     loadLots();
   }

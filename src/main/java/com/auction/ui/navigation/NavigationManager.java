@@ -89,7 +89,7 @@ public final class NavigationManager {
     stage.setTitle(title);
   }
 
-  /**
+  /*
    * Navigates to a screen that requires authentication.
    *
    * @param page the destination FXML file name
