@@ -47,6 +47,8 @@ CREATE TABLE IF NOT EXISTS AUCTION_SESSIONS (
     session_id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     description TEXT,
+    location TEXT,
+    viewing_time TEXT,
     category TEXT NOT NULL CHECK (category IN ('ART', 'JEWELRY', 'VEHICLE')),
     start_time_utc TEXT NOT NULL,
     end_time_utc TEXT NOT NULL,

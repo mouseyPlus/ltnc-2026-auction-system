@@ -1,18 +1,22 @@
 package com.auction.controller;
 
-import com.auction.enums.AuctionStatus;
-import com.auction.ui.model.Auction;
+import com.auction.network.AuctionClient;
+import com.auction.ui.model.AuctionSession;
 import com.auction.ui.navigation.NavigationManager;
 import com.auction.ui.service.SocketAuctionService;
 import com.auction.ui.service.SocketClientManager;
 import com.auction.ui.session.UserSession;
 import java.io.IOException;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 import javafx.animation.FadeTransition;
 import javafx.animation.Interpolator;
 import javafx.animation.KeyFrame;
@@ -130,16 +134,14 @@ public class HomeController {
   @FXML
   private Region bannerSecondGradient;
 
-  private final Set<AuctionStatus> selectedStatuses = new HashSet<>();
+  private final Set<String> selectedStatuses = new HashSet<>();
   private final Set<String> selectedLocations = new HashSet<>();
   private final Set<String> selectedCategories = new HashSet<>();
 
-  private List<Auction> allAuctions = List.of();
-  private boolean loadingAuctions;
-  private boolean auctionLoadFailed;
-
-  private static final DateTimeFormatter DATE_FORMAT =
-      DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
+  private List<AuctionSession> allSessions = List.of();
+  private boolean loadingSessions;
+  private boolean sessionLoadFailed;
+  private Consumer<AuctionSession> sessionBrowseHandler;
 
   private YearMonth startMonth = YearMonth.now();
   private YearMonth selectedMonth = YearMonth.now();
@@ -155,11 +157,11 @@ public class HomeController {
 
     setupFilters();
     renderMonths();
-    renderAuctions();
+    renderSessions();
     setupStickyScroll();
 
     accountButton.setOnAction(event -> handleAccount());
-    loadAuctions();
+    loadSessions();
   }
 
   private void setupBanner() {
@@ -320,7 +322,7 @@ public class HomeController {
       row.setOnMouseClicked(event -> {
         selectedMonth = month;
         renderMonths();
-        renderAuctions();
+        renderSessions();
       });
 
       monthSidebar.getChildren().add(row);
@@ -332,54 +334,41 @@ public class HomeController {
     }
   }
 
-  private void renderAuctions() {
+  private void renderSessions() {
     auctionGrid.getChildren().clear();
 
-    if (loadingAuctions) {
-      showAuctionMessage("Loading auctions...");
+    if (loadingSessions) {
+      showSessionMessage("Loading auction sessions...");
       return;
     }
 
-    if (auctionLoadFailed) {
-      showAuctionMessage("Unable to load auctions. Please try again.");
+    if (sessionLoadFailed) {
+      showSessionMessage("Unable to load auction sessions. Please try again.");
       return;
     }
 
-    List<Auction> auctions = allAuctions
-        .stream()
-        .filter(auction ->
-            auction.startTime().isBefore(
-                selectedMonth.plusMonths(1)
-                    .atDay(1).atStartOfDay()
-            )
-                &&
-                auction.endTime().isAfter(
-                    selectedMonth.atDay(1).atStartOfDay()
-                )
-        )
-        .filter(auction ->
-            selectedStatuses.isEmpty()
-                || selectedStatuses.contains(auction.status())
-        )
-        .filter(auction ->
-            selectedLocations.isEmpty()
-                || selectedLocations.contains(auction.location())
-        )
-        .filter(auction ->
-            selectedCategories.isEmpty()
-                || selectedCategories.contains(auction.category())
-        )
-        .toList();
+    List<AuctionSession> visibleSessions =
+        HomeSessionCatalog.visibleSessions(allSessions);
 
-    for (int i = 0; i < auctions.size(); i++) {
-      VBox card = createAuctionCard(auctions.get(i));
+    List<AuctionSession> sessions = HomeSessionCatalog.filterSessions(
+        visibleSessions,
+        selectedMonth,
+        selectedStatuses,
+        selectedLocations,
+        selectedCategories,
+        ZoneId.systemDefault());
+
+    for (int i = 0; i < sessions.size(); i++) {
+      VBox card = createSessionCard(sessions.get(i));
 
       auctionGrid.add(card, i % 2, i / 2);
     }
 
-    if (auctions.isEmpty()) {
+    if (sessions.isEmpty()) {
       Label emptyLabel = new Label(
-          "No auctions match your selection."
+          visibleSessions.isEmpty()
+              ? "No auction sessions are available."
+              : "No auction sessions match your selection."
       );
 
       emptyLabel.setStyle(
@@ -392,61 +381,33 @@ public class HomeController {
     }
   }
 
-  private VBox createAuctionCard(Auction auction) {
+  private VBox createSessionCard(AuctionSession session) {
     try {
       FXMLLoader loader = new FXMLLoader(
           getClass().getResource(
-              "/com/auction/fxml/auction-card.fxml"
+              "/com/auction/fxml/session-card.fxml"
           )
       );
 
       final VBox card = loader.load();
 
+      final SessionHomeCardController cardController =
+          loader.getController();
+
       final ImageView imageView = (ImageView)
-          loader.getNamespace().get("auctionImageView");
+          loader.getNamespace().get("sessionImageView");
 
-      final Label statusLabel = (Label)
-          loader.getNamespace().get("statusLabel");
+      cardController.setSession(session);
+      cardController.setOnBrowse(sessionBrowseHandler);
 
-      Label codeLabel = (Label)
-          loader.getNamespace().get("auctionCodeLabel");
-
-      final Label dateLabel = (Label)
-          loader.getNamespace().get("auctionDateLabel");
-
-      Label titleLabel = (Label)
-          loader.getNamespace().get("auctionTitleLabel");
-
-      Label locationLabel = (Label)
-          loader.getNamespace().get("locationLabel");
-
-      codeLabel.setText("ONLINE AUCTION " + auction.id());
-
-      titleLabel.setText(auction.title());
-
-      locationLabel.setText(
-          auction.location().toUpperCase(Locale.ENGLISH)
-      );
-
-      dateLabel.setText(
-          auction.startTime().format(DATE_FORMAT)
-              + " – "
-              + auction.endTime().format(DATE_FORMAT)
-      );
-
-      statusLabel.setVisible(auction.isHappeningNow());
-      statusLabel.setManaged(auction.isHappeningNow());
-
-      Image image = new Image(
-          getClass().getResource(
-              auction.imagePath()
-          ).toExternalForm()
-      );
-
-      imageView.setImage(image);
+      Image image = imageView.getImage();
 
       card.setMinWidth(0);
       card.setMaxWidth(Double.MAX_VALUE);
+
+      if (image == null) {
+        return card;
+      }
 
       card.widthProperty().addListener(
           (observable, oldWidth, newWidth) -> {
@@ -455,23 +416,23 @@ public class HomeController {
                 - card.getInsets().getRight();
 
             if (width > 0) {
-              fitAuctionImage(imageView, image, width);
+              fitSessionImage(imageView, image, width);
             }
           }
       );
 
-      fitAuctionImage(imageView, image, 508);
+      fitSessionImage(imageView, image, 508);
 
       return card;
 
     } catch (IOException e) {
       throw new IllegalStateException(
-          "Cannot load auction-card.fxml", e
+          "Cannot load session-card.fxml", e
       );
     }
   }
 
-  private void fitAuctionImage(
+  private void fitSessionImage(
       ImageView imageView,
       Image image,
       double width
@@ -569,27 +530,16 @@ public class HomeController {
     categoryMenuButton.getItems().clear();
 
     addFilterOption(statusMenuButton, "Filters",
-        "Open", AuctionStatus.OPEN, selectedStatuses);
+        "Open", "OPEN", selectedStatuses);
 
     addFilterOption(statusMenuButton, "Filters",
-        "Happening now", AuctionStatus.RUNNING, selectedStatuses);
+        "Closed", "CLOSED", selectedStatuses);
 
     addFilterOption(statusMenuButton, "Filters",
-        "Finished", AuctionStatus.FINISHED, selectedStatuses);
+        "Completed", "COMPLETED", selectedStatuses);
 
     addFilterOption(statusMenuButton, "Filters",
-        "Canceled", AuctionStatus.CANCELED, selectedStatuses);
-
-    for (String location : List.of(
-        "Hanoi",
-        "Ho Chi Minh City",
-        "Hai Phong",
-        "Da Nang",
-        "Can Tho"
-    )) {
-      addFilterOption(locationMenuButton, "Location",
-          location, location, selectedLocations);
-    }
+        "Canceled", "CANCELED", selectedStatuses);
 
     for (String category : List.of(
         "Art", "Jewelry", "Vehicles"
@@ -597,6 +547,32 @@ public class HomeController {
       addFilterOption(categoryMenuButton, "Category",
           category, category, selectedCategories);
     }
+
+    refreshLocationFilter();
+  }
+
+  private void refreshLocationFilter() {
+    Set<String> previouslySelected = Set.copyOf(selectedLocations);
+
+    locationMenuButton.getItems().clear();
+    selectedLocations.clear();
+
+    for (String location : HomeSessionCatalog.locationOptions(allSessions)) {
+      String normalized = HomeSessionCatalog.normalizeLocation(location);
+      boolean previouslyChosen = previouslySelected.stream()
+          .anyMatch(selected -> normalized.equals(
+              HomeSessionCatalog.normalizeLocation(selected)));
+
+      if (previouslyChosen) {
+        selectedLocations.add(location);
+      }
+
+      addFilterOption(locationMenuButton, "Location",
+          location, location, selectedLocations);
+    }
+
+    updateFilterButtonText(
+        locationMenuButton, "Location", selectedLocations);
   }
 
   private <T> void addFilterOption(
@@ -632,18 +608,25 @@ public class HomeController {
             selectedValues.remove(value);
           }
 
-          menuButton.setText(
-              selectedValues.isEmpty()
-                  ? defaultText
-                  : defaultText + " ("
-                  + selectedValues.size() + ")"
-          );
+          updateFilterButtonText(menuButton, defaultText, selectedValues);
 
-          renderAuctions();
+          renderSessions();
         }
     );
 
     menuButton.getItems().add(item);
+  }
+
+  private <T> void updateFilterButtonText(
+      MenuButton menuButton,
+      String defaultText,
+      Set<T> selectedValues
+  ) {
+    menuButton.setText(
+        selectedValues.isEmpty()
+            ? defaultText
+            : defaultText + " (" + selectedValues.size() + ")"
+    );
   }
 
   @FXML
@@ -670,14 +653,24 @@ public class HomeController {
         "sell.fxml", "Online Auction - Sell");
   }
 
-  private void loadAuctions() {
-    loadingAuctions = true;
-    auctionLoadFailed = false;
-    renderAuctions();
+  /**
+   * Registers the callback invoked when a buyer selects Browse on a session
+   * card. Until a handler is registered, Browse remains disabled.
+   *
+   * @param handler callback receiving the selected session
+   */
+  public void setSessionBrowseHandler(Consumer<AuctionSession> handler) {
+    this.sessionBrowseHandler = handler;
+  }
 
-    Task<List<Auction>> task = new Task<>() {
+  private void loadSessions() {
+    loadingSessions = true;
+    sessionLoadFailed = false;
+    renderSessions();
+
+    Task<List<AuctionSession>> task = new Task<>() {
       @Override
-      protected List<Auction> call() throws Exception {
+      protected List<AuctionSession> call() throws Exception {
         String host = System.getProperty(
             "auction.server.host", "127.0.0.1");
 
@@ -686,29 +679,41 @@ public class HomeController {
 
         SocketClientManager.connect(host, port);
 
-        return SocketAuctionService.listAuctions();
+        return fetchSessions();
       }
     };
 
     task.setOnSucceeded(event -> {
-      allAuctions = task.getValue();
-      loadingAuctions = false;
-      renderAuctions();
+      List<AuctionSession> loaded = task.getValue();
+      allSessions = (loaded == null) ? List.of() : loaded;
+      loadingSessions = false;
+      refreshLocationFilter();
+      renderSessions();
     });
 
     task.setOnFailed(event -> {
-      loadingAuctions = false;
-      auctionLoadFailed = true;
+      loadingSessions = false;
+      sessionLoadFailed = true;
       task.getException().printStackTrace();
-      renderAuctions();
+      renderSessions();
     });
 
-    Thread thread = new Thread(task, "auction-list-loader");
+    Thread thread = new Thread(task, "session-list-loader");
     thread.setDaemon(true);
     thread.start();
   }
 
-  private void showAuctionMessage(String message) {
+  static List<AuctionSession> fetchSessions()
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    return SocketAuctionService.listAuctionSessions();
+  }
+
+  static List<AuctionSession> fetchSessions(AuctionClient client)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    return SocketAuctionService.listAuctionSessions(client);
+  }
+
+  private void showSessionMessage(String message) {
     Label label = new Label(message);
 
     label.setStyle(

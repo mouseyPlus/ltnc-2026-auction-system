@@ -962,6 +962,8 @@ public class SocketAuctionService {
           jsonObject.get("sessionId").getAsLong(),
           readRequiredString(jsonObject, "name"),
           (description == null) ? "" : description,
+          readOptionalString(jsonObject, "location"),
+          readOptionalString(jsonObject, "viewingTime"),
           readRequiredString(jsonObject, "category"),
           Instant.parse(readRequiredString(jsonObject, "startTimeUtc")),
           Instant.parse(readRequiredString(jsonObject, "endTimeUtc")),

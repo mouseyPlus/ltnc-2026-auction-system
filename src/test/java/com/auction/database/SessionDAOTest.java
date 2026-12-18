@@ -3,6 +3,7 @@ package com.auction.database;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -72,6 +73,66 @@ class SessionDAOTest {
     assertTrue(dao.deleteSession(id));
     assertFalse(dao.deleteSession(id));
     assertEquals(Optional.empty(), dao.findById(id));
+  }
+
+  @Test
+  void locationAndViewingTimeRoundTripAndRemainOptional(
+      @TempDir Path temporaryDirectory) throws Exception {
+    DatabaseTestSupport support = new DatabaseTestSupport(temporaryDirectory);
+    SessionDAO dao = new SessionDAO(support::openConnection);
+
+    SessionDAO.AuctionSession withoutDetails =
+        new SessionDAO.AuctionSession(
+            null,
+            "Session without details",
+            "Description",
+            "ART",
+            START,
+            END,
+            DEADLINE,
+            15,
+            "OPEN",
+            CREATED);
+    Long plainId = dao.createSession(withoutDetails);
+    SessionDAO.AuctionSession plain = dao.findById(plainId).orElseThrow();
+    assertNull(plain.location());
+    assertNull(plain.viewingTime());
+
+    SessionDAO.AuctionSession withDetails =
+        new SessionDAO.AuctionSession(
+            null,
+            "Session with details",
+            "Description",
+            "Hanoi",
+            "9:00 AM - 5:00 PM",
+            "JEWELRY",
+            START,
+            END,
+            DEADLINE,
+            10,
+            "OPEN",
+            CREATED);
+    Long detailedId = dao.createSession(withDetails);
+    SessionDAO.AuctionSession stored = dao.findById(detailedId).orElseThrow();
+    assertEquals("Hanoi", stored.location());
+    assertEquals("9:00 AM - 5:00 PM", stored.viewingTime());
+
+    SessionDAO.AuctionSession updated =
+        new SessionDAO.AuctionSession(
+            detailedId,
+            "Session with details",
+            "Description",
+            "Da Nang",
+            "10:00 AM - 4:00 PM",
+            "JEWELRY",
+            START,
+            END,
+            DEADLINE,
+            10,
+            "CLOSED",
+            CREATED);
+    assertTrue(dao.updateSession(updated));
+    assertEquals(updated, dao.findById(detailedId).orElseThrow());
   }
 
   @Test

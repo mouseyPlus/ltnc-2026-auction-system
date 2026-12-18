@@ -843,6 +843,8 @@ public interface AuctionServiceGateway {
    * @param sessionId persisted session ID
    * @param name session display name
    * @param description optional session description
+   * @param location optional session-level location
+   * @param viewingTime optional session-level viewing-time information
    * @param category session category name
    * @param startTimeUtc scheduled start time in ISO-8601 UTC format
    * @param endTimeUtc scheduled end time in ISO-8601 UTC format
@@ -855,6 +857,8 @@ public interface AuctionServiceGateway {
       long sessionId,
       String name,
       String description,
+      String location,
+      String viewingTime,
       String category,
       String startTimeUtc,
       String endTimeUtc,
@@ -862,6 +866,46 @@ public interface AuctionServiceGateway {
       int maxLots,
       int currentLots,
       String status) {
+
+    /**
+     * Creates a session snapshot without location or viewing-time data.
+     *
+     * @param sessionId persisted session ID
+     * @param name session display name
+     * @param description optional session description
+     * @param category session category name
+     * @param startTimeUtc scheduled start time in ISO-8601 UTC format
+     * @param endTimeUtc scheduled end time in ISO-8601 UTC format
+     * @param submissionDeadlineUtc lot submission deadline in ISO-8601 UTC format
+     * @param maxLots maximum number of lots allowed in the session
+     * @param currentLots current number of lots submitted to the session
+     * @param status session status (e.g. {@code OPEN}, {@code CLOSED})
+     */
+    AuctionSessionSnapshot(
+        long sessionId,
+        String name,
+        String description,
+        String category,
+        String startTimeUtc,
+        String endTimeUtc,
+        String submissionDeadlineUtc,
+        int maxLots,
+        int currentLots,
+        String status) {
+      this(
+          sessionId,
+          name,
+          description,
+          null,
+          null,
+          category,
+          startTimeUtc,
+          endTimeUtc,
+          submissionDeadlineUtc,
+          maxLots,
+          currentLots,
+          status);
+    }
 
     /**
      * Converts this auction session snapshot into a JSON object.
@@ -874,6 +918,12 @@ public interface AuctionServiceGateway {
       obj.addProperty("name", name);
       if (description != null) {
         obj.addProperty("description", description);
+      }
+      if (location != null) {
+        obj.addProperty("location", location);
+      }
+      if (viewingTime != null) {
+        obj.addProperty("viewingTime", viewingTime);
       }
       obj.addProperty("category", category);
       obj.addProperty("startTimeUtc", startTimeUtc);

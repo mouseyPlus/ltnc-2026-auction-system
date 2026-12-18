@@ -21,7 +21,8 @@ public final class DatabaseInitializer {
   private static final int VERSION_EIGHT = 8;
   private static final int VERSION_NINE = 9;
   private static final int VERSION_TEN = 10;
-  private static final int CURRENT_SCHEMA_VERSION = 11;
+  private static final int VERSION_ELEVEN = 11;
+  private static final int CURRENT_SCHEMA_VERSION = 12;
   private static final String MEDIA_TABLE_SQL =
       """
       CREATE TABLE IF NOT EXISTS MEDIA (
@@ -236,6 +237,8 @@ public final class DatabaseInitializer {
           session_id INTEGER PRIMARY KEY,
           name TEXT NOT NULL,
           description TEXT,
+          location TEXT,
+          viewing_time TEXT,
           category TEXT NOT NULL CHECK (category IN ('ART', 'JEWELRY', 'VEHICLE')),
           start_time_utc TEXT NOT NULL,
           end_time_utc TEXT NOT NULL,
@@ -597,6 +600,16 @@ public final class DatabaseInitializer {
       validateVersionEightSchema(connection);
       validateVersionNineSchema(connection);
       validateVersionTenSchema(connection);
+    } else if (version == VERSION_ELEVEN) {
+      validateCurrentSchema(connection, false, false);
+      validateVersionFourColumns(connection);
+      validateVersionFiveSchema(connection);
+      validateVersionSixSchema(connection);
+      validateVersionSevenSchema(connection);
+      validateVersionEightSchema(connection);
+      validateVersionNineSchema(connection);
+      validateVersionTenSchema(connection);
+      validateVersionElevenSchema(connection);
     } else if (version == CURRENT_SCHEMA_VERSION) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
@@ -607,6 +620,7 @@ public final class DatabaseInitializer {
       validateVersionNineSchema(connection);
       validateVersionTenSchema(connection);
       validateVersionElevenSchema(connection);
+      validateVersionTwelveSchema(connection);
     } else if (version == VERSION_SIX) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
@@ -628,6 +642,9 @@ public final class DatabaseInitializer {
     if (getUserVersion(connection) == VERSION_TEN) {
       migrateVersionTenToEleven(connection);
     }
+    if (getUserVersion(connection) == VERSION_ELEVEN) {
+      migrateVersionElevenToTwelve(connection);
+    }
   }
 
   private static void initializeFreshDatabase(Connection connection) throws SQLException {
@@ -648,6 +665,7 @@ public final class DatabaseInitializer {
       validateVersionNineSchema(connection);
       validateVersionTenSchema(connection);
       validateVersionElevenSchema(connection);
+      validateVersionTwelveSchema(connection);
       setUserVersion(connection, CURRENT_SCHEMA_VERSION);
       connection.commit();
     } catch (SQLException exception) {
@@ -1246,6 +1264,37 @@ public final class DatabaseInitializer {
     if (!missingColumns.isEmpty()) {
       throw incompatibleDatabase(
           "ITEMS is missing required version 11 columns: " + missingColumns);
+    }
+  }
+
+  private static void validateVersionTwelveSchema(Connection connection)
+      throws SQLException {
+    Set<String> validatedColumns = new LinkedHashSet<>();
+    try (Statement statement = connection.createStatement();
+         var resultSet = statement.executeQuery("PRAGMA table_info(AUCTION_SESSIONS)")) {
+      while (resultSet.next()) {
+        String name = resultSet.getString("name");
+        if ("location".equals(name) || "viewing_time".equals(name)) {
+          String type = resultSet.getString("type");
+          if (!"TEXT".equalsIgnoreCase(type)
+              || resultSet.getInt("notnull") != 0
+              || resultSet.getString("dflt_value") != null) {
+            throw incompatibleDatabase(
+                "AUCTION_SESSIONS."
+                    + name
+                    + " must be nullable TEXT without a default value");
+          }
+          validatedColumns.add(name);
+        }
+      }
+    }
+
+    Set<String> missingColumns =
+        new LinkedHashSet<>(Set.of("location", "viewing_time"));
+    missingColumns.removeAll(validatedColumns);
+    if (!missingColumns.isEmpty()) {
+      throw incompatibleDatabase(
+          "AUCTION_SESSIONS is missing required version 12 columns: " + missingColumns);
     }
   }
 
@@ -2009,6 +2058,49 @@ public final class DatabaseInitializer {
         }
 
         validateVersionElevenSchema(connection);
+        validateForeignKeyIntegrity(connection);
+        setUserVersion(connection, VERSION_ELEVEN);
+        connection.commit();
+      } catch (SQLException failure) {
+        rollback(connection, failure);
+        throw failure;
+      }
+    } finally {
+      connection.setAutoCommit(originalAutoCommit);
+    }
+  }
+
+  private static void migrateVersionElevenToTwelve(Connection connection)
+      throws SQLException {
+    boolean originalAutoCommit = connection.getAutoCommit();
+    if (!originalAutoCommit) {
+      throw new SQLException("Schema migration requires an auto-commit connection");
+    }
+
+    try {
+      connection.setAutoCommit(false);
+      try {
+        validateCurrentSchema(connection, false, false);
+        validateVersionFourColumns(connection);
+        validateVersionFiveSchema(connection);
+        validateVersionSixSchema(connection);
+        validateVersionSevenSchema(connection);
+        validateVersionEightSchema(connection);
+        validateVersionNineSchema(connection);
+        validateVersionTenSchema(connection);
+        validateVersionElevenSchema(connection);
+
+        Set<String> existingColumns = findColumns(connection, "AUCTION_SESSIONS");
+        try (Statement statement = connection.createStatement()) {
+          if (!existingColumns.contains("location")) {
+            statement.execute("ALTER TABLE AUCTION_SESSIONS ADD COLUMN location TEXT");
+          }
+          if (!existingColumns.contains("viewing_time")) {
+            statement.execute("ALTER TABLE AUCTION_SESSIONS ADD COLUMN viewing_time TEXT");
+          }
+        }
+
+        validateVersionTwelveSchema(connection);
         validateForeignKeyIntegrity(connection);
         setUserVersion(connection, CURRENT_SCHEMA_VERSION);
         connection.commit();
