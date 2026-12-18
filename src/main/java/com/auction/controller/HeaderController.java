@@ -57,6 +57,9 @@ public class HeaderController {
       (observable, oldAvatar, newAvatar) ->
           updateAccountAvatar();
 
+  private final ChangeListener<String> displayNameListener =
+      (observable, oldName, newName) -> updateAccountAvatar();
+
   /**
    * Sets the page that contains this header.
    *
@@ -195,11 +198,13 @@ public class HeaderController {
           if (oldScene != null) {
             UserSession.avatarProperty()
                 .removeListener(avatarListener);
+            UserSession.displayNameProperty().removeListener(displayNameListener);
           }
 
           if (newScene != null) {
             UserSession.avatarProperty()
                 .addListener(avatarListener);
+            UserSession.displayNameProperty().addListener(displayNameListener);
 
             updateAccountAvatar();
           }

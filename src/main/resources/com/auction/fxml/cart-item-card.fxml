@@ -10,13 +10,9 @@
 <?import javafx.scene.text.Font?>
 
 
-<HBox fx:id="cartItemCard" alignment="CENTER_LEFT" maxHeight="160.0" maxWidth="1.7976931348623157E308" minHeight="160.0" minWidth="0.0" prefHeight="160.0" prefWidth="1320.0" spacing="24.0" styleClass="cart-item-card" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.auction.controller.CartItemCardController">
+<HBox fx:id="cartItemCard" alignment="CENTER_LEFT" maxHeight="160.0" maxWidth="1.7976931348623157E308" minHeight="160.0" minWidth="0.0" prefHeight="160.0" prefWidth="1320.0" spacing="24.0" styleClass="cart-item-card" xmlns="http://javafx.com/javafx/25" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.auction.controller.CartItemCardController">
    <children>
-      <CheckBox fx:id="itemCheckBox" maxHeight="28.0" maxWidth="28.0" minHeight="28.0" minWidth="28.0" mnemonicParsing="false" prefHeight="28.0" prefWidth="28.0" selected="true" styleClass="cart-checkbox" />
       <ImageView fx:id="itemImageView" fitHeight="126.0" fitWidth="160.0" pickOnBounds="true" preserveRatio="true">
-         <image>
-            <Image url="@../image/auctions/art1.jpg" />
-         </image>
       </ImageView>
       <VBox alignment="CENTER_LEFT" maxWidth="1.7976931348623157E308" minWidth="0.0" spacing="8.0" HBox.hgrow="ALWAYS">
          <children>
@@ -35,7 +31,7 @@
                   <Font name="Inter 18pt Regular" size="14.0" />
                </font>
             </Label>
-            <Label fx:id="paymentStatusLabel" layoutX="10.0" layoutY="45.0" styleClass="cart-payment-status" text="WON · AWAITING PAYMENT" />
+            <Label fx:id="paymentStatusLabel" layoutX="10.0" layoutY="45.0" styleClass="cart-payment-status" text="WON" />
          </children>
       </VBox>
       <VBox alignment="CENTER_RIGHT" maxWidth="240.0" minWidth="180.0" prefWidth="240.0" spacing="8.0">

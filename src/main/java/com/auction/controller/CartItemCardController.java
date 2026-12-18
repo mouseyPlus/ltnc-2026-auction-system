@@ -1,12 +1,11 @@
 package com.auction.controller;
 
 import com.auction.ui.model.CartItem;
-import java.net.URL;
+import java.io.ByteArrayInputStream;
 import java.text.NumberFormat;
 import java.util.Locale;
 import javafx.fxml.FXML;
 import javafx.geometry.Rectangle2D;
-import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
@@ -16,7 +15,6 @@ import javafx.scene.image.ImageView;
  */
 public class CartItemCardController {
 
-  @FXML private CheckBox itemCheckBox;
   @FXML private ImageView itemImageView;
   @FXML private Label lotCodeLabel;
   @FXML private Label itemNameLabel;
@@ -30,8 +28,9 @@ public class CartItemCardController {
    * Displays the winning lot information.
    *
    * @param cartItem the cart item
+   * @param cover downloaded cover image
    */
-  public void setItem(CartItem cartItem) {
+  public void setItem(CartItem cartItem, byte[] cover) {
     item = cartItem;
 
     lotCodeLabel.setText(
@@ -44,74 +43,21 @@ public class CartItemCardController {
     sessionNameLabel.setText(item.sessionName());
 
     paymentStatusLabel.setText(
-        "WON · AWAITING PAYMENT");
+        "WON");
 
     winningPriceLabel.setText(
         NumberFormat.getIntegerInstance(Locale.US)
             .format(item.winningPrice()) + " VND");
 
-    itemCheckBox.setSelected(true);
-
-    loadImage(item.imagePath());
+    loadImage(cover);
   }
 
-  /**
-   * Returns the displayed cart item.
-   *
-   * @return the cart item
-   */
-  public CartItem getItem() {
-    return item;
-  }
-
-  /**
-   * Returns the selection state.
-   *
-   * @return whether the item is selected
-   */
-  public boolean isSelected() {
-    return itemCheckBox.isSelected();
-  }
-
-  /**
-   * Updates the selection state.
-   *
-   * @param selected the new selection state
-   */
-  public void setSelected(boolean selected) {
-    itemCheckBox.setSelected(selected);
-  }
-
-  /**
-   * Registers a selection callback.
-   *
-   * @param action the selection callback
-   */
-  public void setOnSelectionChanged(Runnable action) {
-    itemCheckBox.selectedProperty().addListener(
-        (observable, oldValue, newValue) -> action.run());
-  }
-
-  private void loadImage(String imagePath) {
-    if (imagePath == null || imagePath.isBlank()) {
+  private void loadImage(byte[] cover) {
+    itemImageView.setImage(null);
+    if (cover == null || cover.length == 0) {
       return;
     }
-
-    String imageUrl;
-
-    if (imagePath.startsWith("file:")) {
-      imageUrl = imagePath;
-    } else {
-      URL resource = getClass().getResource(imagePath);
-
-      if (resource == null) {
-        return;
-      }
-
-      imageUrl = resource.toExternalForm();
-    }
-
-    Image image = new Image(imageUrl);
+    Image image = new Image(new ByteArrayInputStream(cover));
 
     if (image.isError()
         || image.getWidth() <= 0

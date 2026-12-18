@@ -1,5 +1,6 @@
 package com.auction.controller;
 
+import com.auction.network.AuctionClient.MediaMetadata;
 import com.auction.network.AuctionMessage;
 import com.auction.network.AuctionServiceGateway.UserProfile;
 import com.auction.ui.navigation.NavigationManager;
@@ -8,6 +9,7 @@ import com.auction.ui.service.SocketAuctionService;
 import com.auction.ui.service.SocketAuthService;
 import com.auction.ui.service.SocketClientManager;
 import com.auction.ui.session.UserSession;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import javafx.concurrent.Task;
 import javafx.event.ActionEvent;
@@ -18,6 +20,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
+import javafx.scene.image.Image;
 
 /**
  * Handles user login and navigation from the sign-in screen.
@@ -63,6 +66,8 @@ public class LoginController {
     passwordField.setManaged(!show);
   }
 
+  private record LoginResult(UserProfile profile, byte[] avatarBytes) {}
+
   @FXML
   private void handleLogin(ActionEvent event) {
     String identifier = identifierField.getText().trim();
@@ -81,9 +86,9 @@ public class LoginController {
     closeButton.setDisable(true);
     messageLabel.setText("Signing in...");
 
-    Task<UserProfile> loginTask = new Task<>() {
+    Task<LoginResult> loginTask = new Task<>() {
       @Override
-      protected UserProfile call() throws Exception {
+      protected LoginResult call() throws Exception {
         try {
           SocketClientManager.connect(ServerConfig.host(), ServerConfig.port());
 
@@ -96,7 +101,22 @@ public class LoginController {
             return null;
           }
 
-          return SocketAuctionService.getCurrentUserProfile();
+          UserProfile profile = SocketAuctionService.getCurrentUserProfile();
+          byte[] bytes = null;
+          var metadata = profile.avatarMetadata();
+          if (metadata != null) {
+            try {
+              bytes = SocketClientManager.getClient().downloadMedia(new MediaMetadata(
+                  metadata.mediaId(), 0, false, metadata.contentType(),
+                  metadata.sizeBytes(), metadata.sha256())).bytes();
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+              throw e;
+            } catch (Exception e) {
+              // A missing avatar must not prevent authentication.
+            }
+          }
+          return new LoginResult(profile, bytes);
 
         } catch (Exception e) {
           SocketClientManager.disconnect();
@@ -109,19 +129,25 @@ public class LoginController {
       source.setDisable(false);
       closeButton.setDisable(false);
 
-      UserProfile userProfile = loginTask.getValue();
+      LoginResult loginResult = loginTask.getValue();
 
       if (scene.getRoot() != loginRoot) {
         SocketClientManager.disconnect();
         return;
       }
 
-      if (userProfile == null) {
+      if (loginResult == null) {
         messageLabel.setText("Invalid account or password.");
         return;
       }
 
-      UserSession.login(userProfile);
+      UserSession.login(loginResult.profile());
+      if (loginResult.avatarBytes() != null) {
+        Image avatar = new Image(new ByteArrayInputStream(loginResult.avatarBytes()));
+        if (!avatar.isError()) {
+          UserSession.setAvatar(avatar);
+        }
+      }
 
       try {
         NavigationManager.completeLogin();

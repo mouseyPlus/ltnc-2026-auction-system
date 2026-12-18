@@ -1,9 +1,16 @@
 package com.auction.controller;
 
+import com.auction.network.AuctionClient;
+import com.auction.network.AuctionServiceGateway.UserProfile;
+import com.auction.ui.service.SocketAuctionService;
+import com.auction.ui.service.SocketClientManager;
 import com.auction.ui.session.UserSession;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.Locale;
+import java.util.Objects;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.geometry.Rectangle2D;
@@ -50,6 +57,9 @@ public class AccountController {
   @FXML private Button saveChangesButton;
   @FXML private Hyperlink changePasswordLink;
 
+  private Path pendingAvatarFile;
+  private Image pendingAvatarImage;
+
   @FXML
   private void initialize() {
     headerController.setCurrentPage(
@@ -83,7 +93,11 @@ public class AccountController {
   }
 
   private void setupActions() {
-    editProfileButton.setOnAction(event -> loadProfile());
+    editProfileButton.setOnAction(event -> {
+      pendingAvatarFile = null;
+      pendingAvatarImage = null;
+      loadProfile();
+    });
 
     mySellingButton.setOnAction(
         event -> headerController.openMySelling());
@@ -101,7 +115,7 @@ public class AccountController {
         event -> handleChangePhoto());
 
     saveChangesButton.setOnAction(
-        event -> showUnavailable("Save changes"));
+        event -> saveChanges());
 
     changePasswordLink.setOnAction(
         event -> openChangePassword());
@@ -122,6 +136,10 @@ public class AccountController {
       return;
     }
 
+    if (file.length() > 10L * 1024 * 1024) {
+      showMessage(Alert.AlertType.WARNING, "Image too large", "Choose an image up to 10 MB.");
+      return;
+    }
     Image image = new Image(
         file.toURI().toString(), 1024, 1024, true, true);
 
@@ -136,7 +154,8 @@ public class AccountController {
       return;
     }
 
-    UserSession.setAvatar(image);
+    pendingAvatarFile = file.toPath();
+    pendingAvatarImage = image;
     updateProfileAvatars();
   }
 
@@ -154,7 +173,8 @@ public class AccountController {
     pane.getChildren().removeIf(
         node -> node instanceof ImageView);
 
-    Image avatar = UserSession.getAvatar();
+    Image avatar = pendingAvatarImage == null
+        ? UserSession.getAvatar() : pendingAvatarImage;
 
     initialLabel.setVisible(avatar == null);
 
@@ -185,12 +205,109 @@ public class AccountController {
     pane.getChildren().add(imageView);
   }
 
-  private void showUnavailable(String feature) {
-    Alert alert = new Alert(Alert.AlertType.INFORMATION);
+  private record SaveResult(UserProfile profile, boolean avatarSaved, boolean failed) {}
+
+  private void saveChanges() {
+    if (!UserSession.isLoggedIn()) {
+      return;
+    }
+    String name = displayNameField.getText().strip();
+    String username = usernameField.getText().strip();
+    String email = emailField.getText().strip();
+    String phone = phoneField.getText().strip();
+    if (name.isBlank() || !username.matches("[a-zA-Z0-9._]+")
+        || !email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
+        || !phone.matches("[0-9]{1,11}")) {
+      showMessage(Alert.AlertType.WARNING, "Invalid profile",
+          "Check your name, username, email and phone number.");
+      return;
+    }
+    UserProfile original = UserSession.getProfile();
+    Path photo = pendingAvatarFile;
+    Image preview = pendingAvatarImage;
+    boolean profileChanged = !Objects.equals(name, original.displayName())
+        || !Objects.equals(email, original.email())
+        || !Objects.equals(phone, original.phone());
+    boolean usernameChanged = !Objects.equals(username, original.username());
+    if (!profileChanged && !usernameChanged && photo == null) {
+      showMessage(Alert.AlertType.INFORMATION, "No changes", "Your profile is up to date.");
+      return;
+    }
+    AuctionClient client;
+    try {
+      client = SocketClientManager.getClient();
+    } catch (Exception exception) {
+      showMessage(Alert.AlertType.ERROR, "Not connected", "Please sign in again.");
+      return;
+    }
+    Parent root = saveChangesButton.getScene().getRoot();
+    root.setDisable(true);
+    Task<SaveResult> task = new Task<>() {
+      @Override
+      protected SaveResult call() {
+        UserProfile updated = original;
+        boolean avatarSaved = false;
+        try {
+          if (profileChanged) {
+            updated = SocketAuctionService.updateCurrentUserProfile(client, name, email, phone);
+          }
+          if (usernameChanged) {
+            updated = SocketAuctionService.changeUsername(client, username);
+          }
+          if (photo != null) {
+            updated = SocketAuctionService.updateAvatar(client, photo);
+            avatarSaved = true;
+          }
+          return new SaveResult(updated, avatarSaved, false);
+        } catch (Exception exception) {
+          try {
+            updated = SocketAuctionService.getCurrentUserProfile(client);
+          } catch (Exception refreshException) {
+            // Retain the last confirmed profile if refreshing fails.
+          }
+          return new SaveResult(updated, avatarSaved, true);
+        }
+      }
+    };
+    task.setOnSucceeded(event -> {
+      root.setDisable(false);
+      if (!UserSession.isLoggedIn()
+          || !Objects.equals(UserSession.getUserId(), original.userId())
+          || saveChangesButton.getScene() == null) {
+        return;
+      }
+      SaveResult result = task.getValue();
+      UserSession.updateProfile(result.profile());
+      if (result.avatarSaved()) {
+        UserSession.setAvatar(preview);
+        pendingAvatarFile = null;
+        pendingAvatarImage = null;
+      }
+      loadProfile();
+      if (result.failed()) {
+        showMessage(Alert.AlertType.WARNING, "Save incomplete",
+            "Some changes may have been saved. Check your profile before retrying.");
+      } else {
+        showMessage(Alert.AlertType.INFORMATION, "Profile saved", "Your changes have been saved.");
+      }
+    });
+    task.setOnFailed(event -> {
+      root.setDisable(false);
+      showMessage(Alert.AlertType.ERROR, "Save failed", "Please check your connection.");
+    });
+    Thread thread = new Thread(task, "save-account-profile");
+    thread.setDaemon(true);
+    thread.start();
+  }
+
+  private void showMessage(Alert.AlertType type, String title, String message) {
+    Alert alert = new Alert(type);
     alert.setTitle("AuctionFlow");
-    alert.setHeaderText(feature);
-    alert.setContentText(
-        "This feature is not available yet.");
+    alert.setHeaderText(title);
+    alert.setContentText(message);
+    if (saveChangesButton.getScene() != null) {
+      alert.initOwner(saveChangesButton.getScene().getWindow());
+    }
     alert.showAndWait();
   }
 

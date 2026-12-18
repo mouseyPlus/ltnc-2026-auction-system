@@ -46,7 +46,7 @@
                                     </StackPane>
                                     <Label fx:id="sidebarDisplayNameLabel" alignment="CENTER" text="07dec.24" textFill="#171717" wrapText="true">
                                        <font>
-                                          <Font name="Bodoni Moda 28pt Regular" size="24.0" />
+                                          <Font name="Cormorant Garamond SemiBold" size="24.0" />
                                        </font></Label>
                                     <Label fx:id="sidebarUsernameLabel" text="\@07dec.24" textFill="#888888">
                                        <font>

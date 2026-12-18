@@ -42,6 +42,16 @@ public final class UserSession {
     loggedIn.set(true);
   }
 
+  /** Updates the profile without resetting the authenticated session. */
+  public static void updateProfile(UserProfile userProfile) {
+    Objects.requireNonNull(userProfile, "userProfile");
+    if (!isLoggedIn() || !Objects.equals(getUserId(), userProfile.userId())) {
+      throw new IllegalStateException("Profile does not match the current user.");
+    }
+    profile.set(userProfile);
+    displayName.set(userProfile.displayName());
+  }
+
   /** Clears all locally stored session information. */
   public static void logout() {
     loggedIn.set(false);

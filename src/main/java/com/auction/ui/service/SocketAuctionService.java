@@ -1566,10 +1566,24 @@ public class SocketAuctionService {
           readRequiredString(payload, "email"),
           readRequiredString(payload, "phone"),
           readOptionalLong(payload, "avatarMediaId"),
+          parseAvatarMetadata(payload),
           readStringList(payload, "roles"));
     } catch (RuntimeException e) {
       throw new IOException("Invalid USER_PROFILE payload: " + payload, e);
     }
+  }
+
+  private static AuctionServiceGateway.AvatarMetadata parseAvatarMetadata(JsonObject payload) {
+    JsonElement value = payload.get("avatarMetadata");
+    if (value == null || value.isJsonNull()) {
+      return null;
+    }
+    JsonObject metadata = value.getAsJsonObject();
+    return new AuctionServiceGateway.AvatarMetadata(
+        metadata.get("mediaId").getAsLong(),
+        metadata.get("sizeBytes").getAsLong(),
+        metadata.get("contentType").getAsString(),
+        metadata.get("sha256").getAsString());
   }
 
   private static List<String> readStringList(JsonObject jsonObject, String field) {
