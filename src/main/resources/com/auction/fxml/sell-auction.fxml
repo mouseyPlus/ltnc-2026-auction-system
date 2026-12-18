@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.Cursor?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.DatePicker?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.Separator?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.text.Font?>
+
+<VBox maxHeight="-Infinity" maxWidth="760.0" minWidth="0.0" prefWidth="760.0" spacing="20.0" style="-fx-background-color: #ffffff;" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.auction.controller.SellAuctionController">
+   <padding>
+      <Insets bottom="24.0" left="32.0" right="32.0" top="48.0" />
+   </padding>
+   <children>
+      <Label text="STEP 3 OF 4" textFill="#888888">
+         <font>
+            <Font name="Inter 18pt Regular" size="11.0" />
+         </font>
+      </Label>
+      <Label text="Choose your auction" textFill="#171717" wrapText="true">
+         <font>
+            <Font name="Bodoni Moda 28pt Regular" size="40.0" />
+         </font>
+      </Label>
+      <Label text="Select an upcoming auction session for your item." textFill="#666666" wrapText="true">
+         <font>
+            <Font name="Inter 18pt Regular" size="15.0" />
+         </font>
+      </Label>
+      <Separator maxWidth="1.7976931348623157E308" />
+      <VBox maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" spacing="10.0" VBox.vgrow="NEVER">
+         <children>
+            <Label text="Auction date" textFill="#171717">
+               <font>
+                  <Font name="Inter 18pt Regular" size="14.0" />
+               </font>
+            </Label>
+            <HBox alignment="CENTER_LEFT" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="0.0" prefHeight="48.0" spacing="12.0">
+               <children>
+                  <DatePicker fx:id="auctionDatePicker" maxHeight="-Infinity" maxWidth="-Infinity" minHeight="-Infinity" minWidth="-Infinity" prefHeight="48.0" prefWidth="290.0" promptText="Select a date" styleClass="sell-date-picker" />
+                  <Button fx:id="allDatesButton" alignment="CENTER" maxHeight="-Infinity" maxWidth="-Infinity" minHeight="-Infinity" minWidth="-Infinity" mnemonicParsing="false" prefHeight="48.0" prefWidth="108.0" style="-fx-background-color: #ffffff; -fx-background-radius: 0; -fx-border-color: #142b50; -fx-border-radius: 0; -fx-border-width: 1;" text="All dates" textFill="#142b50">
+                     <cursor>
+                        <Cursor fx:constant="HAND" />
+                     </cursor>
+                     <font>
+                        <Font name="Inter 18pt Regular" size="13.0" />
+                     </font>
+                  </Button>
+               </children>
+            </HBox>
+         </children>
+      </VBox>
+      <HBox alignment="CENTER_LEFT" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="0.0" prefHeight="44.0" prefWidth="696.0" style="-fx-background-color: #F5F2EB;">
+         <padding>
+            <Insets left="16.0" right="16.0" />
+         </padding>
+         <children>
+            <Label fx:id="selectedCategoryLabel" text="Category: Art" textFill="#142b50">
+               <font>
+                  <Font name="Inter 18pt Regular" size="14.0" />
+               </font>
+            </Label>
+            <Region prefHeight="200.0" prefWidth="200.0" HBox.hgrow="ALWAYS" />
+            <Label fx:id="sessionCountLabel" text="0 auction sessions found" textFill="#666666">
+               <font>
+                  <Font name="Inter 18pt Regular" size="12.0" />
+               </font>
+            </Label>
+         </children>
+      </HBox>
+      <VBox fx:id="sessionListBox" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" prefWidth="696.0" spacing="14.0" VBox.vgrow="NEVER" />
+      <HBox fx:id="selectedSessionBox" alignment="CENTER_LEFT" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="0.0" prefHeight="96.0" prefWidth="696.0" style="-fx-background-color: #F5F2EB;">
+         <padding>
+            <Insets bottom="16.0" left="16.0" right="16.0" top="16.0" />
+         </padding>
+         <children>
+            <VBox alignment="CENTER_LEFT" maxHeight="-Infinity" maxWidth="1.7976931348623157E308" minWidth="0.0" spacing="5.0" HBox.hgrow="ALWAYS">
+               <children>
+                  <Label layoutX="10.0" layoutY="32.0" text="SELECTED AUCTION" textFill="#888888">
+                     <font>
+                        <Font name="Inter 18pt Regular" size="14.0" />
+                     </font>
+                  </Label>
+                  <Label fx:id="selectedSessionNameLabel" text="Fine Art &amp; Collectibles" textFill="#142b50" wrapText="true">
+                     <font>
+                        <Font name="Cormorant Garamond Regular" size="24.0" />
+                     </font>
+                  </Label>
+                  <Label fx:id="selectedSessionDateLabel" layoutX="10.0" layoutY="10.0" text="20 December 2026 · 2:00 PM" textFill="#666666">
+                     <font>
+                        <Font name="Inter 18pt Regular" size="12.0" />
+                     </font>
+                  </Label>
+               </children>
+            </VBox>
+            <Label alignment="CENTER" maxHeight="-Infinity" maxWidth="-Infinity" minHeight="-Infinity" minWidth="-Infinity" prefHeight="30.0" prefWidth="30.0" style="-fx-background-color: #142b50; -fx-background-radius: 50;" text="✓" textFill="WHITE">
+               <font>
+                  <Font size="16.0" />
+               </font>
+            </Label>
+         </children>
+      </HBox>
+   </children>
+</VBox>

@@ -1,0 +1,1314 @@
+.login-container {
+    -fx-background-color: white;
+}
+
+.login-button {
+    -fx-background-color: #142B50;
+    -fx-background-radius: 30;
+    -fx-text-fill: white;
+    -fx-cursor: hand;
+}
+
+.auth-link {
+    -fx-font-family: "Inter";
+    -fx-font-style: italic;
+    -fx-font-size: 13px;
+    -fx-font-weight: normal;
+    -fx-text-fill: #142B50;
+    -fx-border-color: transparent;
+    -fx-cursor: hand;
+}
+
+.error-label {
+    -fx-text-fill: #B42318;
+    -fx-font-size: 12px;
+}
+
+.hint-label {
+    -fx-text-fill: #888888;
+}
+.root {
+    -fx-font-smoothing-type: gray;
+}
+
+.label, .text, .button, .text-field, .menu-button {
+    -fx-font-smoothing-type: gray;
+}
+
+
+.auction-scroll {
+    -fx-background-color: transparent;
+    -fx-border-width: 0;
+    -fx-padding: 0;
+}
+
+.auction-scroll > .viewport {
+    -fx-background-color: white;
+}
+
+.auction-scroll .scroll-bar:vertical {
+    -fx-background-color: transparent;
+    -fx-pref-width: 8px;
+    -fx-padding: 0 0 0 2px;
+}
+
+.auction-scroll .scroll-bar:vertical .track {
+    -fx-background-color: transparent;
+}
+
+.auction-scroll .scroll-bar:vertical .thumb {
+    -fx-background-color: #CCCCCC;
+    -fx-background-radius: 10px;
+    -fx-background-insets: 0;
+}
+
+.auction-scroll .scroll-bar:vertical .thumb:hover {
+    -fx-background-color: #999999;
+}
+
+.auction-scroll .scroll-bar .increment-button,
+.auction-scroll .scroll-bar .decrement-button {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.auction-scroll .scroll-bar .increment-arrow,
+.auction-scroll .scroll-bar .decrement-arrow {
+    -fx-shape: "";
+    -fx-padding: 0;
+}
+
+.main-scroll-pane {
+    -fx-background-color: white;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+    -fx-border-width: 0;
+}
+
+.main-scroll-pane > .viewport {
+    -fx-background-color: white;
+}
+
+.main-scroll-pane .scroll-bar:vertical {
+    -fx-background-color: transparent;
+    -fx-pref-width: 8px;
+    -fx-padding: 0 1px 0 1px;
+}
+
+.main-scroll-pane .scroll-bar:vertical .track {
+    -fx-background-color: #F5F5F5;
+    -fx-background-radius: 10px;
+}
+
+.main-scroll-pane .scroll-bar:vertical .thumb {
+    -fx-background-color: #C4C4C4;
+    -fx-background-radius: 10px;
+}
+
+.main-scroll-pane .scroll-bar:vertical .thumb:hover {
+    -fx-background-color: #888888;
+}
+
+.main-scroll-pane .scroll-bar .increment-button,
+.main-scroll-pane .scroll-bar .decrement-button {
+    -fx-padding: 0;
+}
+
+.main-scroll-pane .scroll-bar .increment-arrow,
+.main-scroll-pane .scroll-bar .decrement-arrow {
+    -fx-padding: 0;
+    -fx-shape: "";
+}
+
+
+.context-menu {
+    -fx-background-color: white;
+    -fx-background-radius: 12;
+    -fx-border-color: #EEEEEE;
+    -fx-border-radius: 12;
+    -fx-border-width: 1;
+    -fx-padding: 10;
+    -fx-effect: dropshadow(
+            gaussian, rgba(0, 0, 0, 0.12), 24, 0.05, 0, 5
+    );
+}
+
+.filter-menu-item {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.filter-menu-item:focused {
+    -fx-background-color: transparent;
+}
+
+.filter-option {
+    -fx-background-color: transparent;
+    -fx-background-radius: 6;
+    -fx-min-height: 54;
+    -fx-padding: 0 14 0 14;
+}
+
+.filter-option:hover {
+    -fx-background-color: #F5F5F5;
+}
+
+.filter-checkbox {
+    -fx-font-family: "Inter";
+    -fx-font-size: 14px;
+    -fx-text-fill: #171717;
+    -fx-graphic-text-gap: 16;
+    -fx-cursor: hand;
+    -fx-padding: 12 0 12 0;
+}
+
+.filter-checkbox > .box {
+    -fx-background-color: white;
+    -fx-background-radius: 2;
+    -fx-border-color: #999999;
+    -fx-border-radius: 2;
+    -fx-border-width: 1;
+    -fx-padding: 4;
+}
+
+.filter-checkbox:selected > .box {
+    -fx-background-color: #142B50;
+    -fx-border-color: #142B50;
+}
+
+.filter-checkbox:selected > .box > .mark {
+    -fx-background-color: white;
+}
+
+.filter-checkbox:focused > .box {
+    -fx-border-color: #142B50;
+}
+
+.signup-checkbox {
+    -fx-font-family: "Inter";
+    -fx-font-size: 13px;
+    -fx-text-fill: #555555;
+    -fx-cursor: hand;
+    -fx-label-padding: 0 0 0 8;
+}
+
+.signup-checkbox > .box {
+    -fx-background-color: white;
+    -fx-background-insets: 0;
+    -fx-background-radius: 3;
+    -fx-border-color: #B0B0B0;
+    -fx-border-radius: 3;
+    -fx-border-width: 1;
+    -fx-padding: 3;
+}
+
+.signup-checkbox > .box > .mark {
+    -fx-background-color: transparent;
+}
+
+.signup-checkbox:hover > .box {
+    -fx-border-color: #142B50;
+}
+
+.signup-checkbox:selected > .box {
+    -fx-background-color: #142B50;
+    -fx-border-color: #142B50;
+}
+
+.signup-checkbox:selected > .box > .mark {
+    -fx-background-color: white;
+}
+
+/* Sell form - ComboBox */
+
+.sell-combo-box {
+    -fx-background-color: white;
+    -fx-background-radius: 0;
+    -fx-border-color: #BDBDBD;
+    -fx-border-radius: 0;
+    -fx-border-width: 1;
+    -fx-font-family: "Inter";
+    -fx-font-size: 14px;
+    -fx-padding: 0;
+    -fx-cursor: hand;
+}
+
+.sell-combo-box:hover,
+.sell-combo-box:focused,
+.sell-combo-box:showing {
+    -fx-border-color: #142B50;
+}
+
+.sell-combo-box > .list-cell {
+    -fx-padding: 0 14 0 14;
+    -fx-text-fill: #171717;
+    -fx-background-color: transparent;
+}
+
+.sell-combo-box .arrow-button {
+    -fx-background-color: transparent;
+    -fx-padding: 0 16 0 16;
+}
+
+.sell-combo-box .arrow {
+    -fx-background-color: #142B50;
+}
+
+.sell-combo-box .combo-box-popup .list-view {
+    -fx-background-color: white;
+    -fx-background-insets: 0;
+    -fx-border-color: #D6D2C9;
+    -fx-border-width: 1;
+    -fx-padding: 0;
+    -fx-effect: null;
+}
+
+.sell-combo-box .combo-box-popup .list-cell {
+    -fx-background-color: white;
+    -fx-text-fill: #171717;
+    -fx-font-family: "Inter";
+    -fx-font-size: 14px;
+    -fx-padding: 12 16 12 16;
+}
+
+.sell-combo-box .combo-box-popup .list-cell:hover {
+    -fx-background-color: #F5F2EB;
+    -fx-text-fill: #142B50;
+}
+
+.sell-combo-box .combo-box-popup .list-cell:selected {
+    -fx-background-color: #142B50;
+    -fx-text-fill: white;
+}
+
+/* SELL FORM - RADIO BUTTON */
+
+.sell-radio-button {
+    -fx-font-family: "Inter";
+    -fx-font-size: 14px;
+    -fx-text-fill: #171717;
+    -fx-cursor: hand;
+    -fx-label-padding: 0 0 0 8;
+    -fx-focus-color: transparent;
+    -fx-faint-focus-color: transparent;
+}
+
+.sell-radio-button .radio {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 50%;
+    -fx-border-color: #BDBDBD;
+    -fx-border-width: 1.2;
+    -fx-border-radius: 50%;
+    -fx-padding: 4;
+    -fx-effect: null;
+}
+
+.sell-radio-button .dot {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 50%;
+    -fx-padding: 4;
+}
+
+.sell-radio-button:hover .radio {
+    -fx-background-color: #F5F2EB;
+    -fx-border-color: #142B50;
+}
+
+.sell-radio-button:selected .radio {
+    -fx-background-color: #FFFFFF;
+    -fx-border-color: #142B50;
+}
+
+.sell-radio-button:selected .dot {
+    -fx-background-color: #142B50;
+}
+
+.sell-radio-button:focused .radio {
+    -fx-border-color: #142B50;
+}
+
+/* SELL FORM - PHOTO PREVIEW */
+
+.sell-photo-card {
+    -fx-background-color: #FFFFFF;
+    -fx-border-color: #D6D2C9;
+    -fx-border-width: 1;
+    -fx-border-radius: 0;
+}
+
+.sell-photo-card-cover {
+    -fx-border-color: #142B50;
+}
+
+.sell-photo-image-box {
+    -fx-background-color: #F5F2EB;
+}
+
+.sell-photo-remove-button {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 0;
+    -fx-font-family: "Inter";
+    -fx-font-size: 16px;
+    -fx-text-fill: #171717;
+    -fx-padding: 0;
+    -fx-cursor: hand;
+}
+
+.sell-photo-remove-button:hover {
+    -fx-background-color: #142B50;
+    -fx-text-fill: #FFFFFF;
+}
+
+.sell-cover-badge {
+    -fx-background-color: #142B50;
+    -fx-text-fill: #FFFFFF;
+    -fx-font-family: "Inter";
+    -fx-font-size: 10px;
+    -fx-padding: 5 8 5 8;
+}
+/* SELL FORM - PHOTOGRAPHY GUIDELINES */
+
+.sell-guidelines-dialog {
+    -fx-background-color: #FFFFFF;
+    -fx-padding: 24;
+}
+
+.sell-guidelines-brand {
+    -fx-font-family: "Inter";
+    -fx-font-size: 12px;
+    -fx-text-fill: #142B50;
+}
+
+.sell-guidelines-title {
+    -fx-font-family: "Bodoni Moda 28pt";
+    -fx-font-size: 30px;
+    -fx-text-fill: #171717;
+}
+
+.sell-guidelines-heading {
+    -fx-font-family: "Inter";
+    -fx-font-size: 14px;
+    -fx-font-weight: 600;
+    -fx-text-fill: #171717;
+}
+
+.sell-guidelines-text {
+    -fx-font-family: "Inter";
+    -fx-font-size: 13px;
+    -fx-text-fill: #666666;
+}
+
+.sell-guidelines-number {
+    -fx-background-color: #F5F2EB;
+    -fx-font-family: "Cormorant Garamond";
+    -fx-font-size: 22px;
+    -fx-text-fill: #142B50;
+    -fx-min-width: 42;
+    -fx-min-height: 42;
+    -fx-alignment: center;
+}
+
+.sell-guidelines-button {
+    -fx-background-color: #142B50;
+    -fx-background-radius: 0;
+    -fx-font-family: "Inter";
+    -fx-font-size: 13px;
+    -fx-text-fill: #FFFFFF;
+    -fx-pref-width: 140;
+    -fx-pref-height: 42;
+    -fx-cursor: hand;
+}
+
+.sell-guidelines-button:hover {
+    -fx-background-color: #203D65;
+}
+/* SELL FORM - VALIDATION */
+
+.sell-field-error {
+    -fx-border-color: #B54444 !important;
+    -fx-border-width: 1 !important;
+}
+
+.sell-validation-message {
+    -fx-font-family: "Inter";
+    -fx-font-size: 13px;
+    -fx-text-fill: #B54444;
+    -fx-wrap-text: true;
+}
+/* SELL FORM - FLAT TEXT AREA */
+
+.sell-text-area {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+
+    -fx-border-color: #BDBDBD;
+    -fx-border-width: 1;
+    -fx-border-radius: 0;
+
+    -fx-font-family: "Inter";
+    -fx-font-size: 14px;
+    -fx-font-weight: normal;
+
+    -fx-text-fill: #171717;
+    -fx-prompt-text-fill: #888888;
+
+    -fx-focus-color: transparent;
+    -fx-faint-focus-color: transparent;
+
+    -fx-padding: 0;
+    -fx-effect: null;
+}
+
+.sell-text-area .scroll-pane,
+.sell-text-area .scroll-pane:focused,
+.sell-text-area .scroll-pane .viewport,
+.sell-text-area .scroll-pane .corner {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-padding: 0;
+    -fx-effect: null;
+}
+
+.sell-text-area .content,
+.sell-text-area:focused .content {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-border-width: 0;
+    -fx-padding: 12 14 12 14;
+    -fx-effect: null;
+}
+
+.sell-text-area:focused {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-border-color: #142B50;
+    -fx-effect: null;
+}
+
+/* SELL - Auction date picker */
+
+.sell-date-picker {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-border-color: #BDBDBD;
+    -fx-border-width: 1;
+    -fx-border-radius: 0;
+    -fx-padding: 0;
+}
+
+.sell-date-picker > .text-field {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-border-width: 0;
+    -fx-font-family: "Inter 18pt";
+    -fx-font-size: 14px;
+    -fx-text-fill: #171717;
+    -fx-prompt-text-fill: #888888;
+    -fx-padding: 0 14 0 14;
+}
+
+.sell-date-picker > .arrow-button {
+    -fx-background-color: #F5F2EB;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-padding: 0 14 0 14;
+    -fx-cursor: hand;
+}
+
+.sell-date-picker > .arrow-button > .arrow {
+    -fx-background-color: #142B50;
+}
+
+.sell-date-picker:focused {
+    -fx-border-color: #142B50;
+}
+
+.sell-date-picker > .arrow-button:hover {
+    -fx-background-color: #EAE6DF;
+}
+
+/* SELL - Auction session card */
+
+.auction-session-card {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 0;
+    -fx-border-color: #D6D2C9;
+    -fx-border-width: 1;
+    -fx-border-radius: 0;
+}
+
+.auction-session-card:hover {
+    -fx-border-color: #142B50;
+    -fx-background-color: #FAF9F6;
+}
+
+.auction-session-card-selected {
+    -fx-background-color: #F5F2EB;
+    -fx-border-color: #142B50;
+}
+
+.auction-session-card-full {
+    -fx-background-color: #F5F5F5;
+    -fx-border-color: #D6D2C9;
+    -fx-cursor: default;
+}
+
+.auction-session-card-full:hover {
+    -fx-background-color: #F5F5F5;
+    -fx-border-color: #D6D2C9;
+}
+
+/* SELL - Session capacity progress bar */
+
+.session-capacity-bar {
+    -fx-padding: 0;
+    -fx-background-insets: 0;
+}
+
+.session-capacity-bar > .track {
+    -fx-background-color: #E5E5E5;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+}
+
+.session-capacity-bar > .bar {
+    -fx-background-color: #142B50;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-padding: 0;
+}
+
+.auction-session-card-full .session-capacity-bar > .bar {
+    -fx-background-color: #999999;
+}
+
+
+/* SELL - Session selection radio button */
+
+.session-select-radio {
+    -fx-padding: 0;
+    -fx-background-color: transparent;
+    -fx-focus-color: transparent;
+    -fx-faint-focus-color: transparent;
+    -fx-cursor: hand;
+}
+
+.session-select-radio > .radio {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 50%;
+    -fx-border-color: #142B50;
+    -fx-border-radius: 50%;
+    -fx-border-width: 1;
+    -fx-padding: 4;
+}
+
+.session-select-radio > .radio > .dot {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 50%;
+    -fx-padding: 5;
+}
+
+.session-select-radio:selected > .radio > .dot {
+    -fx-background-color: #142B50;
+}
+
+.session-select-radio:disabled {
+    -fx-opacity: 0.5;
+    -fx-cursor: default;
+}
+
+/* SELL - Auction calendar */
+
+/* SELL - Auction calendar */
+
+.sell-date-picker .date-picker-popup {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 0;
+    -fx-border-color: #D6D2C9;
+    -fx-border-width: 1;
+    -fx-padding: 10;
+}
+
+.sell-date-picker .month-year-pane {
+    -fx-background-color: #F5F2EB;
+    -fx-padding: 14 8 14 8;
+    -fx-spacing: 10;
+}
+
+.sell-date-picker .month-year-pane .label {
+    -fx-font-family: "Inter 18pt";
+    -fx-font-size: 15px;
+    -fx-font-weight: 500;
+    -fx-text-fill: #142B50;
+}
+
+.sell-date-picker .calendar-grid {
+    -fx-hgap: 5;
+    -fx-vgap: 5;
+    -fx-padding: 10 0 5 0;
+}
+
+.sell-date-picker .day-name-cell {
+    -fx-font-family: "Inter 18pt";
+    -fx-font-size: 12px;
+    -fx-text-fill: #888888;
+    -fx-pref-width: 42px;
+    -fx-pref-height: 30px;
+}
+
+.sell-date-picker .day-cell {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 3;
+    -fx-border-color: transparent;
+
+    -fx-font-family: "Inter 18pt";
+    -fx-font-size: 14px;
+    -fx-text-fill: #171717;
+
+    -fx-min-width: 42px;
+    -fx-pref-width: 42px;
+    -fx-min-height: 40px;
+    -fx-pref-height: 40px;
+
+    -fx-padding: 5;
+    -fx-cursor: hand;
+}
+
+.sell-date-picker .day-cell:hover {
+    -fx-background-color: #F5F2EB;
+}
+
+.sell-date-picker .auction-available-day {
+    -fx-background-color: #E3E9F2;
+    -fx-text-fill: #142B50;
+    -fx-font-weight: bold;
+}
+
+.sell-date-picker .day-cell.today {
+    -fx-border-color: #142B50;
+    -fx-border-radius: 3;
+}
+
+.sell-date-picker .day-cell:selected {
+    -fx-background-color: #142B50;
+    -fx-text-fill: #FFFFFF;
+}
+
+.sell-date-picker .day-cell:disabled {
+    -fx-opacity: 0.35;
+    -fx-cursor: default;
+}
+
+.sell-date-picker .previous-month,
+.sell-date-picker .next-month {
+    -fx-text-fill: #BBBBBB;
+}
+
+.sell-date-picker .spinner .button {
+    -fx-background-color: transparent;
+    -fx-padding: 8;
+    -fx-cursor: hand;
+}
+
+.sell-date-picker .spinner .button:hover {
+    -fx-background-color: #E3E9F2;
+}
+
+/* SELL - Confirmation checkbox */
+
+.sell-confirmation-checkbox {
+    -fx-font-family: "Inter 18pt";
+    -fx-font-size: 14px;
+    -fx-text-fill: #171717;
+    -fx-cursor: hand;
+    -fx-label-padding: 0 0 0 10;
+}
+
+.sell-confirmation-checkbox > .box {
+    -fx-background-color: #FFFFFF;
+    -fx-background-insets: 0;
+    -fx-background-radius: 2;
+    -fx-border-color: #142B50;
+    -fx-border-radius: 2;
+    -fx-border-width: 1;
+    -fx-padding: 4;
+}
+
+.sell-confirmation-checkbox > .box > .mark {
+    -fx-background-color: transparent;
+    -fx-padding: 5;
+}
+
+.sell-confirmation-checkbox:hover > .box {
+    -fx-background-color: #F5F2EB;
+}
+
+.sell-confirmation-checkbox:selected > .box {
+    -fx-background-color: #142B50;
+}
+
+.sell-confirmation-checkbox:selected > .box > .mark {
+    -fx-background-color: #FFFFFF;
+}
+
+/* SELL - Review photo gallery */
+
+.review-thumbnail {
+    -fx-background-color: #F5F2EB;
+    -fx-border-color: #D6D2C9;
+    -fx-border-width: 1;
+    -fx-padding: 1;
+}
+
+.review-thumbnail-cover {
+    -fx-border-color: #142B50;
+    -fx-border-width: 2;
+}
+
+/* =========================
+   ACCOUNT DROPDOWN MENU
+   ========================= */
+
+.account-menu {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 10;
+    -fx-background-insets: 0;
+    -fx-border-color: #D6D2C9;
+    -fx-border-radius: 10;
+    -fx-border-width: 1;
+    -fx-border-insets: 0;
+    -fx-padding: 8 0 8 0;
+    -fx-min-width: 260px;
+    -fx-effect: null;
+}
+
+.account-menu .menu-item {
+    -fx-padding: 12 20 12 20;
+    -fx-background-color: transparent;
+}
+
+.account-menu .menu-item .label {
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 14px;
+    -fx-text-fill: #171717;
+}
+
+.account-menu .menu-item:focused {
+    -fx-background-color: #F5F2EB;
+    -fx-background-radius: 5;
+    -fx-background-insets: 0 6 0 6;
+}
+
+.account-menu .menu-item:focused .label {
+    -fx-text-fill: #142B50;
+}
+
+.account-menu .separator {
+    -fx-padding: 4 16 4 16;
+}
+
+.account-menu .separator .line {
+    -fx-border-color: #E5E5E5;
+    -fx-border-width: 1 0 0 0;
+}
+
+.account-menu-info {
+    -fx-padding: 4 0 4 0;
+}
+
+.account-menu .account-menu-name {
+    -fx-font-family: "Inter 18pt SemiBold";
+    -fx-font-size: 17px;
+    -fx-text-fill: #142B50;
+}
+
+.account-menu .account-menu-subtitle {
+    -fx-font-size: 12px;
+    -fx-text-fill: #888888;
+}
+
+/* =========================
+   ACCOUNT SIDEBAR
+   ========================= */
+
+.account-nav-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 15px;
+    -fx-text-fill: #142B50;
+    -fx-alignment: center-left;
+    -fx-padding: 0 24 0 28;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 0 3;
+    -fx-cursor: hand;
+}
+
+.account-nav-button:hover {
+    -fx-background-color: #EAE7DF;
+}
+
+.account-nav-active,
+.account-nav-active:hover {
+    -fx-background-color: #E1E5EC;
+    -fx-border-color: transparent transparent transparent #142B50;
+    -fx-font-family: "Inter 18pt Medium";
+}
+
+.account-nav-signout {
+    -fx-text-fill: #9B4545;
+}
+
+.account-nav-signout:hover {
+    -fx-background-color: #EFE3DF;
+}
+
+/* =========================
+   ACCOUNT PROFILE
+   ========================= */
+
+.profile-outline-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-border-color: #142B50;
+    -fx-border-width: 1;
+    -fx-font-family: "Inter 18pt Medium";
+    -fx-font-size: 13px;
+    -fx-text-fill: #142B50;
+    -fx-cursor: hand;
+}
+
+.profile-outline-button:hover {
+    -fx-background-color: #F5F2EB;
+}
+
+.profile-text-field {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 0;
+    -fx-border-color: #D6D2C9;
+    -fx-border-radius: 0;
+    -fx-border-width: 1;
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 15px;
+    -fx-text-fill: #171717;
+    -fx-padding: 0 14 0 14;
+}
+
+.profile-text-field:focused {
+    -fx-border-color: #142B50;
+}
+
+.profile-password-link {
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 14px;
+    -fx-text-fill: #142B50;
+    -fx-border-color: transparent;
+    -fx-padding: 0;
+    -fx-underline: false;
+    -fx-cursor: hand;
+}
+
+.profile-password-link:hover {
+    -fx-underline: true;
+}
+
+.profile-save-button {
+    -fx-background-color: #142B50;
+    -fx-background-radius: 0;
+    -fx-font-family: "Inter 18pt Medium";
+    -fx-font-size: 14px;
+    -fx-text-fill: #FFFFFF;
+    -fx-cursor: hand;
+}
+
+.profile-save-button:hover {
+    -fx-background-color: #29466B;
+}
+
+/* CUSTOM SCROLLBAR */
+
+.account-scroll-pane .scroll-bar:vertical {
+    -fx-background-color: transparent;
+    -fx-pref-width: 8px;
+    -fx-padding: 0 2px 0 0;
+}
+
+.account-scroll-pane .scroll-bar .track {
+    -fx-background-color: transparent;
+}
+
+.account-scroll-pane .scroll-bar .thumb {
+    -fx-background-color: #D4D1CA;
+    -fx-background-radius: 10px;
+}
+
+.account-scroll-pane .scroll-bar .thumb:hover {
+    -fx-background-color: #A8A59E;
+}
+
+.account-scroll-pane .scroll-bar .thumb:pressed {
+    -fx-background-color: #142B50;
+}
+
+.account-scroll-pane .scroll-bar .increment-button,
+.account-scroll-pane .scroll-bar .decrement-button {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.account-scroll-pane .scroll-bar .increment-arrow,
+.account-scroll-pane .scroll-bar .decrement-arrow {
+    -fx-shape: "";
+    -fx-padding: 0;
+}
+
+.account-scroll-pane .corner {
+    -fx-background-color: transparent;
+}
+
+/* =========================
+   MY SELLING - FILTER BAR
+   ========================= */
+
+.selling-filter-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 15px;
+    -fx-text-fill: #888888;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 3 0;
+    -fx-padding: 0 12 0 12;
+    -fx-cursor: hand;
+}
+
+.selling-filter-button:hover {
+    -fx-text-fill: #142B50;
+}
+
+.selling-filter-active,
+.selling-filter-active:hover {
+    -fx-font-family: "Inter 18pt Medium";
+    -fx-text-fill: #142B50;
+    -fx-border-color: transparent transparent #142B50 transparent;
+}
+
+/* =========================
+   MY SELLING - ITEM STATUS
+   ========================= */
+
+.selling-status-label {
+    -fx-font-family: "Inter 18pt Medium";
+    -fx-font-size: 11px;
+    -fx-padding: 8 12 8 12;
+    -fx-background-radius: 3;
+}
+
+.selling-status-pending {
+    -fx-background-color: #F5F0E4;
+    -fx-text-fill: #96753E;
+}
+
+.selling-status-active {
+    -fx-background-color: #E8EDF5;
+    -fx-text-fill: #142B50;
+}
+
+.selling-status-sold {
+    -fx-background-color: #E8F2EB;
+    -fx-text-fill: #34775B;
+}
+
+.selling-status-cancelled {
+    -fx-background-color: #F5E8E8;
+    -fx-text-fill: #A64B4B;
+}
+
+.selling-empty-label {
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 15px;
+    -fx-text-fill: #888888;
+    -fx-alignment: center;
+    -fx-padding: 60 20 60 20;
+    -fx-max-width: infinity;
+}
+
+/* ========================================
+   SHOPPING CART
+   ======================================== */
+
+.cart-item-card {
+    -fx-background-color: #FFFFFF;
+    -fx-border-color: #E0DDD6;
+    -fx-border-width: 1px;
+}
+
+.cart-item-card:hover {
+    -fx-border-color: #A7B3C4;
+}
+
+.cart-checkbox {
+    -fx-font-family: "Inter 18pt";
+    -fx-font-size: 14px;
+    -fx-text-fill: #142B50;
+    -fx-cursor: hand;
+}
+
+.cart-checkbox .box {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 2px;
+    -fx-border-color: #BDBDBD;
+    -fx-border-radius: 2px;
+    -fx-border-width: 1px;
+    -fx-padding: 4px;
+}
+
+.cart-checkbox:selected .box {
+    -fx-background-color: #142B50;
+    -fx-border-color: #142B50;
+}
+
+.cart-checkbox:selected .mark {
+    -fx-background-color: #FFFFFF;
+}
+
+.cart-checkbox:indeterminate .box {
+    -fx-background-color: #142B50;
+    -fx-border-color: #142B50;
+}
+
+.cart-checkbox:indeterminate .mark {
+    -fx-background-color: #FFFFFF;
+}
+
+.cart-payment-status {
+    -fx-font-family: "Inter 18pt Medium";
+    -fx-font-size: 11px;
+    -fx-text-fill: #34775B;
+}
+
+.cart-empty-title {
+    -fx-font-family: "Bodoni Moda 28pt";
+    -fx-font-size: 32px;
+    -fx-text-fill: #142B50;
+}
+
+.cart-empty-description {
+    -fx-font-family: "Inter 18pt";
+    -fx-font-size: 14px;
+    -fx-text-fill: #888888;
+    -fx-text-alignment: center;
+}
+
+.profile-save-button:disabled {
+    -fx-background-color: #D6D9DF;
+    -fx-text-fill: #FFFFFF;
+    -fx-opacity: 1;
+}
+
+/* Favorites navigation tabs */
+
+.favorites-tab {
+    -fx-background-color: transparent;
+    -fx-text-fill: #888888;
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 18px;
+    -fx-font-weight: normal;
+    -fx-padding: 12px 0px;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 2px 0;
+    -fx-background-radius: 0;
+    -fx-cursor: hand;
+}
+
+.favorites-tab:hover {
+    -fx-text-fill: #142B50;
+}
+
+.favorites-tab-active {
+    -fx-text-fill: #142B50;
+    -fx-font-weight: normal;
+    -fx-border-color: transparent transparent #142B50 transparent;
+    -fx-border-width: 0 0 2px 0;
+}
+
+/* ==================== CHANGE PASSWORD ==================== */
+
+.change-password-root {
+    -fx-background-color: #FFFFFF;
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 14px;
+}
+
+.change-password-root .dialog-title {
+    -fx-font-family: "Bodoni Moda 28pt SemiBold";
+    -fx-font-size: 32px;
+    -fx-text-fill: #142B50;
+}
+
+.change-password-root .dialog-subtitle {
+    -fx-font-size: 12px;
+    -fx-text-fill: #7A8492;
+}
+
+.change-password-root .field-label {
+    -fx-font-size: 13px;
+    -fx-text-fill: #142B50;
+}
+
+.change-password-root .password-field,
+.change-password-root .text-field {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 7px;
+    -fx-background-insets: 0;
+    -fx-border-color: #D4D8DF;
+    -fx-border-width: 1px;
+    -fx-border-radius: 7px;
+    -fx-padding: 11px 14px;
+    -fx-font-size: 14px;
+    -fx-text-fill: #142B50;
+    -fx-prompt-text-fill: #9CA3AF;
+    -fx-highlight-fill: #142B50;
+    -fx-highlight-text-fill: white;
+}
+
+.change-password-root .password-field:hover,
+.change-password-root .text-field:hover {
+    -fx-border-color: #A0A9B7;
+}
+
+.change-password-root .password-field:focused,
+.change-password-root .text-field:focused {
+    -fx-border-color: #142B50;
+}
+
+.change-password-root .requirement-label {
+    -fx-font-size: 11px;
+    -fx-text-fill: #8993A1;
+}
+
+.change-password-root .check-box {
+    -fx-font-size: 12px;
+    -fx-text-fill: #142B50;
+    -fx-cursor: hand;
+}
+
+.change-password-root .check-box .box {
+    -fx-background-color: white;
+    -fx-background-radius: 3px;
+    -fx-border-color: #BCC4D0;
+    -fx-border-radius: 3px;
+}
+
+.change-password-root .check-box:selected .box {
+    -fx-background-color: #142B50;
+    -fx-border-color: #142B50;
+}
+
+.change-password-root .check-box:selected .mark {
+    -fx-background-color: white;
+}
+
+.change-password-root .primary-button {
+    -fx-background-color: #142B50;
+    -fx-background-radius: 7px;
+    -fx-text-fill: white;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-cursor: hand;
+}
+
+.change-password-root .primary-button:hover {
+    -fx-background-color: #203E68;
+}
+
+.change-password-root .primary-button:pressed {
+    -fx-background-color: #0D203D;
+}
+
+.change-password-root .primary-button:disabled {
+    -fx-background-color: #A4ADBA;
+    -fx-opacity: 1;
+    -fx-cursor: default;
+}
+
+.change-password-root .cancel-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 7px;
+    -fx-text-fill: #142B50;
+    -fx-font-size: 12px;
+    -fx-cursor: hand;
+}
+
+.change-password-root .cancel-button:hover {
+    -fx-background-color: #F1F3F6;
+}
+
+.change-password-root .error-label {
+    -fx-text-fill: #B42318;
+    -fx-font-size: 12px;
+}
+
+.change-password-root .separator .line {
+    -fx-border-color: #E5E7EB;
+    -fx-border-width: 1px 0 0 0;
+}
+
+/* ==================== CONFIRM BID ==================== */
+
+.confirm-bid-dialog {
+    -fx-background-color: white;
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-padding: 24px;
+}
+
+.confirm-bid-dialog .label {
+    -fx-text-fill: #142B50;
+    -fx-font-size: 14px;
+}
+
+.confirm-bid-dialog .confirm-bid-title {
+    -fx-font-family: "Bodoni Moda 28pt SemiBold";
+    -fx-font-size: 30px;
+}
+
+.confirm-bid-dialog .confirm-bid-amount {
+    -fx-font-family: "Inter 18pt SemiBold";
+    -fx-font-size: 30px;
+    -fx-text-fill: #142B50;
+}
+
+.confirm-bid-dialog .button {
+    -fx-background-color: #F1F3F6;
+    -fx-background-radius: 7px;
+    -fx-text-fill: #142B50;
+    -fx-padding: 12px 24px;
+    -fx-cursor: hand;
+}
+
+.confirm-bid-dialog .button:hover {
+    -fx-background-color: #E5E9EF;
+}
+
+.confirm-bid-dialog .confirm-bid-primary {
+    -fx-background-color: #142B50;
+    -fx-text-fill: white;
+}
+
+.confirm-bid-dialog .confirm-bid-primary:hover {
+    -fx-background-color: #203E68;
+}
+
+.confirm-bid-dialog .confirm-bid-primary:pressed {
+    -fx-background-color: #0D203D;
+}
