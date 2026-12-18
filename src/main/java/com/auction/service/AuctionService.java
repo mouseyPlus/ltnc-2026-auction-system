@@ -110,6 +110,16 @@ public interface AuctionService {
   Item findItem(Long itemId);
 
   /**
+   * Finds the cover media ID assigned to an item.
+   *
+   * @param itemId persisted item ID
+   * @return cover media ID, or {@code null} if no cover is assigned
+   */
+  default Long findCoverMediaId(Long itemId) {
+    return null;
+  }
+
+  /**
    * Creates and persists a new item.
    *
    * @param item the new item to persist (must have a {@code null} ID)

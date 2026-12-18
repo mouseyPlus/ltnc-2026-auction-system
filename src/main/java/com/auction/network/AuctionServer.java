@@ -163,19 +163,16 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
   }
 
   /**
-   * Gỡ bỏ client handler khỏi danh sách kết nối đang hoạt động của máy chủ.
-   * Phạm vi: 1 kết nối client.
-   * Dùng khi: Client ngắt kết nối (gửi {@code DISCONNECT}, tắt app, rớt mạng).
-   * Nhiệm vụ của Server: Gỡ {@code handler} khỏi {@code activeHandlers}
-   * để tránh giữ tham chiếu gây memory leak;
-   * các client khác & server vẫn chạy bình thường.
+   * Unregisters a client handler from the server's active connections.
+   * Removes the handler from all auction subscriptions to prevent memory leaks.
    *
-   * @param handler bộ xử lý kết nối đã đóng
+   * @param handler the client handler that has been closed
    */
   public void unregisterHandler(ClientHandler handler) {
     if (handler == null) {
       return;
     }
+    activeHandlers.remove(handler);
     for (Long auctionId : subscriptions.keySet()) {
       unsubscribe(auctionId, handler);
     }

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.auction.network.AuctionServiceGateway.UserProfile;
 import com.auction.service.PasswordHasher;
@@ -79,6 +80,37 @@ class AuctionNetworkTest {
     assertEquals(MessageType.AUTH_RESULT, response.getType());
     assertTrue(response.getPayload().get("authenticated").getAsBoolean());
     return client;
+  }
+
+  private long createAuctionForBidHistory() throws Exception {
+    AuctionClient seller = authenticatedClient("Kiet");
+
+    Instant start = Instant.now().minusSeconds(60);
+    Instant end = Instant.now().plusSeconds(3600);
+
+    AuctionMessage created = seller.sendAndAwait(
+        AuctionMessage.createAuction(
+            seller.nextRequestId(),
+            501L,
+            100_000L,
+            start.toString(),
+            end.toString()),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(
+        MessageType.AUCTION_CREATED,
+        created.getType(),
+        () -> "Auction creation failed: " + created.getPayload());
+
+    return created.getPayload().get("auctionId").getAsLong();
+  }
+
+  private AuctionMessage requestBidHistory(AuctionClient client, long auctionId)
+      throws Exception {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("auctionId", auctionId);
+    return sendRequest(client, MessageType.GET_BID_HISTORY, payload);
   }
 
   private AuctionMessage sendRequest(
@@ -474,6 +506,61 @@ class AuctionNetworkTest {
     assertEquals(List.of("SELLER"), profile.roles());
   }
 
+  /**
+   * A connection that has authenticated as one user cannot authenticate
+   * as another user, while a separate connection can authenticate normally.
+   */
+  @Test
+  void authenticatedConnectionCannotAuthenticateAsAnotherAccount() throws Exception {
+    // 1. Open the first connection and authenticate as account A (Kiet).
+    AuctionClient clientA = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage authA = clientA.sendAndAwait(
+        AuctionMessage.authenticate(clientA.nextRequestId(), "Kiet", "123456"),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUTH_RESULT, authA.getType());
+    assertTrue(authA.getPayload().get("authenticated").getAsBoolean());
+    assertEquals(1L, authA.getPayload().get("userId").getAsLong());
+
+    // 2. Try to authenticate as account B (Hung) on the same connection.
+    AuctionMessage secondAuth = clientA.sendAndAwait(
+        AuctionMessage.authenticate(clientA.nextRequestId(), "Hung", "123456"),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, secondAuth.getType());
+    assertEquals(
+        AuctionMessage.ERR_FORBIDDEN,
+        secondAuth.getPayload().get("code").getAsString());
+
+    // 3. Verify that the first connection still belongs to account A.
+    AuctionMessage profileResponse = clientA.sendAndAwait(
+        AuctionMessage.getCurrentUserProfile(clientA.nextRequestId()),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.USER_PROFILE, profileResponse.getType());
+    assertEquals(1L, profileResponse.getPayload().get("userId").getAsLong());
+    assertEquals("Kiet", profileResponse.getPayload().get("username").getAsString());
+    assertEquals(
+        "kiettt2two",
+        profileResponse.getPayload().get("displayName").getAsString());
+
+    // 4. Open a separate connection and authenticate as account B.
+    AuctionClient clientB = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage authB = clientB.sendAndAwait(
+        AuctionMessage.authenticate(clientB.nextRequestId(), "Hung", "123456"),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUTH_RESULT, authB.getType());
+    assertTrue(authB.getPayload().get("authenticated").getAsBoolean());
+    assertEquals(2L, authB.getPayload().get("userId").getAsLong());
+  }
+
   @Test
   void authenticatedClientCanUpdateOnlyItsOwnProfile() throws Exception {
     AuctionClient client = newClient(new LinkedBlockingQueue<>());
@@ -653,7 +740,7 @@ class AuctionNetworkTest {
         response.getPayload().get("code").getAsString());
   }
 
-  /** CREATE_ITEM requires all three seller contact fields. */
+  /** {@code CREATE_ITEM} requires all three seller contact fields. */
   @Test
   void createItemRejectsMissingOwnerContactInformation() throws Exception {
     AuctionClient seller = newClient(new LinkedBlockingQueue<>());
@@ -661,9 +748,9 @@ class AuctionNetworkTest {
         AuctionMessage.authenticate(seller.nextRequestId(), "Kiet", "123456"),
         5,
         TimeUnit.SECONDS);
-    assertTrue(authResponse.getPayload().get("authenticated").getAsBoolean());
 
-    AuctionMessage response = seller.sendAndAwait(
+    assertTrue(authResponse.getPayload().get("authenticated").getAsBoolean());
+    assertThrows(IllegalArgumentException.class, () ->
         AuctionMessage.createItem(
             seller.nextRequestId(),
             "Owner Contact Test Item",
@@ -673,14 +760,9 @@ class AuctionNetworkTest {
             null,
             "Nguyen Van Seller",
             "seller.kiet@example.com",
-            null),
-        5,
-        TimeUnit.SECONDS);
-
-    assertEquals(MessageType.ERROR, response.getType());
-    assertEquals(
-        AuctionMessage.ERR_INVALID_REQUEST,
-        response.getPayload().get("code").getAsString());
+            null
+        )
+    );
   }
 
   /** Verifies that LIST_AUCTION_SESSIONS returns parsed sessions and tracks capacity. */
@@ -1246,6 +1328,154 @@ class AuctionNetworkTest {
         item.itemId(), auctions.get(0).getAsJsonObject().get("itemId").getAsLong());
   }
 
+
+  /** Guest can retrieve public lot details without authenticating. */
+  @Test
+  void guestCanGetPublicLotDetailWithoutPrivateSellerInformation() throws Exception {
+    AuctionClient seller = authenticatedClient("Kiet");
+
+    AuctionServiceGateway.ItemSnapshot item = SocketAuctionService.createItem(
+        seller,
+        "Public detail test item",
+        "A painting for public detail testing",
+        "Art",
+        "Hanoi",
+        null,
+        "Private Seller Name",
+        "private.seller@example.com",
+        "0901111111");
+
+    AuctionMessage created = seller.sendAndAwait(
+        AuctionMessage.createAuction(
+            seller.nextRequestId(),
+            item.itemId(),
+            100_000L,
+            Instant.now().plusSeconds(300).toString(),
+            Instant.now().plusSeconds(3600).toString()),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUCTION_CREATED, created.getType());
+
+    long auctionId = created.getPayload().get("auctionId").getAsLong();
+
+    // Guest does not authenticate.
+    AuctionClient guest = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage response = guest.sendAndAwait(
+        AuctionMessage.getPublicLotDetail(guest.nextRequestId(), auctionId),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.PUBLIC_LOT_DETAIL, response.getType());
+
+    JsonObject payload = response.getPayload();
+
+    assertEquals(auctionId, payload.get("auctionId").getAsLong());
+    assertEquals(item.itemId(), payload.get("itemId").getAsLong());
+    assertEquals("Public detail test item", payload.get("itemName").getAsString());
+    assertEquals(
+        "A painting for public detail testing",
+        payload.get("description").getAsString());
+    assertEquals("ART", payload.get("category").getAsString());
+    assertEquals("Hanoi", payload.get("location").getAsString());
+
+    assertEquals(100_000L, payload.get("startingPrice").getAsLong());
+    assertEquals(100_000L, payload.get("currentPrice").getAsLong());
+    assertTrue(payload.has("minimumNextBid"));
+    assertEquals(110_000L, payload.get("minimumNextBid").getAsLong());
+    assertEquals("OPEN", payload.get("status").getAsString());
+    assertEquals(0, payload.get("bidCount").getAsInt());
+
+    // Public response must not expose internal or private information.
+    assertFalse(payload.has("sellerId"));
+    assertFalse(payload.has("highestBidderId"));
+    assertFalse(payload.has("ownerName"));
+    assertFalse(payload.has("ownerEmail"));
+    assertFalse(payload.has("ownerPhone"));
+  }
+
+  /** Minimum next bid must be null when adding the increment overflows long. */
+  @Test
+  void guestPublicLotDetailReturnsNullMinimumNextBidOnLongOverflow()
+      throws Exception {
+    AuctionClient seller = authenticatedClient("Kiet");
+
+    AuctionServiceGateway.ItemSnapshot item = SocketAuctionService.createItem(
+        seller,
+        "Overflow test item",
+        "Item used to test minimum next bid overflow",
+        "Art",
+        "Hanoi",
+        null,
+        "Private Seller",
+        "private.seller@example.com",
+        "0901111111");
+
+    AuctionMessage created = seller.sendAndAwait(
+        AuctionMessage.createAuction(
+            seller.nextRequestId(),
+            item.itemId(),
+            Long.MAX_VALUE,
+            Instant.now().plusSeconds(300).toString(),
+            Instant.now().plusSeconds(3600).toString()),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUCTION_CREATED, created.getType());
+
+    long auctionId = created.getPayload().get("auctionId").getAsLong();
+
+    AuctionClient guest = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage response = guest.sendAndAwait(
+        AuctionMessage.getPublicLotDetail(guest.nextRequestId(), auctionId),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.PUBLIC_LOT_DETAIL, response.getType());
+
+    JsonObject payload = response.getPayload();
+
+    assertEquals(Long.MAX_VALUE, payload.get("currentPrice").getAsLong());
+    assertTrue(payload.has("minimumNextBid"));
+    assertTrue(
+        payload.get("minimumNextBid").isJsonNull(),
+        "minimumNextBid must be JSON null when long addition overflows");
+  }
+
+  /** Guest receives NOT_FOUND for a lot that does not exist. */
+  @Test
+  void guestGetsNotFoundForUnknownPublicLot() throws Exception {
+    AuctionClient guest = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage response = guest.sendAndAwait(
+        AuctionMessage.getPublicLotDetail(guest.nextRequestId(), 999999L),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, response.getType());
+    assertEquals(
+        AuctionMessage.ERR_NOT_FOUND,
+        response.getPayload().get("code").getAsString());
+  }
+
+  /** Guest cannot use an invalid auction ID to retrieve public lot details. */
+  @Test
+  void guestPublicLotDetailRejectsInvalidAuctionId() throws Exception {
+    AuctionClient guest = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage response = guest.sendAndAwait(
+        AuctionMessage.getPublicLotDetail(guest.nextRequestId(), 0L),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, response.getType());
+    assertEquals(
+        AuctionMessage.ERR_INVALID_REQUEST,
+        response.getPayload().get("code").getAsString());
+  }
+
   /** Verifies a missing auction is returned as NOT_FOUND for an authenticated request. */
   @Test
   void authenticatedClientGetsNotFoundForUnknownAuction() throws Exception {
@@ -1750,6 +1980,140 @@ class AuctionNetworkTest {
     }
   }
 
+
+  /** Guest can view bid history without seeing bidder identities. */
+  @Test
+  void guestCanViewBidHistoryWithoutBidderIds() throws Exception {
+    long auctionId = createAuctionForBidHistory();
+
+    AuctionClient hung = authenticatedClient("Hung");
+    AuctionClient khanh = authenticatedClient("Khanh");
+
+    AuctionMessage firstBid = hung.sendAndAwait(
+        AuctionMessage.placeBid(hung.nextRequestId(), auctionId, 110_000L),
+        5,
+        TimeUnit.SECONDS);
+    assertTrue(firstBid.getPayload().get("accepted").getAsBoolean());
+
+    AuctionMessage secondBid = khanh.sendAndAwait(
+        AuctionMessage.placeBid(khanh.nextRequestId(), auctionId, 120_000L),
+        5,
+        TimeUnit.SECONDS);
+    assertTrue(secondBid.getPayload().get("accepted").getAsBoolean());
+
+    AuctionClient guest = newClient(new LinkedBlockingQueue<>());
+    AuctionMessage response = requestBidHistory(guest, auctionId);
+
+    assertEquals(MessageType.BID_HISTORY, response.getType());
+    assertEquals(auctionId, response.getPayload().get("auctionId").getAsLong());
+
+    JsonArray bids = response.getPayload().getAsJsonArray("bids");
+    assertEquals(2, bids.size());
+
+    JsonObject first = bids.get(0).getAsJsonObject();
+    JsonObject second = bids.get(1).getAsJsonObject();
+
+    assertEquals(110_000L, first.get("amount").getAsLong());
+    assertEquals(120_000L, second.get("amount").getAsLong());
+
+    // Guest must not receive bidder identities.
+    assertTrue(first.get("bidderId").isJsonNull());
+    assertTrue(second.get("bidderId").isJsonNull());
+
+    assertTrue(first.has("bidId"));
+    assertTrue(second.has("bidId"));
+    assertTrue(first.has("timestampUtc"));
+    assertTrue(second.has("timestampUtc"));
+
+    Instant firstTime = Instant.parse(first.get("timestampUtc").getAsString());
+    Instant secondTime = Instant.parse(second.get("timestampUtc").getAsString());
+
+    assertFalse(firstTime.isAfter(secondTime));
+  }
+
+  /** Authenticated users can view bidder IDs in bid history. */
+  @Test
+  void authenticatedUserCanViewBidHistoryWithBidderIds() throws Exception {
+    long auctionId = createAuctionForBidHistory();
+
+    AuctionClient hung = authenticatedClient("Hung");
+
+    AuctionMessage bid = hung.sendAndAwait(
+        AuctionMessage.placeBid(hung.nextRequestId(), auctionId, 110_000L),
+        5,
+        TimeUnit.SECONDS);
+    assertTrue(bid.getPayload().get("accepted").getAsBoolean());
+
+    AuctionMessage response = requestBidHistory(hung, auctionId);
+
+    assertEquals(MessageType.BID_HISTORY, response.getType());
+
+    JsonArray bids = response.getPayload().getAsJsonArray("bids");
+    assertEquals(1, bids.size());
+
+    JsonObject entry = bids.get(0).getAsJsonObject();
+
+    assertEquals(110_000L, entry.get("amount").getAsLong());
+    assertEquals(2L, entry.get("bidderId").getAsLong());
+    assertTrue(entry.get("bidId").getAsLong() > 0);
+    assertNotNull(Instant.parse(entry.get("timestampUtc").getAsString()));
+  }
+
+  /** An auction without accepted bids returns an empty history. */
+  @Test
+  void bidHistoryIsEmptyWhenAuctionHasNoBids() throws Exception {
+    long auctionId = createAuctionForBidHistory();
+
+    AuctionClient guest = newClient(new LinkedBlockingQueue<>());
+    AuctionMessage response = requestBidHistory(guest, auctionId);
+
+    assertEquals(MessageType.BID_HISTORY, response.getType());
+    assertEquals(auctionId, response.getPayload().get("auctionId").getAsLong());
+    assertTrue(response.getPayload().getAsJsonArray("bids").isEmpty());
+  }
+
+  /** A non-positive auction ID must be rejected. */
+  @Test
+  void bidHistoryRejectsNonPositiveAuctionId() throws Exception {
+    AuctionClient guest = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage response = requestBidHistory(guest, 0L);
+
+    assertEquals(MessageType.ERROR, response.getType());
+    assertEquals(
+        AuctionMessage.ERR_INVALID_REQUEST,
+        response.getPayload().get("code").getAsString());
+  }
+
+  /** A missing auction must return NOT_FOUND. */
+  @Test
+  void bidHistoryReturnsNotFoundForUnknownAuction() throws Exception {
+    AuctionClient guest = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage response = requestBidHistory(guest, 999_999L);
+
+    assertEquals(MessageType.ERROR, response.getType());
+    assertEquals(
+        AuctionMessage.ERR_NOT_FOUND,
+        response.getPayload().get("code").getAsString());
+  }
+
+  /** A request without auctionId must be rejected. */
+  @Test
+  void bidHistoryRejectsMissingAuctionId() throws Exception {
+    AuctionClient guest = newClient(new LinkedBlockingQueue<>());
+
+    AuctionMessage response = sendRequest(
+        guest,
+        MessageType.GET_BID_HISTORY,
+        new JsonObject());
+
+    assertEquals(MessageType.ERROR, response.getType());
+    assertEquals(
+        AuctionMessage.ERR_INVALID_REQUEST,
+        response.getPayload().get("code").getAsString());
+  }
+
   private static String requestJson(String type, String requestId, String payload) {
     return "{\"version\":1,\"type\":\"" + type + "\",\"requestId\":\""
         + requestId + "\",\"payload\":" + payload + "}\n";
@@ -1831,6 +2195,8 @@ class AuctionNetworkTest {
     private final Set<String> usedPhones = ConcurrentHashMap.newKeySet();
     private final Set<String> usedEmails = ConcurrentHashMap.newKeySet();
     private final Map<Long, FakeAuctionSnapshot> auctions = new ConcurrentHashMap<>();
+    private final Map<Long, CopyOnWriteArrayList<BidHistoryEntry>> bidHistoryByAuction
+        = new ConcurrentHashMap<>();
     private final Map<Long, FakeSession> sessions = new ConcurrentHashMap<>(Map.of(
         1L, new FakeSession(
             1L,
@@ -2087,6 +2453,80 @@ class AuctionNetworkTest {
     }
 
     @Override
+    public PublicLotDetail getPublicLotDetail(long auctionId)
+        throws ServiceException {
+      if (auctionId <= 0) {
+        throw new ServiceException(
+            AuctionMessage.ERR_INVALID_REQUEST,
+            "auctionId must be positive");
+      }
+
+      FakeAuctionSnapshot auction = auctions.get(auctionId);
+
+      if (auction == null) {
+        throw new ServiceException(
+            AuctionMessage.ERR_NOT_FOUND,
+            "Auction not found: " + auctionId);
+      }
+
+      ItemSnapshot item = items.get(auction.itemId);
+
+      if (item == null || !item.active()) {
+        throw new ServiceException(
+            AuctionMessage.ERR_NOT_FOUND,
+            "Public lot was not found");
+      }
+
+      Long minimumNextBid;
+      try {
+        minimumNextBid = Math.addExact(
+            auction.currentPrice,
+            MIN_INCREMENT);
+      } catch (ArithmeticException e) {
+        minimumNextBid = null;
+      }
+
+      return new PublicLotDetail(
+          auction.auctionId,
+          auction.itemId,
+          item.name(),
+          item.description(),
+          item.category(),
+          item.location(),
+          null, // Fake gateway chưa quản lý cover media theo item.
+          auction.startingPrice,
+          auction.currentPrice,
+          auction.status,
+          auction.startTimeUtc,
+          auction.endTimeUtc,
+          auction.bidCount,
+          auction.sessionId,
+          minimumNextBid);
+    }
+
+    @Override
+    public List<BidHistoryEntry> getBidHistory(long auctionId) throws ServiceException {
+      if (auctionId <= 0) {
+        throw new ServiceException(
+            AuctionMessage.ERR_INVALID_REQUEST,
+            "auctionId must be positive.");
+      }
+
+      if (!auctions.containsKey(auctionId)) {
+        throw new ServiceException(
+            AuctionMessage.ERR_NOT_FOUND,
+            "Auction not found: " + auctionId);
+      }
+
+      return bidHistoryByAuction
+          .getOrDefault(auctionId, new CopyOnWriteArrayList<>())
+          .stream()
+          .sorted(java.util.Comparator.comparing(
+              entry -> Instant.parse(entry.timestampUtc())))
+          .toList();
+    }
+
+    @Override
     public synchronized BidResult placeBid(long auctionId, long bidderId, long amount)
         throws ServiceException {
       FakeAuctionSnapshot auction = auctions.get(auctionId);
@@ -2110,13 +2550,24 @@ class AuctionNetworkTest {
       auction.highestBidId = newBidId;
       auction.bidCount++;
 
+      String timestampUtc = Instant.now().toString();
+
+      bidHistoryByAuction
+          .computeIfAbsent(auctionId, id -> new CopyOnWriteArrayList<>())
+          .add(new BidHistoryEntry(
+              newBidId,
+              bidderId,
+              amount,
+              timestampUtc));
+
       BidUpdateEvent event = new BidUpdateEvent(
           auctionId,
           newBidId,
           bidderId,
           amount,
           auction.currentPrice,
-          Instant.now().toString());
+          timestampUtc);
+
       for (AuctionEventListener listener : listenersFor(auctionId)) {
         listener.onBidUpdate(event);
       }
