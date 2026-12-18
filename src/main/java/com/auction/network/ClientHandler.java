@@ -267,7 +267,6 @@ public class ClientHandler implements Runnable, AutoCloseable {
     AuctionServiceGateway.AuthResult result = gateway.authenticate(username, password);
 
     if (result.isAuthenticated()) {
-      System.out.println("[AUTH DEBUG] role = " + result.getRole());
       session.authenticate(result.getUserId(), result.getRole(), result.getDisplayName());
     }
 
@@ -464,7 +463,7 @@ public class ClientHandler implements Runnable, AutoCloseable {
     sendSafe(AuctionMessage.error(
         requestId,
         AuctionMessage.ERR_FORBIDDEN,
-        "Only SELLER, or BIDDER can upload media."));
+        "Only SELLER, BIDDER, or ADMIN can upload media."));
     return false;
   }
 

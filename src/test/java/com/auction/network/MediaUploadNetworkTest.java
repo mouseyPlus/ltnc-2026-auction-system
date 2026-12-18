@@ -2,6 +2,7 @@ package com.auction.network;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -487,15 +488,91 @@ class MediaUploadNetworkTest {
   }
 
   @Test
-  void authenticatedBidderCannotStartMediaUploads() throws Exception {
+  void authenticatedBidderCanUploadOwnMediaAndSetOwnAvatar() throws Exception {
     AuctionClient bidder = newClient();
     authenticate(bidder, "bidder");
 
-    AuctionClient.MediaUploadException failure = assertThrows(
-        AuctionClient.MediaUploadException.class,
-        () -> bidder.startMediaUpload(16));
+    AuctionClient.CompletedMedia completed = bidder.uploadMedia(pngImage());
+
+    MediaDAO.MediaRecord stored = mediaDao.findById(completed.mediaId()).orElseThrow();
+    assertEquals("READY", stored.state());
+    assertEquals(bidderId, stored.uploadedByUserId());
+    assertEquals("image/png", completed.contentType());
+
+    AuctionMessage avatar = bidder.sendAndAwait(
+        AuctionMessage.updateCurrentUserAvatar(bidder.nextRequestId(), completed.mediaId()),
+        5,
+        TimeUnit.SECONDS);
+    assertEquals(MessageType.USER_PROFILE, avatar.getType());
+    assertEquals(
+        completed.mediaId(), avatar.getPayload().get("avatarMediaId").getAsLong());
+    Long persistedAvatar =
+        new UserDAO(provider).findById(bidderId).orElseThrow().getAvatarMediaId();
+    assertNotNull(persistedAvatar);
+    assertEquals(completed.mediaId(), persistedAvatar.longValue());
+  }
+
+  @Test
+  void authenticatedBidderCannotCreateListingsWithOwnedMedia() throws Exception {
+    AuctionClient bidder = newClient();
+    authenticate(bidder, "bidder");
+    AuctionClient.CompletedMedia cover = bidder.uploadMedia(pngImage(32, 32));
+    AuctionClient.CompletedMedia second = bidder.uploadMedia(pngImage(33, 33));
+    AuctionClient.CompletedMedia third = bidder.uploadMedia(pngImage(34, 34));
+    List<Long> mediaIds = List.of(cover.mediaId(), second.mediaId(), third.mediaId());
+    Instant start = Instant.now().plusSeconds(3_600);
+    Instant end = start.plusSeconds(3_600);
+
+    AuctionClient.ListingCreationException failure = assertThrows(
+        AuctionClient.ListingCreationException.class,
+        () -> bidder.createListing(
+            UUID.randomUUID().toString(),
+            "Bidder listing",
+            "Bidder may not create listings",
+            "ART",
+            "Hanoi",
+            mediaIds,
+            cover.mediaId(),
+            500L,
+            start,
+            end,
+            null));
 
     assertEquals(AuctionMessage.ERR_FORBIDDEN, failure.getErrorCode());
+    assertEquals(0, countRows("ITEMS"));
+    assertEquals(0, countRows("AUCTIONS"));
+    assertEquals(0, countRows("LISTING_SUBMISSIONS"));
+  }
+
+  @Test
+  void bidderCannotSetAvatarFromAnotherUsersMedia() throws Exception {
+    AuctionClient seller = newClient();
+    authenticate(seller, "seller-one");
+    AuctionClient.CompletedMedia sellerMedia = seller.uploadMedia(pngImage(40, 40));
+
+    AuctionClient bidder = newClient();
+    authenticate(bidder, "bidder");
+    AuctionClient.CompletedMedia bidderMedia = bidder.uploadMedia(pngImage(41, 41));
+    AuctionMessage ownAvatar = bidder.sendAndAwait(
+        AuctionMessage.updateCurrentUserAvatar(bidder.nextRequestId(), bidderMedia.mediaId()),
+        5,
+        TimeUnit.SECONDS);
+    assertEquals(MessageType.USER_PROFILE, ownAvatar.getType());
+    assertEquals(
+        bidderMedia.mediaId(), ownAvatar.getPayload().get("avatarMediaId").getAsLong());
+
+    AuctionMessage forbidden = bidder.sendAndAwait(
+        AuctionMessage.updateCurrentUserAvatar(bidder.nextRequestId(), sellerMedia.mediaId()),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.ERROR, forbidden.getType());
+    assertEquals(
+        AuctionMessage.ERR_FORBIDDEN, forbidden.getPayload().get("code").getAsString());
+    Long persistedAvatar =
+        new UserDAO(provider).findById(bidderId).orElseThrow().getAvatarMediaId();
+    assertNotNull(persistedAvatar);
+    assertEquals(bidderMedia.mediaId(), persistedAvatar.longValue());
   }
 
   @Test
