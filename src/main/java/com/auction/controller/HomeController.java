@@ -14,9 +14,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
-import java.util.function.Consumer;
 import javafx.animation.FadeTransition;
 import javafx.animation.Interpolator;
 import javafx.animation.KeyFrame;
@@ -394,8 +394,8 @@ public class HomeController {
         .filter(session ->
             selectedStatuses.isEmpty()
                 || selectedStatuses.stream().anyMatch(
-                  status -> status == session.displayStatus()))
-          .filter(session ->
+                status -> status == session.displayStatus()))
+        .filter(session ->
             selectedCategories.isEmpty()
                 || selectedCategories.contains(
                 formatCategory(session.category())))
@@ -507,11 +507,11 @@ public class HomeController {
     locationMenuButton.getItems().clear();
     selectedLocations.clear();
 
-    for (String location : HomeSessionCatalog.locationOptions(allSessions)) {
-      String normalized = HomeSessionCatalog.normalizeLocation(location);
+    for (String location : locationOptions(allAuctions)) {
+      String normalized = normalizeLocation(location);
       boolean previouslyChosen = previouslySelected.stream()
           .anyMatch(selected -> normalized.equals(
-              HomeSessionCatalog.normalizeLocation(selected)));
+              normalizeLocation(selected)));
 
       if (previouslyChosen) {
         selectedLocations.add(location);
@@ -523,6 +523,52 @@ public class HomeController {
 
     updateFilterButtonText(
         locationMenuButton, "Location", selectedLocations);
+  }
+
+  /**
+   * Builds the location filter options from locations actually present in the
+   * sessions returned by the server. Multiple locations in one field may be
+   * separated by commas, semicolons, slashes, or vertical bars.
+   */
+  private List<String> locationOptions(List<AuctionSession> sessions) {
+    Set<String> locations = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    if (sessions == null) {
+      return List.of();
+    }
+
+    for (AuctionSession session : sessions) {
+      if (session == null || session.location() == null
+          || session.location().isBlank()) {
+        continue;
+      }
+      for (String part : session.location().split("[,;/|]")) {
+        String location = part.strip();
+        if (!location.isEmpty()) {
+          locations.add(location);
+        }
+      }
+    }
+    return List.copyOf(locations);
+  }
+
+  /** Normalizes a location so equivalent spellings compare consistently. */
+  private String normalizeLocation(String value) {
+    if (value == null) {
+      return "";
+    }
+    return Normalizer.normalize(value, Normalizer.Form.NFD)
+        .replaceAll("\\p{M}", "")
+        .toLowerCase(Locale.ROOT)
+        .replace('đ', 'd')
+        .strip();
+  }
+
+  /** Updates a filter button label while preserving its default label. */
+  private <T> void updateFilterButtonText(
+      MenuButton menuButton, String defaultText, Set<T> selectedValues) {
+    menuButton.setText(selectedValues.isEmpty()
+        ? defaultText
+        : defaultText + " (" + selectedValues.size() + ")");
   }
 
   private <T> void addFilterOption(
@@ -590,6 +636,7 @@ public class HomeController {
 
     task.setOnSucceeded(event -> {
       allAuctions = task.getValue();
+      refreshLocationFilter();
 
       SessionFavoritesService.refreshSessions(allAuctions);
 
