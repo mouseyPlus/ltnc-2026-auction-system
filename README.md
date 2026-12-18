@@ -394,7 +394,7 @@ Các Design Patterns được thể hiện trong mã nguồn:
 
 **Video demo hệ thống:**
 
-> TODO: Bổ sung đường dẫn video demo sau khi hoàn thành quay và kiểm tra.
+https://drive.google.com/file/d/1Q4L0Vjt2EUGlFd_iYt4WkYD77ExtorIV/view?usp=sharing
 
 Video cần thể hiện quá trình chạy thực tế của Server và nhiều Client, các chức năng chính cũng như những tình huống kỹ thuật quan trọng đã triển khai.
 
