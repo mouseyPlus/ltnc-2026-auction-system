@@ -1,5 +1,6 @@
 package com.auction.ui.service;
 
+import com.auction.ui.model.AuctionLot;
 import com.auction.enums.AuctionStatus;
 import com.auction.model.ItemDetails;
 import com.auction.model.ListingContact;
@@ -34,6 +35,7 @@ import java.util.concurrent.TimeoutException;
 /** Retrieves auction data from the auction server through the shared socket client. */
 public class SocketAuctionService {
   private static final long REQUEST_TIMEOUT_SECONDS = 5L;
+  private static final long MAX_MEDIA_BYTES = 10L * 1024 * 1024;
   private static final String DEFAULT_LOCATION = "Unknown";
   private static final String DEFAULT_ART_IMAGE = "/com/auction/image/auctions/art1.jpg";
   private static final String DEFAULT_VEHICLE_IMAGE = "/com/auction/image/auctions/vehicle1.jpg";
@@ -367,31 +369,66 @@ public class SocketAuctionService {
       PendingSubmission submission,
       Map<Integer, Long> uploadedMediaIds)
       throws IOException, InterruptedException, TimeoutException {
+
     Objects.requireNonNull(client, "client");
     Objects.requireNonNull(submission, "submission");
     Objects.requireNonNull(uploadedMediaIds, "uploadedMediaIds");
 
     List<File> photos = submission.photos();
-    List<Long> mediaIds = new ArrayList<>(photos.size());
+
+    // Validate all pending photos before uploading.
     for (int index = 0; index < photos.size(); index++) {
       throwIfInterrupted();
+
+      if (uploadedMediaIds.get(index) == null) {
+        File photo = photos.get(index);
+        long size = Files.size(photo.toPath());
+
+        if (size == 0 || size > MAX_MEDIA_BYTES) {
+          throw new IOException(
+              photo.getName()
+                  + " must be between 1 byte and 10 MiB.");
+        }
+      }
+    }
+
+    // Upload photos and preserve their original order.
+    List<Long> mediaIds = new ArrayList<>(photos.size());
+
+    for (int index = 0; index < photos.size(); index++) {
+      throwIfInterrupted();
+
       Long mediaId = uploadedMediaIds.get(index);
+
       if (mediaId == null) {
-        byte[] imageBytes = Files.readAllBytes(photos.get(index).toPath());
+        byte[] imageBytes =
+            Files.readAllBytes(photos.get(index).toPath());
+
         mediaId = client.uploadMedia(imageBytes).mediaId();
+
         uploadedMediaIds.put(index, mediaId);
       }
+
       mediaIds.add(mediaId);
     }
+
     throwIfInterrupted();
+
     Set<Long> uniqueMediaIds = new HashSet<>();
+
     for (Long mediaId : mediaIds) {
-      if (mediaId == null || mediaId <= 0 || !uniqueMediaIds.add(mediaId)) {
+      if (mediaId == null
+          || mediaId <= 0
+          || !uniqueMediaIds.add(mediaId)) {
+
         throw new IllegalStateException(
             "Uploaded gallery media IDs must be unique positive IDs.");
       }
     }
-    long coverMediaId = mediaIds.get(submission.coverPhotoIndex());
+
+    long coverMediaId =
+        mediaIds.get(submission.coverPhotoIndex());
+
     return new PendingListing(
         submission.submissionId(),
         submission.name(),
@@ -1168,5 +1205,213 @@ public class SocketAuctionService {
       }
     }
     return List.copyOf(values);
+  }
+
+  /**
+   * Retrieves public details of an auction lot.
+   *
+   * @param auctionId auction identifier
+   * @return public lot details
+   */
+  public static JsonObject getPublicLotDetail(long auctionId)
+      throws IOException, InterruptedException,
+      ExecutionException, TimeoutException {
+
+    AuctionClient client = SocketClientManager.getClient();
+
+    AuctionMessage request = AuctionMessage.getPublicLotDetail(
+        client.nextRequestId(), auctionId);
+
+    AuctionMessage response = client.sendAndAwait(
+        request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+    validateResponse(
+        response,
+        MessageType.PUBLIC_LOT_DETAIL,
+        "GET_PUBLIC_LOT_DETAIL");
+
+    return response.getPayload();
+  }
+
+  /**
+   * Retrieves the accepted bids of an auction.
+   *
+   * @param auctionId auction identifier
+   * @return chronological bid history
+   */
+  public static JsonArray getBidHistory(long auctionId)
+      throws IOException, InterruptedException,
+      ExecutionException, TimeoutException {
+
+    AuctionClient client = SocketClientManager.getClient();
+
+    AuctionMessage request = AuctionMessage.getBidHistory(
+        client.nextRequestId(), auctionId);
+
+    AuctionMessage response = client.sendAndAwait(
+        request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+    validateResponse(
+        response,
+        MessageType.BID_HISTORY,
+        "GET_BID_HISTORY");
+
+    return response.getPayload().getAsJsonArray("bids");
+  }
+
+  /** Retrieves the lots belonging to an auction session. */
+  public static List<AuctionLot> listSessionLots(long sessionId)
+      throws IOException, InterruptedException,
+      ExecutionException, TimeoutException {
+
+    AuctionClient client = SocketClientManager.getClient();
+
+    AuctionMessage request =
+        AuctionMessage.listAuctions(client.nextRequestId());
+
+    AuctionMessage response = client.sendAndAwait(
+        request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+    validateResponse(
+        response, MessageType.AUCTION_LIST, "LIST_AUCTIONS");
+
+    JsonArray auctions =
+        response.getPayload().getAsJsonArray("auctions");
+
+    List<AuctionLot> lots = new ArrayList<>();
+
+    if (auctions == null) {
+      return List.of();
+    }
+
+    for (JsonElement element : auctions) {
+      JsonObject item = element.getAsJsonObject();
+
+      Long currentSessionId = readNullableLong(
+          item, "sessionId");
+
+      if (currentSessionId == null
+          || currentSessionId != sessionId) {
+        continue;
+      }
+
+      lots.add(new AuctionLot(
+          item.get("auctionId").getAsLong(),
+          item.get("itemId").getAsLong(),
+          currentSessionId,
+          readRequiredString(item, "itemName"),
+          readOptionalString(item, "description"),
+          readOptionalString(item, "category"),
+          readOptionalString(item, "location"),
+          readNullableLong(item, "coverMediaId"),
+          item.get("startingPrice").getAsLong(),
+          item.get("currentPrice").getAsLong(),
+          readNullableLong(item, "minimumNextBid"),
+          readRequiredString(item, "status"),
+          Instant.parse(
+              readRequiredString(item, "startTimeUtc")),
+          Instant.parse(
+              readRequiredString(item, "endTimeUtc")),
+          item.get("bidCount").getAsInt()
+      ));
+    }
+
+    return List.copyOf(lots);
+  }
+
+  private static Long readNullableLong(
+      JsonObject object, String key) {
+
+    JsonElement value = object.get(key);
+
+    return value == null || value.isJsonNull()
+        ? null : value.getAsLong();
+  }
+
+  /** Retrieves the latest public details of a lot. */
+  public static AuctionLot loadPublicLot(long auctionId)
+      throws IOException, InterruptedException,
+      ExecutionException, TimeoutException {
+
+    JsonObject item = getPublicLotDetail(auctionId);
+
+    return new AuctionLot(
+        item.get("auctionId").getAsLong(),
+        item.get("itemId").getAsLong(),
+        readNullableLong(item, "sessionId"),
+        readRequiredString(item, "itemName"),
+        readOptionalString(item, "description"),
+        readOptionalString(item, "category"),
+        readOptionalString(item, "location"),
+        readNullableLong(item, "coverMediaId"),
+        item.get("startingPrice").getAsLong(),
+        item.get("currentPrice").getAsLong(),
+        readNullableLong(item, "minimumNextBid"),
+        readRequiredString(item, "status"),
+        Instant.parse(
+            readRequiredString(item, "startTimeUtc")),
+        Instant.parse(
+            readRequiredString(item, "endTimeUtc")),
+        item.get("bidCount").getAsInt());
+  }
+
+  /** Groups lot locations by their auction session. */
+  public static Map<Long, Set<String>> listSessionLocations()
+      throws IOException, InterruptedException,
+      ExecutionException, TimeoutException {
+
+    AuctionClient client =
+        SocketClientManager.getClient();
+
+    AuctionMessage request =
+        AuctionMessage.listAuctions(
+            client.nextRequestId());
+
+    AuctionMessage response =
+        client.sendAndAwait(
+            request,
+            REQUEST_TIMEOUT_SECONDS,
+            TimeUnit.SECONDS);
+
+    validateResponse(
+        response,
+        MessageType.AUCTION_LIST,
+        "LIST_AUCTIONS");
+
+    JsonArray auctions =
+        response.getPayload()
+            .getAsJsonArray("auctions");
+
+    Map<Long, Set<String>> locations =
+        new HashMap<>();
+
+    if (auctions == null) {
+      return locations;
+    }
+
+    for (JsonElement element : auctions) {
+
+      JsonObject item = element.getAsJsonObject();
+
+      Long sessionId =
+          readNullableLong(item, "sessionId");
+
+      String location =
+          readOptionalString(item, "location");
+
+      if (sessionId == null
+          || location == null
+          || location.isBlank()) {
+
+        continue;
+      }
+
+      locations.computeIfAbsent(
+          sessionId,
+          key -> new HashSet<>()
+      ).add(location.trim());
+    }
+
+    return locations;
   }
 }

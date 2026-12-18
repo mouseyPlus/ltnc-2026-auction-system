@@ -1,17 +1,20 @@
 package com.auction.controller;
 
 import com.auction.enums.AuctionStatus;
-import com.auction.ui.model.Auction;
-import com.auction.ui.service.MockFavoritesService;
+import com.auction.ui.model.AuctionSession;
+import com.auction.ui.service.SessionFavoritesService;
 import com.auction.ui.service.SocketAuctionService;
 import com.auction.ui.service.SocketClientManager;
 import java.io.IOException;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
+import java.time.ZoneId;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import javafx.animation.FadeTransition;
 import javafx.animation.Interpolator;
 import javafx.animation.KeyFrame;
@@ -131,9 +134,16 @@ public class HomeController {
   private final Set<String> selectedLocations = new HashSet<>();
   private final Set<String> selectedCategories = new HashSet<>();
 
-  private List<Auction> allAuctions = List.of();
+  private List<AuctionSession> allAuctions = List.of();
   private boolean loadingAuctions;
   private boolean auctionLoadFailed;
+
+  private Map<Long, Set<String>> sessionLocations =
+      Map.of();
+
+  private record HomeData(
+      List<AuctionSession> sessions,
+      Map<Long, Set<String>> locations) {}
 
   private static final DateTimeFormatter DATE_FORMAT =
       DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
@@ -339,58 +349,48 @@ public class HomeController {
     }
 
     if (auctionLoadFailed) {
-      showAuctionMessage("Unable to load auctions. Please try again.");
+      showAuctionMessage(
+          "Unable to load auctions. Please try again.");
       return;
     }
 
-    List<Auction> auctions = allAuctions
-        .stream()
-        .filter(auction ->
-            auction.startTime().isBefore(
+    ZoneId zone = ZoneId.systemDefault();
+
+    List<AuctionSession> sessions = allAuctions.stream()
+        .filter(session ->
+            session.startTimeUtc().isBefore(
                 selectedMonth.plusMonths(1)
-                    .atDay(1).atStartOfDay()
-            )
+                    .atDay(1)
+                    .atStartOfDay(zone)
+                    .toInstant())
                 &&
-                auction.endTime().isAfter(
-                    selectedMonth.atDay(1).atStartOfDay()
-                )
-        )
-        .filter(auction ->
+                session.endTimeUtc().isAfter(
+                    selectedMonth.atDay(1)
+                        .atStartOfDay(zone)
+                        .toInstant()))
+        .filter(session ->
             selectedStatuses.isEmpty()
-                || selectedStatuses.contains(auction.status())
-        )
-        .filter(auction ->
-            selectedLocations.isEmpty()
-                || selectedLocations.contains(auction.location())
-        )
-        .filter(auction ->
+                || selectedStatuses.stream().anyMatch(
+                status -> status.name().equals(session.status())))
+        .filter(session ->
             selectedCategories.isEmpty()
-                || selectedCategories.contains(auction.category())
-        )
+                || selectedCategories.contains(
+                formatCategory(session.category())))
+        .filter(this::matchesLocation)
         .toList();
 
-    for (int i = 0; i < auctions.size(); i++) {
-      VBox card = AuctionCardFactory.createAuctionCard(
-          auctions.get(i), null);
+    for (int i = 0; i < sessions.size(); i++) {
+      VBox card = BuyerSessionCardFactory.createCard(
+          sessions.get(i));
 
       auctionGrid.add(card, i % 2, i / 2);
     }
 
-    if (auctions.isEmpty()) {
-      Label emptyLabel = new Label(
-          "No auctions match your selection."
-      );
-
-      emptyLabel.setStyle(
-          "-fx-font-size: 16px;"
-              + "-fx-text-fill: #888888;"
-              + "-fx-padding: 30px;"
-      );
-
-      auctionGrid.add(emptyLabel, 0, 0, 2, 1);
+    if (sessions.isEmpty()) {
+      showAuctionMessage(
+          "No auctions match your selection.");
     }
   }
-
   private void setupStickyScroll() {
     filterBar.setViewOrder(-2);
     monthSidebar.setViewOrder(-1);
@@ -519,42 +519,74 @@ public class HomeController {
   }
 
   private void loadAuctions() {
+
     loadingAuctions = true;
     auctionLoadFailed = false;
+
+    locationMenuButton.setDisable(true);
+
     renderAuctions();
 
-    Task<List<Auction>> task = new Task<>() {
+    Task<HomeData> task = new Task<>() {
+
       @Override
-      protected List<Auction> call() throws Exception {
+      protected HomeData call() throws Exception {
+
         String host = System.getProperty(
-            "auction.server.host", "127.0.0.1");
+            "auction.server.host",
+            "127.0.0.1");
 
         int port = Integer.getInteger(
-            "auction.server.port", 8080);
+            "auction.server.port",
+            8080);
 
-        SocketClientManager.connect(host, port);
+        SocketClientManager.connect(
+            host, port);
 
-        return SocketAuctionService.listAuctions();
+        List<AuctionSession> sessions =
+            SocketAuctionService
+                .listAuctionSessions();
+
+        Map<Long, Set<String>> locations =
+            SocketAuctionService
+                .listSessionLocations();
+
+        return new HomeData(
+            sessions, locations);
       }
     };
 
     task.setOnSucceeded(event -> {
-      allAuctions = task.getValue();
 
-      MockFavoritesService.refreshAuctions(allAuctions);
+      HomeData data = task.getValue();
+
+      allAuctions = data.sessions();
+
+      sessionLocations = data.locations();
+
+      SessionFavoritesService.refreshSessions(
+          allAuctions);
+
+      setupLocationFilters();
 
       loadingAuctions = false;
+
       renderAuctions();
     });
 
     task.setOnFailed(event -> {
+
       loadingAuctions = false;
       auctionLoadFailed = true;
+
       task.getException().printStackTrace();
+
       renderAuctions();
     });
 
-    Thread thread = new Thread(task, "auction-list-loader");
+    Thread thread = new Thread(
+        task, "load-home-auctions");
+
     thread.setDaemon(true);
     thread.start();
   }
@@ -955,5 +987,74 @@ public class HomeController {
     if (bannerStackPane.getScene() != null) {
       bannerTimeline.play();
     }
+  }
+
+  private String formatCategory(String category) {
+    return switch (category) {
+      case "ART" -> "Art";
+      case "JEWELRY" -> "Jewelry";
+      case "VEHICLE" -> "Vehicles";
+      default -> category;
+    };
+  }
+
+  private void setupLocationFilters() {
+
+    locationMenuButton.getItems().clear();
+
+    Set<String> availableLocations =
+        new TreeSet<>(
+            String.CASE_INSENSITIVE_ORDER);
+
+    for (Set<String> locations
+        : sessionLocations.values()) {
+
+      availableLocations.addAll(locations);
+    }
+
+    selectedLocations.retainAll(
+        availableLocations);
+
+    for (String location : availableLocations) {
+
+      addFilterOption(
+          locationMenuButton,
+          "Location",
+          location,
+          location,
+          selectedLocations);
+    }
+
+    locationMenuButton.setDisable(
+        availableLocations.isEmpty());
+
+    locationMenuButton.setOpacity(1.0);
+
+    locationMenuButton.setText(
+        selectedLocations.isEmpty()
+            ? "Location"
+            : "Location ("
+            + selectedLocations.size()
+            + ")");
+  }
+
+  private boolean matchesLocation(
+      AuctionSession session) {
+
+    if (selectedLocations.isEmpty()) {
+      return true;
+    }
+
+    Set<String> locations =
+        sessionLocations.getOrDefault(
+            session.id(),
+            Set.of());
+
+    return locations.stream().anyMatch(
+        location -> selectedLocations.stream()
+            .anyMatch(
+                selected ->
+                    selected.equalsIgnoreCase(
+                        location)));
   }
 }

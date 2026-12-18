@@ -41,9 +41,26 @@
                   </VBox>
                   <VBox maxWidth="1.7976931348623157E308" minWidth="0.0" VBox.vgrow="NEVER">
                      <children>
+                        <HBox alignment="CENTER_LEFT" spacing="24.0">
+
+                           <Button fx:id="sessionsTabButton"
+                                   text="Auction Sessions"
+                                   maxWidth="Infinity"
+                                   HBox.hgrow="ALWAYS"
+                                   mnemonicParsing="false"
+                                   styleClass="favorites-tab"/>
+
+                           <Button fx:id="lotsTabButton"
+                                   text="Lots"
+                                   maxWidth="Infinity"
+                                   HBox.hgrow="ALWAYS"
+                                   mnemonicParsing="false"
+                                   styleClass="favorites-tab"/>
+
+                        </HBox>
                         <HBox alignment="CENTER_LEFT" maxHeight="48.0" maxWidth="1.7976931348623157E308" minHeight="48.0" minWidth="0.0" prefHeight="48.0" spacing="28.0">
                            <children>
-                              <Button fx:id="allAuctionsButton" focusTraversable="false" maxHeight="48.0" minHeight="48.0" mnemonicParsing="false" prefHeight="48.0" text="All auctions" HBox.hgrow="NEVER">
+                              <Button fx:id="allAuctionsButton" focusTraversable="false" maxHeight="48.0" minHeight="48.0" mnemonicParsing="false" prefHeight="48.0" text="All" HBox.hgrow="NEVER">
                                  <styleClass>
                                     <String fx:value="selling-filter-button" />
                                     <String fx:value="selling-filter-active" />

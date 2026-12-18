@@ -487,15 +487,18 @@ class MediaUploadNetworkTest {
   }
 
   @Test
-  void authenticatedBidderCannotStartMediaUploads() throws Exception {
+  void authenticatedBidderCanUploadOwnMedia() throws Exception {
     AuctionClient bidder = newClient();
     authenticate(bidder, "bidder");
 
-    AuctionClient.MediaUploadException failure = assertThrows(
-        AuctionClient.MediaUploadException.class,
-        () -> bidder.startMediaUpload(16));
+    AuctionClient.CompletedMedia completed =
+        bidder.uploadMedia(pngImage());
 
-    assertEquals(AuctionMessage.ERR_FORBIDDEN, failure.getErrorCode());
+    MediaDAO.MediaRecord stored =
+        mediaDao.findById(completed.mediaId()).orElseThrow();
+
+    assertEquals(bidderId, stored.uploadedByUserId());
+    assertEquals("READY", stored.state());
   }
 
   @Test

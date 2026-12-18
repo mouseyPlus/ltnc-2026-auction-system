@@ -577,20 +577,7 @@ public class AuctionClient implements AutoCloseable {
       JsonElement highestBidder = auctionJson.get("highestBidderId");
       JsonElement session = auctionJson.get("sessionId");
       AuctionServiceGateway.AuctionSnapshot auction =
-          new AuctionServiceGateway.AuctionSnapshot(
-              auctionJson.get("auctionId").getAsLong(),
-              auctionJson.get("itemId").getAsLong(),
-              auctionJson.get("sellerId").getAsLong(),
-              auctionJson.get("startingPrice").getAsLong(),
-              auctionJson.get("currentPrice").getAsLong(),
-              auctionJson.get("status").getAsString(),
-              auctionJson.get("startTimeUtc").getAsString(),
-              auctionJson.get("endTimeUtc").getAsString(),
-              auctionJson.get("bidCount").getAsInt(),
-              highestBidder == null || highestBidder.isJsonNull()
-                  ? null
-                  : highestBidder.getAsLong(),
-              session == null || session.isJsonNull() ? null : session.getAsLong());
+          parseAuctionSnapshot(auctionJson);
       String responseSubmissionId = payload.get("submissionId").getAsString();
       if (!submissionId.equalsIgnoreCase(responseSubmissionId)
           || payload.get("itemId").getAsLong() != item.itemId()
@@ -642,7 +629,9 @@ public class AuctionClient implements AutoCloseable {
     return value == null || value.isJsonNull() ? null : value.getAsLong();
   }
 
-  private static AuctionServiceGateway.AuctionSnapshot parseAuctionSnapshot(JsonObject json) {
+  private static AuctionServiceGateway.AuctionSnapshot parseAuctionSnapshot(
+      JsonObject json) {
+
     return new AuctionServiceGateway.AuctionSnapshot(
         json.get("auctionId").getAsLong(),
         json.get("itemId").getAsLong(),
@@ -654,7 +643,8 @@ public class AuctionClient implements AutoCloseable {
         json.get("endTimeUtc").getAsString(),
         json.get("bidCount").getAsInt(),
         nullableLong(json, "highestBidderId"),
-        nullableLong(json, "sessionId"));
+        nullableLong(json, "sessionId"),
+        nullableLong(json, "minimumNextBid"));
   }
 
   private static void validateAuctionId(long auctionId) {

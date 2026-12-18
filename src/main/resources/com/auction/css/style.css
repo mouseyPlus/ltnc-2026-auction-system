@@ -1116,3 +1116,28 @@
     -fx-opacity: 1;
 }
 
+/* Favorites navigation tabs */
+
+.favorites-tab {
+    -fx-background-color: transparent;
+    -fx-text-fill: #888888;
+    -fx-font-family: "Inter 18pt Regular";
+    -fx-font-size: 18px;
+    -fx-font-weight: normal;
+    -fx-padding: 12px 0px;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 2px 0;
+    -fx-background-radius: 0;
+    -fx-cursor: hand;
+}
+
+.favorites-tab:hover {
+    -fx-text-fill: #142B50;
+}
+
+.favorites-tab-active {
+    -fx-text-fill: #142B50;
+    -fx-font-weight: normal;
+    -fx-border-color: transparent transparent #142B50 transparent;
+    -fx-border-width: 0 0 2px 0;
+}

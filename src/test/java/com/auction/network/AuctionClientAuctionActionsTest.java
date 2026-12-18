@@ -362,6 +362,7 @@ class AuctionClientAuctionActionsTest {
         assertEquals(101L, snapshot.auctionId());
         assertEquals(1_101L, snapshot.itemId());
         assertEquals(2_500L, snapshot.currentPrice());
+        assertEquals(2_525L, snapshot.minimumNextBid().longValue());
         assertEquals(202L, result.auctionId());
         assertEquals(9_001L, result.bidId().longValue());
         assertEquals(5_000L, result.amount());
@@ -541,6 +542,7 @@ class AuctionClientAuctionActionsTest {
       snapshot.addProperty("bidCount", 3);
       snapshot.addProperty("highestBidderId", 88L);
       snapshot.addProperty("sessionId", 9L);
+      snapshot.addProperty("minimumNextBid", 2_525L);
       JsonObject payload = new JsonObject();
       payload.addProperty("joined", true);
       payload.addProperty("auctionId", requestedAuctionId);

@@ -1594,9 +1594,9 @@ class AuctionNetworkTest {
         deleteResponse.getPayload().get("code").getAsString());
   }
 
-  /** Verifies bidder-only accounts cannot access seller inventory or upload media. */
+  /** Verifies bidder-only accounts can upload media but cannot access seller inventory. */
   @Test
-  void bidderCannotAccessSellerInventoryOrUploadMedia() throws Exception {
+  void bidderCanUploadMediaButCannotAccessSellerInventory() throws Exception {
     AuctionClient bidder = authenticatedClient("Hung");
 
     AuctionMessage inventory = bidder.sendAndAwait(
@@ -1613,10 +1613,15 @@ class AuctionNetworkTest {
     uploadPayload.addProperty("expectedSizeBytes", 4L);
     AuctionMessage upload = sendRequest(
         bidder, MessageType.START_MEDIA_UPLOAD, uploadPayload);
-    assertEquals(MessageType.ERROR, upload.getType());
+    assertEquals(MessageType.MEDIA_UPLOAD_STARTED, upload.getType());
+
     assertEquals(
-        AuctionMessage.ERR_FORBIDDEN,
-        upload.getPayload().get("code").getAsString());
+        4L,
+        upload.getPayload().get("expectedSizeBytes").getAsLong());
+
+    assertEquals(
+        0L,
+        upload.getPayload().get("nextOffset").getAsLong());
   }
 
   /** Verifies favorite operations report duplicates, missing items, and absent removals. */
