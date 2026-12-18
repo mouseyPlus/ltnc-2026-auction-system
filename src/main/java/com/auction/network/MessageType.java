@@ -35,7 +35,9 @@ public enum MessageType {
   CREATE_AUCTION,               // tạo phiên đấu giá
   GET_AUCTION,                  // xem thông tin phiên đấu giá
   LIST_AUCTIONS,                // yêu cầu danh sách đấu giá
-  LIST_AUCTION_SESSIONS,        // yêu cầu danh sách đợt đấu giá (Auction Session)
+  LIST_AUCTION_SESSIONS,        // yêu cầu danh sách đợt đấu giá (Auction Session).
+  LIST_AUCTION_ITEMS,           // lấy danh sách item thuộc một Auction Session
+  LEAVE_AUCTION_SESSION,        //
   JOIN_AUCTION,                 // vào phòng đấu giá
   PLACE_BID,                    // đặt giá và đấu giá
   LEAVE_AUCTION,                // rời phòng đấu giá
@@ -64,7 +66,9 @@ public enum MessageType {
   AUCTION_CREATED,              // trả về phiên đấu giá vừa tạo
   AUCTION_STATE,                // trả về trạng thái, thông tin đấu giá
   AUCTION_LIST,                 // show danh sách đấu giá, kể cả trường hợp danh sách rỗng ([])
-  AUCTION_SESSION_LIST,         // trả về danh sách các đợt đấu giá kèm số lot hiện tại
+  AUCTION_SESSION_LIST,         // trả về danh sách các đợt đấu giá kèm số lot hiện tại.
+  AUCTION_ITEM_LIST,            // trả về danh sách item thuộc một Auction Session
+  LEAVE_AUCTION_SESSION_RESULT,
   JOIN_RESULT,                  // xác nhận đã vào phòng
   BID_RESULT,                   // báo riêng người đặt là hợp lệ/ từ chối
   LEAVE_RESULT,                 // xác nhận đã rời phòng
@@ -75,6 +79,8 @@ public enum MessageType {
   AUCTION_STARTED,              // thông báo phiên đấu giá bắt đầu
   BID_UPDATE,                   // thông báo cho cả phòng biết vừa có người nâng lên mức giá mới
   AUCTION_CLOSED,               // thông báo hết giờ, chốt phiên, và công bố người thắng
+  SESSION_LIST_UPDATED,         // thông báo danh sách Auction Session có thay đổi
+  ITEM_LIST_UPDATED,            // thông báo danh sách item trong Auction Session đã thay đổi
 
   // NHÓM 3: Dùng cho Client khi báo Thoát, và Server khi báo Lỗi.
 
