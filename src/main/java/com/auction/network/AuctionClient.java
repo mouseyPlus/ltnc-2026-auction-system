@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -43,7 +44,8 @@ public class AuctionClient implements AutoCloseable {
 
   private volatile Socket socket;
   private ConnectionWriter writer;
-  private Consumer<AuctionMessage> messageListener;
+  private final CopyOnWriteArrayList<Consumer<AuctionMessage>> messageListeners =
+      new CopyOnWriteArrayList<>();
   private Thread readerThread;
 
   /**
@@ -57,13 +59,44 @@ public class AuctionClient implements AutoCloseable {
   public void connect(
       String host, int port, Consumer<AuctionMessage> messageListener) throws IOException {
     Objects.requireNonNull(host, "host must be non-null.");
-    this.messageListener = messageListener;
+
+    if (closed.get()) {
+      throw new IOException("Client has already been closed.");
+    }
+    if (socket != null) {
+      throw new IllegalStateException("Client is already connected.");
+    }
+    if (messageListener != null) {
+      addMessageListener(messageListener);
+    }
+
     this.socket = new Socket(host, port);
     this.writer = new ConnectionWriter(socket.getOutputStream(), codec);
 
     this.readerThread = new Thread(this::readerLoop, "auction-client-reader");
     this.readerThread.setDaemon(true);
     this.readerThread.start();
+  }
+
+  /**
+   * Registers a listener for messages received from the server.
+   *
+   * @param listener callback that handles an incoming message
+   */
+  public void addMessageListener(Consumer<AuctionMessage> listener) {
+    Objects.requireNonNull(listener, "listener must be non-null.");
+    messageListeners.addIfAbsent(listener);
+  }
+
+  /**
+   * Removes a previously registered message listener.
+   *
+   * @param listener callback to remove
+   */
+  public void removeMessageListener(Consumer<AuctionMessage> listener) {
+    if (listener != null) {
+      messageListeners.remove(listener);
+    }
   }
 
   /**
@@ -1345,7 +1378,6 @@ public class AuctionClient implements AutoCloseable {
         } catch (MessageCodec.ProtocolException e) {
           continue;
         }
-
         if (message == null) {
           break;
         }
@@ -1358,12 +1390,11 @@ public class AuctionClient implements AutoCloseable {
           }
         }
 
-        Consumer<AuctionMessage> listener = this.messageListener;
-        if (listener != null) {
+        for (Consumer<AuctionMessage> listener : messageListeners) {
           try {
             listener.accept(message);
           } catch (Exception _) {
-            // Bỏ qua lỗi từ callback phía ngoài để không làm dừng luồng đọc
+            // Ignore callback failures so the reader thread can continue.
           }
         }
       }
