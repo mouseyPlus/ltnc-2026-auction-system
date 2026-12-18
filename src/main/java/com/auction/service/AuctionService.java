@@ -20,6 +20,14 @@ public interface AuctionService {
   // CURRENT TOTAL: 14 METHODS
 
   /**
+   * Tạo mới và lưu trữ một đợt đấu giá (auction session). Chỉ admin được phép tạo.
+   *
+   * @param session đợt đấu giá cần tạo (mã ID phải là null)
+   * @return mã ID của đợt đấu giá vừa được tạo
+   */
+  Long createAuctionSession(SessionDAO.AuctionSession session);
+
+  /**
    * Đặt một lượt trả giá mới cho phiên đấu giá.
    *
    * @param auction phiên đấu giá mục tiêu

@@ -4,6 +4,7 @@ import com.auction.model.ItemDetails;
 import com.auction.model.ListingContact;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 
@@ -777,6 +778,78 @@ public final class AuctionMessage {
     payload.addProperty("dataBase64", Base64.getEncoder().encodeToString(bytes));
 
     return response(MessageType.MEDIA_CHUNK_DOWNLOADED, requestId, payload);
+  }
+
+  /** Creates a {@code CREATE_AUCTION_SESSION} request (admin only). */
+  public static AuctionMessage createAuctionSession(
+      String requestId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String viewingTime,
+      Instant startTimeUtc,
+      Instant endTimeUtc,
+      Instant submissionDeadlineUtc,
+      Integer maxLots,
+      String status) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("name", name);
+    if (description != null) {
+      payload.addProperty("description", description);
+    }
+    if (location != null) {
+      payload.addProperty("location", location);
+    }
+    if (viewingTime != null) {
+      payload.addProperty("viewingTime", viewingTime);
+    }
+    payload.addProperty("category", category);
+    payload.addProperty("startTimeUtc", startTimeUtc.toString());
+    payload.addProperty("endTimeUtc", endTimeUtc.toString());
+    payload.addProperty("submissionDeadlineUtc", submissionDeadlineUtc.toString());
+    if (maxLots != null) {
+      payload.addProperty("maxLots", maxLots);
+    }
+    payload.addProperty("status", status);
+
+    return request(MessageType.CREATE_AUCTION_SESSION, requestId, payload);
+  }
+
+  /** Creates a correlated {@code AUCTION_SESSION_CREATED} response. */
+  public static AuctionMessage auctionSessionCreated(
+      String requestId, long sessionId, String name, String status) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("sessionId", sessionId);
+    payload.addProperty("name", name);
+    payload.addProperty("status", status);
+    return response(MessageType.AUCTION_SESSION_CREATED, requestId, payload);
+  }
+
+  /** Creates a {@code SESSION_LIST_UPDATED} broadcast event. */
+  public static AuctionMessage sessionListUpdated() {
+    return event(MessageType.SESSION_LIST_UPDATED, new JsonObject());
+  }
+
+  /** Creates an {@code ITEM_LIST_UPDATED} broadcast event for a session. */
+  public static AuctionMessage itemListUpdated(long sessionId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("sessionId", sessionId);
+    return event(MessageType.ITEM_LIST_UPDATED, payload);
+  }
+
+  /** Creates a {@code SUBSCRIBE_SESSION} request. */
+  public static AuctionMessage subscribeSession(String requestId, long sessionId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("sessionId", sessionId);
+    return request(MessageType.SUBSCRIBE_SESSION, requestId, payload);
+  }
+
+  /** Creates an {@code UNSUBSCRIBE_SESSION} request. */
+  public static AuctionMessage unsubscribeSession(String requestId, long sessionId) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("sessionId", sessionId);
+    return request(MessageType.UNSUBSCRIBE_SESSION, requestId, payload);
   }
 
   /**

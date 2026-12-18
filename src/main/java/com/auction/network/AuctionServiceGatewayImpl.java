@@ -765,6 +765,82 @@ public class AuctionServiceGatewayImpl
   }
 
   @Override
+  public AuctionSessionSnapshot createAuctionSession(
+      String name,
+      String description,
+      String location,
+      String viewingTime,
+      String category,
+      String startTimeUtc,
+      String endTimeUtc,
+      String submissionDeadlineUtc,
+      Integer maxLots,
+      String status)
+      throws ServiceException {
+
+    if (name == null || name.isBlank()) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Session name must not be blank.");
+    }
+    if (category == null || category.isBlank()) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Session category must not be blank.");
+    }
+
+    Instant startTime;
+    Instant endTime;
+    Instant submissionDeadline;
+    try {
+      startTime = Instant.parse(startTimeUtc);
+      endTime = Instant.parse(endTimeUtc);
+      submissionDeadline = Instant.parse(submissionDeadlineUtc);
+    } catch (NullPointerException | DateTimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "Timestamps must be valid ISO-8601 UTC values.");
+    }
+
+    if (!endTime.isAfter(startTime)) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "endTimeUtc must be after startTimeUtc");
+    }
+
+    SessionDAO.AuctionSession session = new SessionDAO.AuctionSession(
+        null,
+        name.trim(),
+        normalizeOptional(description),
+        normalizeOptional(location),
+        normalizeOptional(viewingTime),
+        category.trim(),
+        startTime,
+        endTime,
+        submissionDeadline,
+        maxLots,
+        status,
+        Instant.now());
+
+    Long createdId = auctionService.createAuctionSession(session);
+    if (createdId == null) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Session creation returned no ID.");
+    }
+
+    return new AuctionSessionSnapshot(
+        createdId,
+        name.trim(),
+        normalizeOptional(description),
+        normalizeOptional(location),
+        normalizeOptional(viewingTime),
+        category.trim(),
+        startTime.toString(),
+        endTime.toString(),
+        submissionDeadline.toString(),
+        maxLots == null ? 15 : maxLots,
+        0,
+        status);
+  }
+
+  @Override
   public UserProfile getCurrentUserProfile(long userId) throws ServiceException {
     if (userId <= 0) {
       throw new ServiceException(

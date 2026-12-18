@@ -114,6 +114,173 @@ public class SocketAuctionService {
   }
 
   /**
+   * Creates a new auction session (admin-only operation) using the shared socket connection.
+   *
+   * @param name session display name
+   * @param description optional session description
+   * @param category session category name
+   * @param location optional session location
+   * @param viewingTime optional viewing-time information
+   * @param startTimeUtc scheduled start time in UTC
+   * @param endTimeUtc scheduled end time in UTC
+   * @param submissionDeadlineUtc lot submission deadline in UTC
+   * @param maxLots maximum number of lots allowed, or {@code null} for the server default
+   * @param status initial session status (e.g. {@code OPEN}, {@code DRAFT})
+   * @return parsed created session
+   * @throws IOException if communication fails, the requester is not an admin,
+   *         or the server rejects the request
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static AuctionSession createAuctionSession(
+      String name,
+      String description,
+      String category,
+      String location,
+      String viewingTime,
+      Instant startTimeUtc,
+      Instant endTimeUtc,
+      Instant submissionDeadlineUtc,
+      Integer maxLots,
+      String status)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    return createAuctionSession(
+        SocketClientManager.getClient(),
+        name,
+        description,
+        category,
+        location,
+        viewingTime,
+        startTimeUtc,
+        endTimeUtc,
+        submissionDeadlineUtc,
+        maxLots,
+        status);
+  }
+
+  /**
+   * Creates a new auction session (admin-only operation) through a specific client.
+   * The server rejects the request with {@code ERR_FORBIDDEN} when the authenticated
+   * user is not an admin; no session is persisted and no broadcast is emitted.
+   *
+   * @param client connected and authenticated auction client
+   * @param name session display name
+   * @param description optional session description
+   * @param category session category name
+   * @param location optional session location
+   * @param viewingTime optional viewing-time information
+   * @param startTimeUtc scheduled start time in UTC
+   * @param endTimeUtc scheduled end time in UTC
+   * @param submissionDeadlineUtc lot submission deadline in UTC
+   * @param maxLots maximum number of lots allowed, or {@code null} for the server default
+   * @param status initial session status (e.g. {@code OPEN}, {@code DRAFT})
+   * @return parsed created session
+   * @throws IOException if communication fails, the requester is not an admin,
+   *         or the server rejects the request
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static AuctionSession createAuctionSession(
+      AuctionClient client,
+      String name,
+      String description,
+      String category,
+      String location,
+      String viewingTime,
+      Instant startTimeUtc,
+      Instant endTimeUtc,
+      Instant submissionDeadlineUtc,
+      Integer maxLots,
+      String status)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    Objects.requireNonNull(client, "client");
+    Objects.requireNonNull(startTimeUtc, "startTimeUtc");
+    Objects.requireNonNull(endTimeUtc, "endTimeUtc");
+    Objects.requireNonNull(submissionDeadlineUtc, "submissionDeadlineUtc");
+
+    AuctionMessage request = AuctionMessage.createAuctionSession(
+        client.nextRequestId(),
+        name,
+        description,
+        category,
+        location,
+        viewingTime,
+        startTimeUtc,
+        endTimeUtc,
+        submissionDeadlineUtc,
+        maxLots,
+        status);
+    AuctionMessage response =
+        client.sendAndAwait(request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+    validateResponse(response, MessageType.AUCTION_SESSION_CREATED, "CREATE_AUCTION_SESSION");
+    JsonObject payload = response.getPayload();
+    JsonObject sessionPayload = new JsonObject();
+    sessionPayload.addProperty("sessionId", payload.get("sessionId").getAsLong());
+    sessionPayload.addProperty("name", name);
+    if (description != null) {
+      sessionPayload.addProperty("description", description);
+    } else {
+      sessionPayload.addProperty("description", "");
+    }
+    if (location != null) {
+      sessionPayload.addProperty("location", location);
+    }
+    if (viewingTime != null) {
+      sessionPayload.addProperty("viewingTime", viewingTime);
+    }
+    sessionPayload.addProperty("category", category);
+    sessionPayload.addProperty("startTimeUtc", startTimeUtc.toString());
+    sessionPayload.addProperty("endTimeUtc", endTimeUtc.toString());
+    sessionPayload.addProperty("submissionDeadlineUtc", submissionDeadlineUtc.toString());
+    sessionPayload.addProperty("maxLots", (maxLots == null) ? 15 : maxLots);
+    sessionPayload.addProperty("currentLots", 0);
+    sessionPayload.addProperty("status", status);
+    return parseAuctionSession(sessionPayload);
+  }
+
+  /**
+   * Fetches the lots (auctions) of one auction session using the shared socket connection.
+   *
+   * @param sessionId auction session ID to filter lots by
+   * @return parsed list of lots belonging to the session
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static List<Auction> listAuctionItems(long sessionId)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    return listAuctionItems(SocketClientManager.getClient(), sessionId);
+  }
+
+  /**
+   * Fetches the lots (auctions) of one auction session through a specific client.
+   * Used after {@code ITEM_LIST_UPDATED} to reload the latest lot list for a session.
+   *
+   * @param client connected auction client
+   * @param sessionId auction session ID to filter lots by
+   * @return parsed list of lots belonging to the session
+   * @throws IOException if communication fails or the server returns an error
+   * @throws InterruptedException if the waiting thread is interrupted
+   * @throws ExecutionException if the connection closes before a response arrives
+   * @throws TimeoutException if the server does not respond in time
+   */
+  public static List<Auction> listAuctionItems(AuctionClient client, long sessionId)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    Objects.requireNonNull(client, "client");
+
+    AuctionMessage request = AuctionMessage.listAuctions(client.nextRequestId());
+    AuctionMessage response =
+        client.sendAndAwait(request, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+    validateResponse(response, MessageType.AUCTION_LIST, "LIST_AUCTIONS");
+    return parseAuctionListBySession(response.getPayload(), sessionId);
+  }
+
+  /**
    * Creates a new item using the shared socket connection.
    *
    * @param name item display name
@@ -935,6 +1102,33 @@ public class SocketAuctionService {
         continue;
       }
       result.add(parseAuction(element.getAsJsonObject(), localZone));
+    }
+    return List.copyOf(result);
+  }
+
+  /** Parses an auction list payload, keeping only lots of the given session. */
+  static List<Auction> parseAuctionListBySession(JsonObject payload, long sessionId)
+      throws IOException {
+    if (payload == null || !payload.has("auctions") || payload.get("auctions").isJsonNull()) {
+      return List.of();
+    }
+
+    JsonArray array = payload.getAsJsonArray("auctions");
+    List<Auction> result = new ArrayList<>();
+    ZoneId localZone = ZoneId.systemDefault();
+
+    for (JsonElement element : array) {
+      if (element == null || !element.isJsonObject()) {
+        continue;
+      }
+      JsonObject entry = element.getAsJsonObject();
+      if (!entry.has("sessionId") || entry.get("sessionId").isJsonNull()) {
+        continue;
+      }
+      if (entry.get("sessionId").getAsLong() != sessionId) {
+        continue;
+      }
+      result.add(parseAuction(entry, localZone));
     }
     return List.copyOf(result);
   }

@@ -29,7 +29,7 @@ public final class SocketClientManager {
     AuctionClient newClient = new AuctionClient();
 
     try {
-      newClient.connect(host, port, null);
+      newClient.connect(host, port);
       client = newClient;
     } catch (IOException e) {
       newClient.close();

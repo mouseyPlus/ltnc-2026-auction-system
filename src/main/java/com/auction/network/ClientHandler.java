@@ -10,6 +10,7 @@ import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Socket;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
@@ -213,6 +214,15 @@ public class ClientHandler implements Runnable, AutoCloseable {
           break;
         case LEAVE_AUCTION:
           handleLeaveAuction(requestId, payload);
+          break;
+        case SUBSCRIBE_SESSION:
+          handleSubscribeSession(requestId, payload);
+          break;
+        case UNSUBSCRIBE_SESSION:
+          handleUnsubscribeSession(requestId, payload);
+          break;
+        case CREATE_AUCTION_SESSION:
+          handleCreateAuctionSession(requestId, payload);
           break;
         case PLACE_BID:
           handlePlaceBid(requestId, payload);
@@ -575,6 +585,13 @@ public class ClientHandler implements Runnable, AutoCloseable {
         startTimeUtc,
         endTimeUtc);
     sendSafe(AuctionMessage.response(MessageType.AUCTION_CREATED, requestId, snapshot.toJson()));
+
+    // Broadcast session-level and item-level updates after successful lot creation
+    if (sessionId != null) {
+      server.broadcastSessionListUpdated(AuctionMessage.sessionListUpdated());
+      server.broadcastItemListUpdated(
+          sessionId, AuctionMessage.itemListUpdated(sessionId));
+    }
   }
 
   private void handleCreateListing(String requestId, JsonObject payload)
@@ -619,6 +636,13 @@ public class ClientHandler implements Runnable, AutoCloseable {
         contact);
     sendSafe(AuctionMessage.response(
         MessageType.LISTING_CREATED, requestId, listing.toJson()));
+
+    // Broadcast session-level and item-level updates after successful lot creation
+    if (sessionId != null) {
+      server.broadcastSessionListUpdated(AuctionMessage.sessionListUpdated());
+      server.broadcastItemListUpdated(
+          sessionId, AuctionMessage.itemListUpdated(sessionId));
+    }
   }
 
   private void handleGetAuction(String requestId, JsonObject payload)
@@ -856,6 +880,90 @@ public class ClientHandler implements Runnable, AutoCloseable {
     responsePayload.addProperty("auctionId", auctionId);
 
     sendSafe(AuctionMessage.response(MessageType.LEAVE_RESULT, requestId, responsePayload));
+  }
+
+  private void handleSubscribeSession(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException {
+    long sessionId = requireLong(payload, "sessionId");
+
+    server.subscribeSession(sessionId, this);
+
+    JsonObject responsePayload = new JsonObject();
+    responsePayload.addProperty("subscribed", true);
+    responsePayload.addProperty("sessionId", sessionId);
+
+    sendSafe(AuctionMessage.response(
+        MessageType.SUBSCRIBE_SESSION, requestId, responsePayload));
+  }
+
+  private void handleUnsubscribeSession(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException {
+    long sessionId = requireLong(payload, "sessionId");
+
+    server.unsubscribeSession(sessionId, this);
+
+    JsonObject responsePayload = new JsonObject();
+    responsePayload.addProperty("unsubscribed", true);
+    responsePayload.addProperty("sessionId", sessionId);
+
+    sendSafe(AuctionMessage.response(
+        MessageType.UNSUBSCRIBE_SESSION, requestId, responsePayload));
+  }
+
+  private void handleCreateAuctionSession(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    // Chỉ ADMIN được tạo đợt đấu giá (session)
+    String role = session.getRole();
+    if (!"ADMIN".equalsIgnoreCase(role)) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_FORBIDDEN,
+          "Only ADMIN can create auction sessions."));
+      return;
+    }
+
+    String name = requireNonBlankString(payload, "name");
+    String description = optionalString(payload, "description");
+    String location = optionalString(payload, "location");
+    String viewingTime = optionalString(payload, "viewingTime");
+    String category = requireNonBlankString(payload, "category");
+    String startTimeUtc = requireNonBlankString(payload, "startTimeUtc");
+    String endTimeUtc = requireNonBlankString(payload, "endTimeUtc");
+    String submissionDeadlineUtc = requireNonBlankString(payload, "submissionDeadlineUtc");
+    Integer maxLots = null;
+    if (payload.has("maxLots") && !payload.get("maxLots").isJsonNull()) {
+      maxLots = (int) requireLong(payload, "maxLots");
+    }
+    String status = requireNonBlankString(payload, "status");
+
+    AuctionServiceGateway.AuctionSessionSnapshot snapshot = gateway.createAuctionSession(
+        name,
+        description,
+        location,
+        viewingTime,
+        category,
+        startTimeUtc,
+        endTimeUtc,
+        submissionDeadlineUtc,
+        maxLots,
+        status);
+
+    // Chỉ broadcast sau khi persisted thành công
+    server.broadcastSessionListUpdated(
+        AuctionMessage.sessionListUpdated());
+
+    sendSafe(AuctionMessage.response(
+        MessageType.AUCTION_SESSION_CREATED, requestId,
+        createSessionCreatedPayload(snapshot)));
+  }
+
+  private JsonObject createSessionCreatedPayload(
+      AuctionServiceGateway.AuctionSessionSnapshot snapshot) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("sessionId", snapshot.sessionId());
+    payload.addProperty("name", snapshot.name());
+    payload.addProperty("status", snapshot.status());
+    return payload;
   }
 
   private void handlePlaceBid(String requestId, JsonObject payload)

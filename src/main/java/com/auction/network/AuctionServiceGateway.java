@@ -239,6 +239,35 @@ public interface AuctionServiceGateway {
   List<AuctionSessionSnapshot> listAuctionSessions() throws ServiceException;
 
   /**
+   * Creates and persists a new auction session. Admin-only operation.
+   *
+   * @param name session display name
+   * @param description optional session description
+   * @param location optional session-level location
+   * @param viewingTime optional session-level viewing-time information
+   * @param category session category name
+   * @param startTimeUtc scheduled start time in ISO-8601 UTC format
+   * @param endTimeUtc scheduled end time in ISO-8601 UTC format
+   * @param submissionDeadlineUtc lot submission deadline in ISO-8601 UTC format
+   * @param maxLots maximum number of lots allowed in the session, or null for default
+   * @param status session status (e.g. {@code OPEN}, {@code DRAFT})
+   * @return the created auction session snapshot
+   * @throws ServiceException if validation fails or persistence encounters an error
+   */
+  AuctionSessionSnapshot createAuctionSession(
+      String name,
+      String description,
+      String location,
+      String viewingTime,
+      String category,
+      String startTimeUtc,
+      String endTimeUtc,
+      String submissionDeadlineUtc,
+      Integer maxLots,
+      String status)
+      throws ServiceException;
+
+  /**
    * Thực hiện đặt giá cho một phiên đấu giá đang diễn ra.
    *
    * @param auctionId mã phiên đấu giá

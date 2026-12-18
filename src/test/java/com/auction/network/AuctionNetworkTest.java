@@ -2167,6 +2167,7 @@ class AuctionNetworkTest {
     private final AtomicLong auctionSeq = new AtomicLong(1000L);
     private final AtomicLong bidSeq = new AtomicLong(500L);
     private final AtomicLong itemSeq = new AtomicLong(2000L);
+    private final AtomicLong sessionSeq = new AtomicLong(2L);
     private final Map<Long, ItemSnapshot> items = new ConcurrentHashMap<>();
     private final Map<String, FakeAccount> accounts = new ConcurrentHashMap<>(Map.of(
         "Kiet", new FakeAccount(
@@ -2427,6 +2428,64 @@ class AuctionNetworkTest {
           .sorted((a, b) -> Long.compare(a.sessionId, b.sessionId))
           .map(FakeSession::toSnapshot)
           .toList();
+    }
+
+    @Override
+    public synchronized AuctionSessionSnapshot createAuctionSession(
+        String name,
+        String description,
+        String location,
+        String viewingTime,
+        String category,
+        String startTimeUtc,
+        String endTimeUtc,
+        String submissionDeadlineUtc,
+        Integer maxLots,
+        String status) throws ServiceException {
+      if (name == null || name.isBlank()) {
+        throw new ServiceException(
+            AuctionMessage.ERR_INVALID_REQUEST, "Session name must not be blank.");
+      }
+      if (category == null || category.isBlank()) {
+        throw new ServiceException(
+            AuctionMessage.ERR_INVALID_REQUEST, "Session category must not be blank.");
+      }
+      if (status == null || status.isBlank()) {
+        throw new ServiceException(
+            AuctionMessage.ERR_INVALID_REQUEST, "Session status must not be blank.");
+      }
+
+      Instant start;
+      Instant end;
+      Instant deadline;
+      try {
+        start = Instant.parse(startTimeUtc);
+        end = Instant.parse(endTimeUtc);
+        deadline = Instant.parse(submissionDeadlineUtc);
+      } catch (NullPointerException | java.time.format.DateTimeParseException e) {
+        throw new ServiceException(
+            AuctionMessage.ERR_INVALID_REQUEST,
+            "Timestamps must be valid ISO-8601 UTC values.");
+      }
+      if (!end.isAfter(start)) {
+        throw new ServiceException(
+            AuctionMessage.ERR_INVALID_REQUEST, "endTimeUtc must be after startTimeUtc");
+      }
+
+      long sessionId = sessionSeq.incrementAndGet();
+      FakeSession created = new FakeSession(
+          sessionId,
+          name.trim(),
+          (description == null || description.isBlank()) ? null : description.trim(),
+          category.trim(),
+          start.toString(),
+          end.toString(),
+          deadline.toString(),
+          (maxLots == null) ? 15 : maxLots,
+          0,
+          status.trim());
+      sessions.put(sessionId, created);
+      return created.toSnapshot();
     }
 
     @Override

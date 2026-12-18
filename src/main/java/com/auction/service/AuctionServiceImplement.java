@@ -1354,6 +1354,19 @@ public class AuctionServiceImplement implements AuctionService {
   }
 
   @Override
+  public Long createAuctionSession(SessionDAO.AuctionSession session) {
+    Objects.requireNonNull(session, "session");
+    if (sessionDao == null) {
+      throw new IllegalStateException("SessionDAO is not configured.");
+    }
+    try {
+      return sessionDao.createSession(session);
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to create auction session: " + e.getMessage(), e);
+    }
+  }
+
+  @Override
   public Map<Long, Integer> getSessionLotCounts() {
     if (auctionDao == null) {
       return Map.of();

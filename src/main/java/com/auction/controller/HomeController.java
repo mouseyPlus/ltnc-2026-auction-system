@@ -1,6 +1,8 @@
 package com.auction.controller;
 
 import com.auction.network.AuctionClient;
+import com.auction.network.AuctionMessage;
+import com.auction.network.MessageType;
 import com.auction.ui.model.AuctionSession;
 import com.auction.ui.navigation.NavigationManager;
 import com.auction.ui.service.SocketAuctionService;
@@ -16,6 +18,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import javafx.animation.FadeTransition;
 import javafx.animation.Interpolator;
@@ -142,6 +145,12 @@ public class HomeController {
   private boolean loadingSessions;
   private boolean sessionLoadFailed;
   private Consumer<AuctionSession> sessionBrowseHandler;
+  private final AtomicLong reloadSequence = new AtomicLong(0);
+  private long pendingReloadSequence = 0;
+  private boolean reloadScheduled = false;
+
+  /** Listener duy nhất cho {@code SESSION_LIST_UPDATED}; tái sử dụng để tránh đăng ký trùng. */
+  private final Consumer<AuctionMessage> sessionUpdateListener = event -> scheduleReload();
 
   private YearMonth startMonth = YearMonth.now();
   private YearMonth selectedMonth = YearMonth.now();
@@ -162,6 +171,8 @@ public class HomeController {
 
     accountButton.setOnAction(event -> handleAccount());
     loadSessions();
+    registerSessionUpdateListener();
+    setupSceneDisposeCleanup();
   }
 
   private void setupBanner() {
@@ -689,6 +700,7 @@ public class HomeController {
       loadingSessions = false;
       refreshLocationFilter();
       renderSessions();
+      registerSessionUpdateListener();
     });
 
     task.setOnFailed(event -> {
@@ -711,6 +723,107 @@ public class HomeController {
   static List<AuctionSession> fetchSessions(AuctionClient client)
       throws IOException, InterruptedException, ExecutionException, TimeoutException {
     return SocketAuctionService.listAuctionSessions(client);
+  }
+
+  /**
+   * Đăng ký listener lắng nghe sự kiện {@code SESSION_LIST_UPDATED} từ server.
+   * Khi nhận được sự kiện, tải lại danh sách đợt đấu giá bất đồng bộ.
+   */
+  private void registerSessionUpdateListener() {
+    try {
+      AuctionClient client = SocketClientManager.getClient();
+      client.addEventListener(MessageType.SESSION_LIST_UPDATED, sessionUpdateListener);
+    } catch (IllegalStateException _) {
+      // Client chưa kết nối; listener sẽ được đăng ký sau khi connect thành công
+      // thông qua loadSessions() -> SocketClientManager.connect().
+    }
+  }
+
+  /**
+   * Lên lịch tải lại danh sách session. Tránh reload lặp đi lặp lại khi nhiều sự kiện
+   * đến liên tiếp bằng cách chỉ thực hiện reload một lần cho chuỗi sự kiện gần nhau.
+   */
+  private void scheduleReload() {
+    if (reloadScheduled) {
+      return;
+    }
+    reloadScheduled = true;
+
+    // Chờ một khoảng ngắn để gộp các sự kiện liên tiếp, sau đó thực hiện reload.
+    new java.util.Timer().schedule(new java.util.TimerTask() {
+      @Override
+      public void run() {
+        reloadScheduled = false;
+        reloadSessions();
+      }
+    }, 300L);
+  }
+
+  /**
+   * Tải lại danh sách đợt đấu giá từ server trên luồng nền.
+   * Chỉ cập nhật UI nếu đây là yêu cầu reload mới nhất (tránh ghi đè dữ liệu mới).
+   */
+  private void reloadSessions() {
+    long currentSequence = reloadSequence.incrementAndGet();
+    pendingReloadSequence = currentSequence;
+
+    Task<List<AuctionSession>> task = new Task<>() {
+      @Override
+      protected List<AuctionSession> call() throws Exception {
+        String host = System.getProperty("auction.server.host", "127.0.0.1");
+        int port = Integer.getInteger("auction.server.port", 8080);
+        SocketClientManager.connect(host, port);
+        return fetchSessions();
+      }
+    };
+
+    task.setOnSucceeded(event -> {
+      if (currentSequence != pendingReloadSequence) {
+        return; // Yêu cầu cũ, bỏ qua để tránh ghi đè dữ liệu mới hơn
+      }
+      List<AuctionSession> loaded = task.getValue();
+      allSessions = (loaded == null) ? List.of() : loaded;
+      loadingSessions = false;
+      sessionLoadFailed = false;
+      refreshLocationFilter();
+      renderSessions();
+      registerSessionUpdateListener();
+    });
+
+    task.setOnFailed(event -> {
+      if (currentSequence != pendingReloadSequence) {
+        return; // Yêu cầu cũ, bỏ qua
+      }
+      loadingSessions = false;
+      sessionLoadFailed = true;
+      task.getException().printStackTrace();
+      renderSessions();
+    });
+
+    Thread thread = new Thread(task, "session-reload-loader");
+    thread.setDaemon(true);
+    thread.start();
+  }
+
+  /**
+   * Đăng ký dọn dẹp listener khi màn hình Home bị dispose (scene trở thành null),
+   * tuân theo quy ước vòng đời hiện có.
+   */
+  private void setupSceneDisposeCleanup() {
+    if (bannerStackPane.getScene() == null) {
+      return;
+    }
+    bannerStackPane.getScene().windowProperty().addListener((obs, oldWindow, newWindow) -> {
+      if (newWindow == null) {
+        try {
+          AuctionClient client = SocketClientManager.getClient();
+          client.removeEventListener(
+              MessageType.SESSION_LIST_UPDATED, sessionUpdateListener);
+        } catch (IllegalStateException _) {
+          // Client không kết nối, không có listener để gỡ
+        }
+      }
+    });
   }
 
   private void showSessionMessage(String message) {
