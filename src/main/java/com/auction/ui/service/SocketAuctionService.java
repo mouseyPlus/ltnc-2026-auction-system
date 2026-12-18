@@ -992,22 +992,33 @@ public class SocketAuctionService {
     return List.copyOf(result);
   }
 
-  private static AuctionSession parseAuctionSession(JsonObject jsonObject) throws IOException {
+  private static AuctionSession parseAuctionSession(
+      JsonObject jsonObject) throws IOException {
+
     try {
-      String description = readOptionalString(jsonObject, "description");
+      String description =
+          readOptionalString(jsonObject, "description");
+
       return new AuctionSession(
           jsonObject.get("sessionId").getAsLong(),
           readRequiredString(jsonObject, "name"),
           (description == null) ? "" : description,
+          readOptionalString(jsonObject, "location"),
+          readOptionalString(jsonObject, "viewingTime"),
           readRequiredString(jsonObject, "category"),
-          Instant.parse(readRequiredString(jsonObject, "startTimeUtc")),
-          Instant.parse(readRequiredString(jsonObject, "endTimeUtc")),
-          Instant.parse(readRequiredString(jsonObject, "submissionDeadlineUtc")),
+          Instant.parse(
+              readRequiredString(jsonObject, "startTimeUtc")),
+          Instant.parse(
+              readRequiredString(jsonObject, "endTimeUtc")),
+          Instant.parse(
+              readRequiredString(jsonObject, "submissionDeadlineUtc")),
           jsonObject.get("maxLots").getAsInt(),
           jsonObject.get("currentLots").getAsInt(),
           readRequiredString(jsonObject, "status"));
+
     } catch (RuntimeException e) {
-      throw new IOException("Invalid auction session payload: " + jsonObject, e);
+      throw new IOException(
+          "Invalid auction session payload: " + jsonObject, e);
     }
   }
 
@@ -1353,65 +1364,5 @@ public class SocketAuctionService {
         Instant.parse(
             readRequiredString(item, "endTimeUtc")),
         item.get("bidCount").getAsInt());
-  }
-
-  /** Groups lot locations by their auction session. */
-  public static Map<Long, Set<String>> listSessionLocations()
-      throws IOException, InterruptedException,
-      ExecutionException, TimeoutException {
-
-    AuctionClient client =
-        SocketClientManager.getClient();
-
-    AuctionMessage request =
-        AuctionMessage.listAuctions(
-            client.nextRequestId());
-
-    AuctionMessage response =
-        client.sendAndAwait(
-            request,
-            REQUEST_TIMEOUT_SECONDS,
-            TimeUnit.SECONDS);
-
-    validateResponse(
-        response,
-        MessageType.AUCTION_LIST,
-        "LIST_AUCTIONS");
-
-    JsonArray auctions =
-        response.getPayload()
-            .getAsJsonArray("auctions");
-
-    Map<Long, Set<String>> locations =
-        new HashMap<>();
-
-    if (auctions == null) {
-      return locations;
-    }
-
-    for (JsonElement element : auctions) {
-
-      JsonObject item = element.getAsJsonObject();
-
-      Long sessionId =
-          readNullableLong(item, "sessionId");
-
-      String location =
-          readOptionalString(item, "location");
-
-      if (sessionId == null
-          || location == null
-          || location.isBlank()) {
-
-        continue;
-      }
-
-      locations.computeIfAbsent(
-          sessionId,
-          key -> new HashSet<>()
-      ).add(location.trim());
-    }
-
-    return locations;
   }
 }

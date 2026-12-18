@@ -6,15 +6,14 @@ import com.auction.ui.service.SessionFavoritesService;
 import com.auction.ui.service.SocketAuctionService;
 import com.auction.ui.service.SocketClientManager;
 import java.io.IOException;
+import java.text.Normalizer;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.time.ZoneId;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import javafx.animation.FadeTransition;
 import javafx.animation.Interpolator;
 import javafx.animation.KeyFrame;
@@ -138,13 +137,6 @@ public class HomeController {
   private boolean loadingAuctions;
   private boolean auctionLoadFailed;
 
-  private Map<Long, Set<String>> sessionLocations =
-      Map.of();
-
-  private record HomeData(
-      List<AuctionSession> sessions,
-      Map<Long, Set<String>> locations) {}
-
   private static final DateTimeFormatter DATE_FORMAT =
       DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
 
@@ -168,7 +160,11 @@ public class HomeController {
     headerController.setCurrentPage(
         "home.fxml", "Online Auction - Home");
     loadAuctions();
+
+    headerController.setSearchHandler(this::applySearch);
   }
+
+  private String searchKeyword = "";
 
   private void setupBanner() {
     bannerImages = new Image[BANNER_IMAGES.length];
@@ -377,6 +373,7 @@ public class HomeController {
                 || selectedCategories.contains(
                 formatCategory(session.category())))
         .filter(this::matchesLocation)
+        .filter(this::matchesSearch)
         .toList();
 
     for (int i = 0; i < sessions.size(); i++) {
@@ -463,6 +460,9 @@ public class HomeController {
           location, location, selectedLocations);
     }
 
+    locationMenuButton.setDisable(false);
+    locationMenuButton.setOpacity(1.0);
+
     for (String category : List.of(
         "Art", "Jewelry", "Vehicles"
     )) {
@@ -519,74 +519,39 @@ public class HomeController {
   }
 
   private void loadAuctions() {
-
     loadingAuctions = true;
     auctionLoadFailed = false;
-
-    locationMenuButton.setDisable(true);
-
     renderAuctions();
 
-    Task<HomeData> task = new Task<>() {
-
+    Task<List<AuctionSession>> task = new Task<>() {
       @Override
-      protected HomeData call() throws Exception {
-
-        String host = System.getProperty(
-            "auction.server.host",
-            "127.0.0.1");
-
-        int port = Integer.getInteger(
-            "auction.server.port",
-            8080);
-
+      protected List<AuctionSession> call() throws Exception {
         SocketClientManager.connect(
-            host, port);
+            System.getProperty("auction.host", "127.0.0.1"),
+            Integer.getInteger("auction.port", 8080));
 
-        List<AuctionSession> sessions =
-            SocketAuctionService
-                .listAuctionSessions();
-
-        Map<Long, Set<String>> locations =
-            SocketAuctionService
-                .listSessionLocations();
-
-        return new HomeData(
-            sessions, locations);
+        return SocketAuctionService.listAuctionSessions();
       }
     };
 
     task.setOnSucceeded(event -> {
+      allAuctions = task.getValue();
 
-      HomeData data = task.getValue();
-
-      allAuctions = data.sessions();
-
-      sessionLocations = data.locations();
-
-      SessionFavoritesService.refreshSessions(
-          allAuctions);
-
-      setupLocationFilters();
+      SessionFavoritesService.refreshSessions(allAuctions);
 
       loadingAuctions = false;
-
+      auctionLoadFailed = false;
       renderAuctions();
     });
 
     task.setOnFailed(event -> {
-
       loadingAuctions = false;
       auctionLoadFailed = true;
-
       task.getException().printStackTrace();
-
       renderAuctions();
     });
 
-    Thread thread = new Thread(
-        task, "load-home-auctions");
-
+    Thread thread = new Thread(task);
     thread.setDaemon(true);
     thread.start();
   }
@@ -998,63 +963,60 @@ public class HomeController {
     };
   }
 
-  private void setupLocationFilters() {
-
-    locationMenuButton.getItems().clear();
-
-    Set<String> availableLocations =
-        new TreeSet<>(
-            String.CASE_INSENSITIVE_ORDER);
-
-    for (Set<String> locations
-        : sessionLocations.values()) {
-
-      availableLocations.addAll(locations);
-    }
-
-    selectedLocations.retainAll(
-        availableLocations);
-
-    for (String location : availableLocations) {
-
-      addFilterOption(
-          locationMenuButton,
-          "Location",
-          location,
-          location,
-          selectedLocations);
-    }
-
-    locationMenuButton.setDisable(
-        availableLocations.isEmpty());
-
-    locationMenuButton.setOpacity(1.0);
-
-    locationMenuButton.setText(
-        selectedLocations.isEmpty()
-            ? "Location"
-            : "Location ("
-            + selectedLocations.size()
-            + ")");
-  }
-
-  private boolean matchesLocation(
-      AuctionSession session) {
-
+  private boolean matchesLocation(AuctionSession session) {
     if (selectedLocations.isEmpty()) {
       return true;
     }
 
-    Set<String> locations =
-        sessionLocations.getOrDefault(
-            session.id(),
-            Set.of());
+    String location = session.location();
 
-    return locations.stream().anyMatch(
-        location -> selectedLocations.stream()
-            .anyMatch(
-                selected ->
-                    selected.equalsIgnoreCase(
-                        location)));
+    if (location == null || location.isBlank()) {
+      return false;
+    }
+
+    for (String city : location.split("[,;/|]")) {
+      for (String selected : selectedLocations) {
+        if (city.trim().equalsIgnoreCase(selected)) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  public void applySearch(String keyword) {
+    searchKeyword = keyword == null ? "" : keyword.strip();
+    headerController.setSearchText(searchKeyword);
+    renderAuctions();
+  }
+
+  private String normalizeSearch(String value) {
+    if (value == null) {
+      return "";
+    }
+
+    return Normalizer.normalize(
+            value, Normalizer.Form.NFD)
+        .replaceAll("\\p{M}", "")
+        .toLowerCase(Locale.ROOT)
+        .replace('đ', 'd')
+        .strip();
+  }
+
+  private boolean matchesSearch(AuctionSession session) {
+    if (searchKeyword.isBlank()) {
+      return true;
+    }
+
+    String keyword = normalizeSearch(searchKeyword);
+
+    String name = normalizeSearch(session.name());
+
+    String code = normalizeSearch(
+        String.format(Locale.ROOT, "AF-%03d", session.id()));
+
+    return name.contains(keyword)
+        || code.contains(keyword);
   }
 }

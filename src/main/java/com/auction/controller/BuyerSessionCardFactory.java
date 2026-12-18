@@ -87,10 +87,17 @@ public final class BuyerSessionCardFactory {
               + " – "
               + DATE_FORMAT.format(session.endTimeUtc()));
 
-      locationLabel.setText("ONLINE");
+      locationLabel.setText(
+          session.location() == null
+              || session.location().isBlank()
+              ? "Location to be announced"
+              : session.location());
 
       viewingTimesLabel.setText(
-          session.currentLots() + " LOTS");
+          session.viewingTime() == null
+              || session.viewingTime().isBlank()
+              ? "Viewing time to be announced"
+              : session.viewingTime());
 
       statusLabel.setText(session.status());
 

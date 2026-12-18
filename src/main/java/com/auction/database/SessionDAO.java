@@ -47,16 +47,18 @@ public class SessionDAO {
               ?
                 """
                 INSERT INTO AUCTION_SESSIONS (
-                    name, description, category, start_time_utc, end_time_utc,
+                    name, description, location, viewing_time, category,
+                    start_time_utc, end_time_utc,
                     submission_deadline_utc, status, created_at_utc
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """
               :
                 """
                 INSERT INTO AUCTION_SESSIONS (
-                    name, description, category, start_time_utc, end_time_utc,
+                    name, description, location, viewing_time, category,
+                    start_time_utc, end_time_utc,
                     submission_deadline_utc, max_lots, status, created_at_utc
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
       try (PreparedStatement statement =
                connection.prepareStatement(insertSql, Statement.RETURN_GENERATED_KEYS)) {
@@ -107,9 +109,9 @@ public class SessionDAO {
     try (PreparedStatement statement =
              connection.prepareStatement(
                  """
-                 SELECT session_id, name, description, category, start_time_utc,
-                        end_time_utc, submission_deadline_utc, max_lots, status,
-                        created_at_utc
+                 SELECT session_id, name, description, location, viewing_time,
+                        category, start_time_utc, end_time_utc,
+                        submission_deadline_utc, max_lots, status, created_at_utc
                  FROM AUCTION_SESSIONS
                  WHERE session_id = ?
                  """)) {
@@ -194,9 +196,9 @@ public class SessionDAO {
          PreparedStatement statement =
              connection.prepareStatement(
                  """
-                 SELECT session_id, name, description, category, start_time_utc,
-                        end_time_utc, submission_deadline_utc, max_lots, status,
-                        created_at_utc
+                 SELECT session_id, name, description, location, viewing_time,
+                        category, start_time_utc, end_time_utc,
+                        submission_deadline_utc, max_lots, status, created_at_utc
                  FROM AUCTION_SESSIONS
                  ORDER BY session_id
                  """);
@@ -226,17 +228,18 @@ public class SessionDAO {
              connection.prepareStatement(
                  """
                  UPDATE AUCTION_SESSIONS
-                 SET name = ?, description = ?, category = ?, start_time_utc = ?,
-                     end_time_utc = ?, submission_deadline_utc = ?, max_lots = ?,
-                     status = ?, created_at_utc = ?
+                 SET name = ?, description = ?, location = ?, viewing_time = ?,
+                     category = ?, start_time_utc = ?, end_time_utc = ?,
+                     submission_deadline_utc = ?, max_lots = ?, status = ?,
+                     created_at_utc = ?
                  WHERE session_id = ?
                  """)) {
       bindSession(statement, session, 1);
       statement.setInt(
-          7, session.maxLots() == null ? 15 : session.maxLots());
-      statement.setString(8, session.status());
-      statement.setString(9, session.createdAtUtc().toString());
-      statement.setLong(10, session.id());
+          9, session.maxLots() == null ? 15 : session.maxLots());
+      statement.setString(10, session.status());
+      statement.setString(11, session.createdAtUtc().toString());
+      statement.setLong(12, session.id());
       return statement.executeUpdate() > 0;
     }
   }
@@ -278,12 +281,14 @@ public class SessionDAO {
       int firstParameter) throws SQLException {
     statement.setString(firstParameter, session.name());
     statement.setString(firstParameter + 1, session.description());
-    statement.setString(firstParameter + 2, session.category());
-    statement.setString(firstParameter + 3, session.startTimeUtc().toString());
-    statement.setString(firstParameter + 4, session.endTimeUtc().toString());
+    statement.setString(firstParameter + 2, session.location());
+    statement.setString(firstParameter + 3, session.viewingTime());
+    statement.setString(firstParameter + 4, session.category());
+    statement.setString(firstParameter + 5, session.startTimeUtc().toString());
+    statement.setString(firstParameter + 6, session.endTimeUtc().toString());
     statement.setString(
-        firstParameter + 5, session.submissionDeadlineUtc().toString());
-    return firstParameter + 6;
+        firstParameter + 7, session.submissionDeadlineUtc().toString());
+    return firstParameter + 8;
   }
 
   /**
@@ -299,6 +304,8 @@ public class SessionDAO {
         resultSet.getLong("session_id"),
         resultSet.getString("name"),
         resultSet.getString("description"),
+        resultSet.getString("location"),
+        resultSet.getString("viewing_time"),
         resultSet.getString("category"),
         Instant.parse(resultSet.getString("start_time_utc")),
         Instant.parse(resultSet.getString("end_time_utc")),
@@ -325,6 +332,8 @@ public class SessionDAO {
       Long id,
       String name,
       String description,
+      String location,
+      String viewingTime,
       String category,
       Instant startTimeUtc,
       Instant endTimeUtc,
@@ -338,6 +347,67 @@ public class SessionDAO {
      *
      * <p>This record stores the session's identifying information, category,
      * schedule, optional lot limit, status, and creation timestamp.</p>
+     *
+     * @param id database ID; {@code null} for a new session
+     * @param name session name
+     * @param description session description
+     * @param location optional session-level location; may be {@code null}
+     * @param viewingTime optional session-level viewing-time information;
+     *     may be {@code null}
+     * @param category session category
+     * @param startTimeUtc scheduled session start time in UTC
+     * @param endTimeUtc scheduled session end time in UTC
+     * @param submissionDeadlineUtc deadline for submitting items to the session
+     * @param maxLots optional maximum lot count
+     * @param status current session status
+     * @param createdAtUtc timestamp when the session was created
+     */
+    public AuctionSession {
+    }
+
+    /**
+     * Creates a session without location or viewing-time data.
+     *
+     * @param id database ID; {@code null} for a new session
+     * @param name session name
+     * @param description session description
+     * @param category session category
+     * @param startTimeUtc scheduled session start time in UTC
+     * @param endTimeUtc scheduled session start time in UTC
+     * @param submissionDeadlineUtc deadline for submitting items to the session
+     * @param maxLots optional maximum lot count
+     * @param status current session status
+     * @param createdAtUtc timestamp when the session was created
+     */
+    public AuctionSession(
+        Long id,
+        String name,
+        String description,
+        String category,
+        Instant startTimeUtc,
+        Instant endTimeUtc,
+        Instant submissionDeadlineUtc,
+        Integer maxLots,
+        String status,
+        Instant createdAtUtc) {
+      this(
+          id,
+          name,
+          description,
+          null,
+          null,
+          category,
+          startTimeUtc,
+          endTimeUtc,
+          submissionDeadlineUtc,
+          maxLots,
+          status,
+          createdAtUtc);
+    }
+
+    /**
+     * Database representation of an auction session without location or
+     * viewing-time data.
      *
      * @param id database ID; {@code null} for a new session
      * @param name session name
@@ -363,6 +433,8 @@ public class SessionDAO {
           id,
           name,
           description,
+          null,
+          null,
           category,
           startTimeUtc,
           endTimeUtc,

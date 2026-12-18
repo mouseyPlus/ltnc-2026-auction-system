@@ -5,6 +5,7 @@ import com.auction.ui.service.SocketAuctionService;
 import com.auction.ui.service.SocketClientManager;
 import com.auction.ui.session.UserSession;
 import java.io.IOException;
+import java.util.function.Consumer;
 import java.util.Locale;
 import javafx.beans.value.ChangeListener;
 import javafx.concurrent.Task;
@@ -209,6 +210,17 @@ public class HeaderController {
 
     favoritesButton.setOnAction(
         event -> handleFavorites());
+
+    searchButton.setOnAction(event -> handleSearch());
+
+    searchField.setOnAction(event -> handleSearch());
+
+    searchField.textProperty().addListener(
+        (observable, oldValue, newValue) -> {
+          if (newValue.isBlank() && searchHandler != null) {
+            searchHandler.accept("");
+          }
+        });
   }
 
   private void updateAccountAvatar() {
@@ -400,6 +412,40 @@ public class HeaderController {
     } catch (IOException e) {
       throw new IllegalStateException(
           "Cannot open My Favorites.", e);
+    }
+  }
+
+  private Consumer<String> searchHandler;
+
+  public void setSearchHandler(Consumer<String> handler) {
+    this.searchHandler = handler;
+  }
+
+  private void handleSearch() {
+    String keyword = searchField.getText().strip();
+
+    if (searchHandler != null) {
+      searchHandler.accept(keyword);
+      return;
+    }
+
+    try {
+      NavigationManager.clearHistory();
+
+      NavigationManager.<HomeController>navigate(
+          "home.fxml",
+          "Online Auction - Home",
+          controller -> controller.applySearch(keyword));
+
+    } catch (IOException e) {
+      throw new IllegalStateException(
+          "Cannot open search results.", e);
+    }
+  }
+
+  public void setSearchText(String keyword) {
+    if (!searchField.getText().equals(keyword)) {
+      searchField.setText(keyword);
     }
   }
 }
