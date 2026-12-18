@@ -17,8 +17,11 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Bộ xử lý vòng đời kết nối TCP cho một client, chịu trách nhiệm đọc yêu cầu,
- * điều phối tới tầng dịch vụ và gửi phản hồi hoặc sự kiện đấu giá realtime.
+ * Handles the lifecycle of a TCP client connection.
+ *
+ * <p>This class reads incoming messages, dispatches requests to the service
+ * gateway, manages client subscriptions, and sends responses or real-time
+ * auction events.</p>
  */
 public class ClientHandler implements Runnable, AutoCloseable {
   private final Socket socket;
@@ -32,13 +35,13 @@ public class ClientHandler implements Runnable, AutoCloseable {
   private volatile boolean running = true;
 
   /**
-   * Khởi tạo bộ xử lý cho một kết nối socket mới từ client.
+   * Creates a handler for a newly accepted client socket.
    *
-   * @param socket kết nối TCP của client
-   * @param server máy chủ đấu giá quản lý kết nối và đăng ký phòng
-   * @param gateway cổng giao tiếp với tầng nghiệp vụ đấu giá
-   * @param codec bộ mã hóa và giải mã khung bản tin giao thức
-   * @throws IOException nếu không thể lấy luồng ghi từ socket
+   * @param socket the client's TCP socket
+   * @param server the auction server managing client connections and subscriptions
+   * @param gateway the gateway used to access auction business services
+   * @param codec the protocol message encoder and decoder
+   * @throws IOException if the socket output stream cannot be opened
    */
   public ClientHandler(
       Socket socket,
@@ -54,6 +57,11 @@ public class ClientHandler implements Runnable, AutoCloseable {
     this.session = new ClientSession(UUID.randomUUID().toString());
   }
 
+  /**
+   * Returns the connection session associated with this client.
+   *
+   * @return the client's connection session
+   */
   public ClientSession getSession() {
     return session;
   }
@@ -265,9 +273,17 @@ public class ClientHandler implements Runnable, AutoCloseable {
   }
 
   /**
-   * Thông báo danh sách item của Auction Session đã thay đổi.
+   * Notifies clients viewing the specified auction session that its item list
+   * has changed.
+   *
+   * <p>The method reloads the latest auction list and broadcasts the refreshed
+   * session-specific item list only to clients subscribed to that session.
+   * A notification failure does not undo a listing that has already been
+   * created successfully.</p>
+   *
+   * @param sessionId the ID of the auction session whose item list changed
    */
-  private void notifyAuctionSessionItemsChanged(long sessionId) {
+  private void broadcastAuctionSessionItemsChanged(long sessionId) {
     try {
       JsonObject payload = buildAuctionItemListPayload(sessionId);
 
@@ -278,26 +294,42 @@ public class ClientHandler implements Runnable, AutoCloseable {
               payload));
 
     } catch (AuctionServiceGateway.ServiceException e) {
-      // Việc tạo listing đã thành công.
-      // Nếu truy vấn lại danh sách thất bại thì chỉ bỏ qua lần broadcast này.
+      // The listing has already been created successfully.
+      // Skip this notification if the updated item list cannot be retrieved.
     }
   }
 
+  /**
+   * Removes this client from an auction session's item-list subscriptions.
+   *
+   * @param requestId the ID of the incoming request
+   * @param payload the request payload containing the session ID
+   * @throws MessageCodec.ProtocolException if the session ID is missing,
+   *         invalid, or not a positive integer
+   */
   private void handleLeaveAuctionSession(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException {
     long sessionId = requireLong(payload, "sessionId");
 
-    session.removeSessionSubscription(sessionId);
-    server.unsubscribeSession(sessionId, this);
+    if (sessionId <= 0) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "sessionId must be a positive integer.");
+    }
 
-    JsonObject responsePayload = new JsonObject();
-    responsePayload.addProperty("left", true);
-    responsePayload.addProperty("sessionId", sessionId);
+    synchronized (subscriptionLock) {
+      session.removeSessionSubscription(sessionId);
+      server.unsubscribeSession(sessionId, this);
 
-    sendSafe(AuctionMessage.response(
-        MessageType.LEAVE_AUCTION_SESSION_RESULT,
-        requestId,
-        responsePayload));
+      JsonObject responsePayload = new JsonObject();
+      responsePayload.addProperty("left", true);
+      responsePayload.addProperty("sessionId", sessionId);
+
+      sendSafe(AuctionMessage.response(
+          MessageType.LEAVE_AUCTION_SESSION_RESULT,
+          requestId,
+          responsePayload));
+    }
   }
 
   private void handleRegister(String requestId, JsonObject payload)
