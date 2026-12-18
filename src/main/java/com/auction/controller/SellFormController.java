@@ -148,6 +148,9 @@ public class SellFormController {
   }
 
   private void showStep(int step) {
+    if (currentStep == 3 && step != 3) {
+      sellAuctionController.deactivate();
+    }
 
     switch (step) {
       case 1 -> stepContentBox.getChildren()
@@ -162,8 +165,10 @@ public class SellFormController {
       }
 
       case 3 -> {
+        sellAuctionController.activate();
+
         sellAuctionController.setCategory(
-            sellTypeController.getCategory());
+                sellTypeController.getCategory());
 
         stepContentBox.getChildren().setAll(auctionContent);
       }

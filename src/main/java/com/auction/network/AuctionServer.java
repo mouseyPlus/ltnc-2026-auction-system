@@ -274,7 +274,7 @@ public class AuctionServer implements AuctionServiceGateway.AuctionEventListener
     }
 
     for (ClientHandler handler : subscribers) {
-      if (!handler.sendEvent(event)) {
+      if (!handler.sendSessionItemEvent(sessionId, event)) {
         handler.close();
       }
     }

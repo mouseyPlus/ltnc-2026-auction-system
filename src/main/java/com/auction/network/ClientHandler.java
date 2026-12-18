@@ -1048,6 +1048,26 @@ public class ClientHandler implements Runnable, AutoCloseable {
     }
   }
 
+  /**
+   * Sends a session item update only while this client remains subscribed.
+   *
+   * <p>The subscription check and send are protected by the same lock used
+   * when a client leaves a session. This prevents stale updates from being
+   * delivered after the leave operation has completed.</p>
+   *
+   * @param sessionId the session whose item list changed
+   * @param event the session item update event
+   * @return true if the event was sent or safely skipped, false on send failure
+   */
+  public boolean sendSessionItemEvent(long sessionId, AuctionMessage event) {
+    synchronized (subscriptionLock) {
+      if (!session.getSubscribedAuctionSessionIds().contains(sessionId)) {
+        return true;
+      }
+      return sendSafe(event);
+    }
+  }
+
   private boolean sendSafe(AuctionMessage message) {
     if (closed.get()) {
       return false;

@@ -1,6 +1,7 @@
 package com.auction.network;
 
 import com.auction.database.SessionDAO;
+import com.google.gson.JsonObject;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -62,6 +63,8 @@ class MultiClientTest {
   private BidDAO bidDao;
   private SessionDAO sessionDao;
   private long sessionId;
+  private Instant sessionStartTimeUtc;
+  private Instant sessionEndTimeUtc;
 
   private AuctionScheduler scheduler;
   private AuctionServer server;
@@ -140,6 +143,9 @@ class MultiClientTest {
     otherOwnerItemId = itemDao.createItem(otherItem);
 
     Instant now = Instant.now();
+    sessionStartTimeUtc = now.plusSeconds(3600);
+    sessionEndTimeUtc = now.plusSeconds(7200);
+    Instant submissionDeadlineUtc = now.plusSeconds(1800);
 
     sessionId = sessionDao.createSession(
         new SessionDAO.AuctionSession(
@@ -149,16 +155,17 @@ class MultiClientTest {
             null,
             null,
             "ART",
-            now.plusSeconds(3600),
-            now.plusSeconds(7200),
-            now.plusSeconds(1800),
+            sessionStartTimeUtc,
+            sessionEndTimeUtc,
+            submissionDeadlineUtc,
             15,
             "OPEN",
             now));
 
     // 4. Nối toàn bộ stack thật: Service -> Scheduler -> Gateway -> Server
     AuthenticationService authService = new AuthenticationServiceImpl(userDao);
-    AuctionService auctionService = new AuctionServiceImplement(auctionDao, bidDao, itemDao);
+    AuctionService auctionService = new AuctionServiceImplement(
+        auctionDao, bidDao, itemDao, sessionDao);
     scheduler = new AuctionScheduler(auctionService, auctionDao);
     AuctionServiceGateway gateway
         = new AuctionServiceGatewayImpl(auctionService, authService, scheduler);
@@ -518,6 +525,197 @@ class MultiClientTest {
     assertEquals(120_000L, persistedBids.getFirst().getAmount());
   }
 
+
+  @Test
+  void sessionItemSubscriptionsBroadcastOnlyToMatchingClientsAndCleanUp()
+      throws Exception {
+
+    Instant now = Instant.now();
+
+    long otherSessionId = sessionDao.createSession(
+        new SessionDAO.AuctionSession(
+            null,
+            "Test Vehicle Session",
+            "Session for subscription isolation test",
+            null,
+            null,
+            "VEHICLE",
+            now.plusSeconds(3600),
+            now.plusSeconds(7200),
+            now.plusSeconds(1800),
+            15,
+            "OPEN",
+            now));
+
+    BlockingQueue<AuctionMessage> sellerInbox = new LinkedBlockingQueue<>();
+    BlockingQueue<AuctionMessage> firstBidderInbox = new LinkedBlockingQueue<>();
+    BlockingQueue<AuctionMessage> secondBidderInbox = new LinkedBlockingQueue<>();
+    BlockingQueue<AuctionMessage> otherSessionInbox = new LinkedBlockingQueue<>();
+
+    AuctionClient seller = newClient(sellerInbox);
+    AuctionClient firstBidder = newClient(firstBidderInbox);
+    AuctionClient secondBidder = newClient(secondBidderInbox);
+    AuctionClient otherSessionClient = newClient(otherSessionInbox);
+
+    assertAuthenticated(seller, "kiet_seller", "123456", sellerId);
+    assertAuthenticated(firstBidder, "hung_bidder", "123456", bidder1Id);
+    assertAuthenticated(secondBidder, "khanh_bidder", "123456", bidder2Id);
+    assertAuthenticated(otherSessionClient, "hung_bidder", "123456", bidder1Id);
+
+    // Two clients subscribe to the same session.
+    AuctionMessage firstInitialList = firstBidder.sendAndAwait(
+        sessionRequest(firstBidder, MessageType.LIST_AUCTION_ITEMS, sessionId),
+        3,
+        TimeUnit.SECONDS);
+
+    AuctionMessage secondInitialList = secondBidder.sendAndAwait(
+        sessionRequest(secondBidder, MessageType.LIST_AUCTION_ITEMS, sessionId),
+        3,
+        TimeUnit.SECONDS);
+
+    // A third client subscribes to a different session.
+    AuctionMessage otherInitialList = otherSessionClient.sendAndAwait(
+        sessionRequest(otherSessionClient, MessageType.LIST_AUCTION_ITEMS, otherSessionId),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUCTION_ITEM_LIST, firstInitialList.getType());
+    assertEquals(MessageType.AUCTION_ITEM_LIST, secondInitialList.getType());
+    assertEquals(MessageType.AUCTION_ITEM_LIST, otherInitialList.getType());
+
+    assertEquals(sessionId, firstInitialList.getPayload().get("sessionId").getAsLong());
+    assertEquals(sessionId, secondInitialList.getPayload().get("sessionId").getAsLong());
+    assertEquals(
+        otherSessionId,
+        otherInitialList.getPayload().get("sessionId").getAsLong());
+
+    assertEquals(0, firstInitialList.getPayload().getAsJsonArray("items").size());
+    assertEquals(0, secondInitialList.getPayload().getAsJsonArray("items").size());
+    assertEquals(0, otherInitialList.getPayload().getAsJsonArray("items").size());
+
+    assertEquals(2, getSessionSubscribers(sessionId).size());
+    assertEquals(1, getSessionSubscribers(otherSessionId).size());
+
+    // Create an auction in the first session through the real TCP stack.
+
+
+    AuctionMessage firstCreated = seller.sendAndAwait(
+        AuctionMessage.createAuction(
+            seller.nextRequestId(),
+            artItemId,
+            sessionId,
+            100_000L,
+            sessionStartTimeUtc.toString(),
+            sessionEndTimeUtc.toString()),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUCTION_CREATED, firstCreated.getType(), "Create auction response: " + firstCreated.getPayload());
+
+    long firstAuctionId = firstCreated.getPayload().get("auctionId").getAsLong();
+    assertTrue(firstAuctionId > 0);
+
+    // Both subscribers to the first session receive the item-list update.
+    AuctionMessage firstBidderUpdate =
+        awaitEvent(firstBidderInbox, MessageType.ITEM_LIST_UPDATED);
+    AuctionMessage secondBidderUpdate =
+        awaitEvent(secondBidderInbox, MessageType.ITEM_LIST_UPDATED);
+
+    assertNotNull(firstBidderUpdate);
+    assertNotNull(secondBidderUpdate);
+
+    assertEquals(sessionId, firstBidderUpdate.getPayload().get("sessionId").getAsLong());
+    assertEquals(sessionId, secondBidderUpdate.getPayload().get("sessionId").getAsLong());
+
+    assertEquals(1, firstBidderUpdate.getPayload().getAsJsonArray("items").size());
+    assertEquals(1, secondBidderUpdate.getPayload().getAsJsonArray("items").size());
+
+    assertEquals(
+        firstAuctionId,
+        firstBidderUpdate.getPayload().getAsJsonArray("items")
+            .get(0).getAsJsonObject().get("auctionId").getAsLong());
+
+    // A client subscribed to another session must not receive this item update.
+    assertNoEventWithin(otherSessionInbox, MessageType.ITEM_LIST_UPDATED, 300);
+
+    // Session-list updates are server-wide, not limited to item subscribers.
+    assertSessionListUpdated(sellerInbox, sessionId);
+    assertSessionListUpdated(firstBidderInbox, sessionId);
+    assertSessionListUpdated(secondBidderInbox, sessionId);
+    assertSessionListUpdated(otherSessionInbox, sessionId);
+
+    // The first bidder leaves the session.
+    AuctionMessage leaveResponse = firstBidder.sendAndAwait(
+        sessionRequest(firstBidder, MessageType.LEAVE_AUCTION_SESSION, sessionId),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.LEAVE_AUCTION_SESSION_RESULT, leaveResponse.getType());
+    assertTrue(leaveResponse.getPayload().get("left").getAsBoolean());
+    assertEquals(sessionId, leaveResponse.getPayload().get("sessionId").getAsLong());
+
+    assertEquals(1, getSessionSubscribers(sessionId).size());
+
+    // Create another item and auction in the same session.
+    Item secondArt = ItemFactory.createItem(
+        null,
+        "Second Session Artwork",
+        sellerId,
+        "Second artwork for realtime testing",
+        ItemType.ART,
+        Instant.now(),
+        true);
+
+    long secondArtItemId = itemDao.createItem(secondArt);
+
+
+
+    AuctionMessage secondCreated = seller.sendAndAwait(
+        AuctionMessage.createAuction(
+            seller.nextRequestId(),
+            secondArtItemId,
+            sessionId,
+            200_000L,
+            sessionStartTimeUtc.toString(),
+            sessionEndTimeUtc.toString()),
+        5,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUCTION_CREATED, secondCreated.getType());
+
+    long secondAuctionId = secondCreated.getPayload().get("auctionId").getAsLong();
+    assertTrue(secondAuctionId > 0);
+
+    // The remaining subscriber receives the refreshed list containing both auctions.
+    AuctionMessage secondSessionUpdate =
+        awaitEvent(secondBidderInbox, MessageType.ITEM_LIST_UPDATED);
+
+    assertNotNull(secondSessionUpdate);
+    assertEquals(sessionId, secondSessionUpdate.getPayload().get("sessionId").getAsLong());
+    assertEquals(2, secondSessionUpdate.getPayload().getAsJsonArray("items").size());
+
+    // The client that left and the client subscribed elsewhere receive no item update.
+    assertNoEventWithin(firstBidderInbox, MessageType.ITEM_LIST_UPDATED, 300);
+    assertNoEventWithin(otherSessionInbox, MessageType.ITEM_LIST_UPDATED, 300);
+    assertNoEventWithin(sellerInbox, MessageType.ITEM_LIST_UPDATED, 300);
+
+    // However, every connected client still receives the session-list notification.
+    assertSessionListUpdated(sellerInbox, sessionId);
+    assertSessionListUpdated(firstBidderInbox, sessionId);
+    assertSessionListUpdated(secondBidderInbox, sessionId);
+    assertSessionListUpdated(otherSessionInbox, sessionId);
+
+    // Disconnecting a session subscriber must remove its server-side subscription.
+    otherSessionClient.close();
+
+    awaitCondition(() -> {
+      try {
+        return getSessionSubscribers(otherSessionId).isEmpty();
+      } catch (Exception e) {
+        throw new RuntimeException(e);
+      }
+    }, "Disconnected client remained subscribed to its auction session.");
+  }
 
   @Test
   void shouldAllowZeroStartingPrice() throws Exception {
@@ -971,6 +1169,73 @@ class MultiClientTest {
     openedClients.add(client);
     client.connect("127.0.0.1", server.getLocalPort(), inbox::offer);
     return client;
+  }
+
+  private AuctionMessage sessionRequest(
+      AuctionClient client,
+      MessageType type,
+      long sessionId) {
+
+    JsonObject payload = new JsonObject();
+    payload.addProperty("sessionId", sessionId);
+
+    return AuctionMessage.request(type, client.nextRequestId(), payload);
+  }
+
+  private void assertSessionListUpdated(
+      BlockingQueue<AuctionMessage> inbox,
+      long expectedSessionId) throws InterruptedException {
+
+    AuctionMessage event = awaitEvent(inbox, MessageType.SESSION_LIST_UPDATED);
+
+    assertNotNull(event);
+    assertEquals(
+        expectedSessionId,
+        event.getPayload().get("sessionId").getAsLong());
+  }
+
+  private void assertNoEventWithin(
+      BlockingQueue<AuctionMessage> inbox,
+      MessageType unexpectedType,
+      long timeoutMillis) throws InterruptedException {
+
+    List<AuctionMessage> deferred = new ArrayList<>();
+    long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+
+    try {
+      while (System.nanoTime() < deadline) {
+        long remaining = deadline - System.nanoTime();
+        long pollMillis = Math.max(
+            1L,
+            Math.min(50L, TimeUnit.NANOSECONDS.toMillis(remaining)));
+
+        AuctionMessage message = inbox.poll(pollMillis, TimeUnit.MILLISECONDS);
+
+        if (message == null) {
+          continue;
+        }
+
+        assertFalse(
+            message.getType() == unexpectedType,
+            "Unexpected event received: " + unexpectedType);
+
+        deferred.add(message);
+      }
+    } finally {
+      inbox.addAll(deferred);
+    }
+  }
+
+  private Set<ClientHandler> getSessionSubscribers(long sessionId) throws Exception {
+    Field field = AuctionServer.class.getDeclaredField("sessionSubscriptions");
+    field.setAccessible(true);
+
+    @SuppressWarnings("unchecked")
+    Map<Long, Set<ClientHandler>> subscriptions =
+        (Map<Long, Set<ClientHandler>>) field.get(server);
+
+    Set<ClientHandler> handlers = subscriptions.get(sessionId);
+    return handlers == null ? Set.of() : Set.copyOf(handlers);
   }
 
   private void assertAuthenticated(

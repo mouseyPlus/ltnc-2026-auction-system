@@ -2,7 +2,8 @@ package com.auction.controller;
 
 import com.auction.ui.model.AuctionSession;
 import com.auction.ui.service.AuctionSessionService;
-import com.auction.ui.service.MockAuctionSessionService;
+import com.auction.ui.service.SocketAuctionService;
+import com.auction.ui.service.SocketAuctionSessionService;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -10,6 +11,9 @@ import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
@@ -43,13 +47,17 @@ public class SellAuctionController {
   @FXML private Label selectedSessionDateLabel;
 
   private final AuctionSessionService sessionService =
-      new MockAuctionSessionService();
+          new SocketAuctionSessionService();
 
   private final ToggleGroup sessionToggleGroup = new ToggleGroup();
 
   private List<AuctionSession> allSessions = List.of();
   private AuctionSession selectedSession;
   private String selectedCategory = "";
+  private final AtomicLong sessionLoadVersion = new AtomicLong();
+
+  private final Consumer<Long> sessionListUpdateListener =
+          ignoredSessionId -> loadSessions();
 
   @FXML
   private void initialize() {
@@ -64,6 +72,21 @@ public class SellAuctionController {
 
     auctionDatePicker.valueProperty().addListener(
         (observable, oldValue, newValue) -> renderSessions());
+  }
+
+  /**
+   * Activates session-list notifications while the auction step is displayed.
+   */
+  public void activate() {
+    SocketAuctionService.addSessionListListener(sessionListUpdateListener);
+  }
+
+  /**
+   * Deactivates session-list notifications when leaving the auction step.
+   */
+  public void deactivate() {
+    SocketAuctionService.removeSessionListListener(sessionListUpdateListener);
+    sessionLoadVersion.incrementAndGet();
   }
 
   /**
@@ -96,15 +119,37 @@ public class SellAuctionController {
   }
 
   private void loadSessions() {
-    try {
-      allSessions = sessionService.listSessions();
-      renderSessions();
+    long version = sessionLoadVersion.incrementAndGet();
 
-    } catch (IOException exception) {
+    Task<List<AuctionSession>> task = new Task<>() {
+      @Override
+      protected List<AuctionSession> call() throws Exception {
+        return sessionService.listSessions();
+      }
+    };
+
+    task.setOnSucceeded(event -> {
+      if (version != sessionLoadVersion.get()) {
+        return;
+      }
+
+      allSessions = task.getValue();
+      renderSessions();
+    });
+
+    task.setOnFailed(event -> {
+      if (version != sessionLoadVersion.get()) {
+        return;
+      }
+
       allSessions = List.of();
       renderSessions();
       showMessage("Unable to load auction sessions.");
-    }
+    });
+
+    Thread loader = new Thread(task, "auction-session-loader");
+    loader.setDaemon(true);
+    loader.start();
   }
 
   private List<AuctionSession> getMatchingSessions() {
