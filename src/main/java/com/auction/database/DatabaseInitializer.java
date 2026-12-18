@@ -22,7 +22,9 @@ public final class DatabaseInitializer {
   private static final int VERSION_NINE = 9;
   private static final int VERSION_TEN = 10;
   private static final int VERSION_ELEVEN = 11;
-  private static final int CURRENT_SCHEMA_VERSION = 12;
+  private static final int VERSION_TWELVE = 12;
+  private static final int VERSION_THIRTEEN = 13;
+  private static final int CURRENT_SCHEMA_VERSION = VERSION_THIRTEEN;
   private static final String MEDIA_TABLE_SQL =
       """
       CREATE TABLE IF NOT EXISTS MEDIA (
@@ -149,6 +151,22 @@ public final class DatabaseInitializer {
   private static final String USER_FAVORITES_ORDER_INDEX_SQL =
       "CREATE INDEX IF NOT EXISTS idx_user_favorites_user_created_item "
           + "ON USER_FAVORITES (user_id, created_at_utc DESC, item_id ASC)";
+  private static final String USER_SESSION_FAVORITES_TABLE_SQL =
+      """
+      CREATE TABLE IF NOT EXISTS USER_SESSION_FAVORITES (
+          user_id INTEGER NOT NULL,
+          session_id INTEGER NOT NULL,
+          created_at_utc TEXT NOT NULL
+              CHECK (julianday(created_at_utc) IS NOT NULL),
+          PRIMARY KEY (user_id, session_id),
+          FOREIGN KEY (user_id) REFERENCES USERS (user_id) ON DELETE RESTRICT,
+          FOREIGN KEY (session_id) REFERENCES AUCTION_SESSIONS (session_id)
+              ON DELETE RESTRICT
+      )
+      """;
+  private static final String USER_SESSION_FAVORITES_ORDER_INDEX_SQL =
+      "CREATE INDEX IF NOT EXISTS idx_user_session_favorites_user_created_session "
+          + "ON USER_SESSION_FAVORITES (user_id, created_at_utc DESC, session_id ASC)";
   private static final String LISTING_SUBMISSIONS_TABLE_SQL =
       """
       CREATE TABLE IF NOT EXISTS LISTING_SUBMISSIONS (
@@ -610,6 +628,17 @@ public final class DatabaseInitializer {
       validateVersionNineSchema(connection);
       validateVersionTenSchema(connection);
       validateVersionElevenSchema(connection);
+    } else if (version == VERSION_TWELVE) {
+      validateCurrentSchema(connection, false, false);
+      validateVersionFourColumns(connection);
+      validateVersionFiveSchema(connection);
+      validateVersionSixSchema(connection);
+      validateVersionSevenSchema(connection);
+      validateVersionEightSchema(connection);
+      validateVersionNineSchema(connection);
+      validateVersionTenSchema(connection);
+      validateVersionElevenSchema(connection);
+      validateVersionTwelveSchema(connection);
     } else if (version == CURRENT_SCHEMA_VERSION) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
@@ -621,6 +650,7 @@ public final class DatabaseInitializer {
       validateVersionTenSchema(connection);
       validateVersionElevenSchema(connection);
       validateVersionTwelveSchema(connection);
+      validateVersionThirteenSchema(connection);
     } else if (version == VERSION_SIX) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
@@ -645,6 +675,9 @@ public final class DatabaseInitializer {
     if (getUserVersion(connection) == VERSION_ELEVEN) {
       migrateVersionElevenToTwelve(connection);
     }
+    if (getUserVersion(connection) == VERSION_TWELVE) {
+      migrateVersionTwelveToThirteen(connection);
+    }
   }
 
   private static void initializeFreshDatabase(Connection connection) throws SQLException {
@@ -666,6 +699,7 @@ public final class DatabaseInitializer {
       validateVersionTenSchema(connection);
       validateVersionElevenSchema(connection);
       validateVersionTwelveSchema(connection);
+      validateVersionThirteenSchema(connection);
       setUserVersion(connection, CURRENT_SCHEMA_VERSION);
       connection.commit();
     } catch (SQLException exception) {
@@ -1296,6 +1330,47 @@ public final class DatabaseInitializer {
       throw incompatibleDatabase(
           "AUCTION_SESSIONS is missing required version 12 columns: " + missingColumns);
     }
+  }
+
+  private static void validateVersionThirteenSchema(Connection connection)
+      throws SQLException {
+    if (!findAllTables(connection).contains("USER_SESSION_FAVORITES")) {
+      throw incompatibleDatabase("USER_SESSION_FAVORITES table is missing");
+    }
+
+    validateColumns(
+        connection,
+        "USER_SESSION_FAVORITES",
+        Set.of("user_id", "session_id", "created_at_utc"));
+    validateCompositePrimaryKey(
+        connection, "USER_SESSION_FAVORITES", Set.of("user_id", "session_id"));
+    validateNotNullColumns(
+        connection,
+        "USER_SESSION_FAVORITES",
+        Set.of("user_id", "session_id", "created_at_utc"));
+    validateForeignKeyAction(
+        connection, "USER_SESSION_FAVORITES", "user_id", "USERS", "user_id", "RESTRICT");
+    validateForeignKeyAction(
+        connection,
+        "USER_SESSION_FAVORITES",
+        "session_id",
+        "AUCTION_SESSIONS",
+        "session_id",
+        "RESTRICT");
+    String favoritesSql =
+        normalizeSql(findCreateTableSql(connection, "USER_SESSION_FAVORITES"));
+    if (!favoritesSql.contains("check(julianday(created_at_utc)isnotnull)")) {
+      throw incompatibleDatabase(
+          "USER_SESSION_FAVORITES.created_at_utc must contain a valid UTC timestamp");
+    }
+    validateIndex(
+        connection,
+        "USER_SESSION_FAVORITES",
+        "idx_user_session_favorites_user_created_session",
+        false,
+        false,
+        Set.of("user_id", "created_at_utc", "session_id"),
+        USER_SESSION_FAVORITES_ORDER_INDEX_SQL);
   }
 
   private static void validateColumns(
@@ -2102,7 +2177,46 @@ public final class DatabaseInitializer {
 
         validateVersionTwelveSchema(connection);
         validateForeignKeyIntegrity(connection);
-        setUserVersion(connection, CURRENT_SCHEMA_VERSION);
+        setUserVersion(connection, VERSION_TWELVE);
+        connection.commit();
+      } catch (SQLException failure) {
+        rollback(connection, failure);
+        throw failure;
+      }
+    } finally {
+      connection.setAutoCommit(originalAutoCommit);
+    }
+  }
+
+  private static void migrateVersionTwelveToThirteen(Connection connection)
+      throws SQLException {
+    boolean originalAutoCommit = connection.getAutoCommit();
+    if (!originalAutoCommit) {
+      throw new SQLException("Schema migration requires an auto-commit connection");
+    }
+
+    try {
+      connection.setAutoCommit(false);
+      try {
+        validateCurrentSchema(connection, false, false);
+        validateVersionFourColumns(connection);
+        validateVersionFiveSchema(connection);
+        validateVersionSixSchema(connection);
+        validateVersionSevenSchema(connection);
+        validateVersionEightSchema(connection);
+        validateVersionNineSchema(connection);
+        validateVersionTenSchema(connection);
+        validateVersionElevenSchema(connection);
+        validateVersionTwelveSchema(connection);
+
+        try (Statement statement = connection.createStatement()) {
+          statement.execute(USER_SESSION_FAVORITES_TABLE_SQL);
+          statement.execute(USER_SESSION_FAVORITES_ORDER_INDEX_SQL);
+        }
+
+        validateVersionThirteenSchema(connection);
+        validateForeignKeyIntegrity(connection);
+        setUserVersion(connection, VERSION_THIRTEEN);
         connection.commit();
       } catch (SQLException failure) {
         rollback(connection, failure);

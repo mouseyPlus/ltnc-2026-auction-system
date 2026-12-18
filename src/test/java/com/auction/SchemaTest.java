@@ -41,6 +41,7 @@ class SchemaTest {
                     "MEDIA_UPLOAD_CHUNKS",
                     "ITEM_MEDIA",
                     "USER_FAVORITES",
+                    "USER_SESSION_FAVORITES",
                     "LISTING_SUBMISSIONS",
                     "ITEM_DETAILS",
                     "LISTING_CONTACTS"),

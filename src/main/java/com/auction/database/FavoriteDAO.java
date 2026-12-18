@@ -97,7 +97,8 @@ public class FavoriteDAO {
     String sql =
         """
         SELECT i.item_id, i.owner_id, i.name, i.description, i.category,
-               i.created_at_utc, i.is_active, i.location, f.created_at_utc AS favorited_at_utc
+               i.created_at_utc, i.is_active, i.location, i.image_path,
+               f.created_at_utc AS favorited_at_utc
         FROM USER_FAVORITES f
         JOIN ITEMS i ON i.item_id = f.item_id
         WHERE f.user_id = ?
@@ -118,9 +119,101 @@ public class FavoriteDAO {
               Instant.parse(resultSet.getString("created_at_utc")),
               resultSet.getInt("is_active") != 0,
               resultSet.getString("location"),
-              null);
+              resultSet.getString("image_path"));
           favorites.add(new FavoriteItem(
               item, resultSet.getString("favorited_at_utc")));
+        }
+        return List.copyOf(favorites);
+      }
+    }
+  }
+
+  /**
+   * Adds an auction session to a user's favorites.
+   *
+   * @return true if this call inserted a favorite, false if it already existed
+   * @throws SQLException if persistence fails
+   * @throws IllegalArgumentException if either identifier is invalid
+   * @throws SessionNotFoundException if the session does not exist
+   */
+  public boolean addSessionFavorite(long userId, long sessionId) throws SQLException {
+    validateId(userId, "User ID");
+    validateId(sessionId, "Session ID");
+
+    try (Connection connection = connectionProvider.getConnection()) {
+      requireSessionExists(connection, sessionId);
+      try (PreparedStatement statement =
+          connection.prepareStatement(
+              """
+              INSERT INTO USER_SESSION_FAVORITES (user_id, session_id, created_at_utc)
+              VALUES (?, ?, ?)
+              ON CONFLICT (user_id, session_id) DO NOTHING
+              """)) {
+        statement.setLong(1, userId);
+        statement.setLong(2, sessionId);
+        statement.setString(3, UTC_TIMESTAMP_FORMAT.format(Instant.now()));
+        return statement.executeUpdate() == 1;
+      }
+    }
+  }
+
+  /**
+   * Removes an auction session from a user's favorites.
+   *
+   * @return true if a favorite was removed, false if it was not present
+   * @throws SQLException if persistence fails
+   * @throws IllegalArgumentException if either identifier is invalid
+   * @throws SessionNotFoundException if the session does not exist
+   */
+  public boolean removeSessionFavorite(long userId, long sessionId) throws SQLException {
+    validateId(userId, "User ID");
+    validateId(sessionId, "Session ID");
+
+    try (Connection connection = connectionProvider.getConnection()) {
+      requireSessionExists(connection, sessionId);
+      try (PreparedStatement statement =
+          connection.prepareStatement(
+              "DELETE FROM USER_SESSION_FAVORITES WHERE user_id = ? AND session_id = ?")) {
+        statement.setLong(1, userId);
+        statement.setLong(2, sessionId);
+        return statement.executeUpdate() == 1;
+      }
+    }
+  }
+
+  /**
+   * Lists a user's saved auction sessions newest-first, with session ID as a
+   * deterministic tie-breaker.
+   *
+   * @param userId positive user ID
+   * @return current session data and the favorite timestamp for each saved session
+   * @throws SQLException if lookup fails
+   * @throws IllegalArgumentException if userId is not positive
+   */
+  public List<SessionFavoriteItem> findSessionFavoritesByUserId(long userId)
+      throws SQLException {
+    validateId(userId, "User ID");
+
+    String sql =
+        """
+        SELECT s.session_id, s.name, s.description, s.location, s.viewing_time,
+               s.category, s.start_time_utc, s.end_time_utc,
+               s.submission_deadline_utc, s.max_lots, s.status, s.created_at_utc,
+               f.created_at_utc AS favorited_at_utc
+        FROM USER_SESSION_FAVORITES f
+        JOIN AUCTION_SESSIONS s ON s.session_id = f.session_id
+        WHERE f.user_id = ?
+        ORDER BY f.created_at_utc DESC, s.session_id ASC
+        """;
+    try (Connection connection = connectionProvider.getConnection();
+         PreparedStatement statement = connection.prepareStatement(sql)) {
+      statement.setLong(1, userId);
+      try (ResultSet resultSet = statement.executeQuery()) {
+        List<SessionFavoriteItem> favorites = new ArrayList<>();
+        while (resultSet.next()) {
+          favorites.add(new SessionFavoriteItem(
+              SessionDAO.mapSession(resultSet),
+              resultSet.getString("favorited_at_utc")));
         }
         return List.copyOf(favorites);
       }
@@ -140,6 +233,19 @@ public class FavoriteDAO {
     }
   }
 
+  private static void requireSessionExists(Connection connection, long sessionId)
+      throws SQLException {
+    try (PreparedStatement statement =
+        connection.prepareStatement("SELECT 1 FROM AUCTION_SESSIONS WHERE session_id = ?")) {
+      statement.setLong(1, sessionId);
+      try (ResultSet resultSet = statement.executeQuery()) {
+        if (!resultSet.next()) {
+          throw new SessionNotFoundException(sessionId);
+        }
+      }
+    }
+  }
+
   private static void validateId(long id, String label) {
     if (id <= 0) {
       throw new IllegalArgumentException(label + " must be positive");
@@ -154,11 +260,29 @@ public class FavoriteDAO {
     }
   }
 
+  /** Indicates that a favorite operation referenced a missing auction session. */
+  public static final class SessionNotFoundException extends IllegalArgumentException {
+    /** Creates an exception for the missing session ID. */
+    public SessionNotFoundException(long sessionId) {
+      super("Auction session " + sessionId + " does not exist.");
+    }
+  }
+
   /** An item as currently stored, paired with when the user favorited it. */
   public record FavoriteItem(Item item, String favoritedAtUtc) {
     /** Validates non-null item and timestamp. */
     public FavoriteItem {
       Objects.requireNonNull(item, "item");
+      Objects.requireNonNull(favoritedAtUtc, "favoritedAtUtc");
+    }
+  }
+
+  /** An auction session as currently stored, paired with when the user favorited it. */
+  public record SessionFavoriteItem(
+      SessionDAO.AuctionSession session, String favoritedAtUtc) {
+    /** Validates non-null session and timestamp. */
+    public SessionFavoriteItem {
+      Objects.requireNonNull(session, "session");
       Objects.requireNonNull(favoritedAtUtc, "favoritedAtUtc");
     }
   }

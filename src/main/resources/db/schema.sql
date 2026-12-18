@@ -114,6 +114,17 @@ CREATE TABLE IF NOT EXISTS USER_FAVORITES (
     FOREIGN KEY (item_id) REFERENCES ITEMS (item_id) ON DELETE RESTRICT
 );
 
+-- A user's saved auction sessions are independent of session status.
+CREATE TABLE IF NOT EXISTS USER_SESSION_FAVORITES (
+    user_id INTEGER NOT NULL,
+    session_id INTEGER NOT NULL,
+    created_at_utc TEXT NOT NULL
+        CHECK (julianday(created_at_utc) IS NOT NULL),
+    PRIMARY KEY (user_id, session_id),
+    FOREIGN KEY (user_id) REFERENCES USERS (user_id) ON DELETE RESTRICT,
+    FOREIGN KEY (session_id) REFERENCES AUCTION_SESSIONS (session_id) ON DELETE RESTRICT
+);
+
 -- A stable client submission key maps to exactly one atomic item/auction result.
 CREATE TABLE IF NOT EXISTS LISTING_SUBMISSIONS (
     user_id INTEGER NOT NULL,
@@ -478,3 +489,7 @@ END;
 -- Supports ordered retrieval of each user's favorites.
 CREATE INDEX IF NOT EXISTS idx_user_favorites_user_created_item
     ON USER_FAVORITES (user_id, created_at_utc DESC, item_id ASC);
+
+-- Supports ordered retrieval of each user's saved auction sessions.
+CREATE INDEX IF NOT EXISTS idx_user_session_favorites_user_created_session
+    ON USER_SESSION_FAVORITES (user_id, created_at_utc DESC, session_id ASC);

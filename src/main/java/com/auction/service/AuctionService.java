@@ -84,6 +84,15 @@ public interface AuctionService {
   /** Lists the current items saved by a user, including inactive items. */
   List<FavoriteEntry> listFavorites(long userId);
 
+  /** Adds an auction session to a user's favorites; returns false when already saved. */
+  boolean addSessionFavorite(long userId, long sessionId);
+
+  /** Removes an auction session from a user's favorites; returns false when not saved. */
+  boolean removeSessionFavorite(long userId, long sessionId);
+
+  /** Lists the publicly visible auction sessions saved by a user. */
+  List<SessionFavoriteEntry> listSessionFavorites(long userId);
+
   /** Lists finished auctions won by the supplied authenticated user. */
   List<WonLotEntry> listWonLots(long bidderId);
 
@@ -299,6 +308,15 @@ public interface AuctionService {
     }
   }
 
+  /** One favorited auction session and its original favorite timestamp. */
+  record SessionFavoriteEntry(
+      SessionDAO.AuctionSession session, String favoritedAtUtc) {
+    public SessionFavoriteEntry {
+      Objects.requireNonNull(session, "session");
+      Objects.requireNonNull(favoritedAtUtc, "favoritedAtUtc");
+    }
+  }
+
   /** A finished auction won by the supplied user, with its winning bid summary. */
   record WonLotEntry(
       Auction auction, Item item, long winningAmountVnd, Instant winningBidTimeUtc) {
@@ -313,6 +331,13 @@ public interface AuctionService {
   final class ItemNotFoundException extends IllegalArgumentException {
     public ItemNotFoundException(long itemId) {
       super("Item " + itemId + " does not exist.");
+    }
+  }
+
+  /** Indicates that a session favorite operation referenced a missing session. */
+  final class SessionNotFoundException extends IllegalArgumentException {
+    public SessionNotFoundException(long sessionId) {
+      super("Auction session " + sessionId + " does not exist.");
     }
   }
 
