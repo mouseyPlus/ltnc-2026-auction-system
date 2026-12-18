@@ -224,7 +224,7 @@ public class AccountController {
     }
     UserProfile original = UserSession.getProfile();
     Path photo = pendingAvatarFile;
-    Image preview = pendingAvatarImage;
+    final Image preview = pendingAvatarImage;
     boolean profileChanged = !Objects.equals(name, original.displayName())
         || !Objects.equals(email, original.email())
         || !Objects.equals(phone, original.phone());

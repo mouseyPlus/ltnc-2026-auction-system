@@ -147,7 +147,9 @@ public class ShoppingCartController {
         return;
       }
     }
-    selectedCountLabel.setText(items.size() + (items.size() == 1 ? " winning lot" : " winning lots"));
+    selectedCountLabel.setText(
+        items.size() + (items.size() == 1 ? " winning lot" : " winning lots")
+    );
     totalAmountLabel.setText(NumberFormat.getIntegerInstance(Locale.US).format(total) + " VND");
   }
 
