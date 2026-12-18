@@ -1,5 +1,6 @@
 package com.auction.network;
 
+import com.auction.database.SessionDAO;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -59,6 +60,8 @@ class MultiClientTest {
   private ItemDAO itemDao;
   private AuctionDAO auctionDao;
   private BidDAO bidDao;
+  private SessionDAO sessionDao;
+  private long sessionId;
 
   private AuctionScheduler scheduler;
   private AuctionServer server;
@@ -91,6 +94,7 @@ class MultiClientTest {
     itemDao = new ItemDAO(provider);
     auctionDao = new AuctionDAO(provider);
     bidDao = new BidDAO(provider);
+    sessionDao = new SessionDAO(provider);
 
     // 3. Seed dữ liệu thật với mật khẩu băm PBKDF2 từ PasswordHasher.hash
     sellerId = seedUser(
@@ -134,6 +138,23 @@ class MultiClientTest {
         Instant.now(),
         true);
     otherOwnerItemId = itemDao.createItem(otherItem);
+
+    Instant now = Instant.now();
+
+    sessionId = sessionDao.createSession(
+        new SessionDAO.AuctionSession(
+            null,
+            "Test Art Session",
+            "Session for broadcast integration test",
+            null,
+            null,
+            "ART",
+            now.plusSeconds(3600),
+            now.plusSeconds(7200),
+            now.plusSeconds(1800),
+            15,
+            "OPEN",
+            now));
 
     // 4. Nối toàn bộ stack thật: Service -> Scheduler -> Gateway -> Server
     AuthenticationService authService = new AuthenticationServiceImpl(userDao);
