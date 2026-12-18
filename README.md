@@ -261,6 +261,45 @@ Server quản lý các kết nối riêng biệt, cho phép nhiều người dù
 
 Để tắt Server, sử dụng `Ctrl + C` tại Terminal chạy Server.
 
+### 6.5. Cấu hình địa chỉ Server (LAN)
+
+Client mặc định kết nối tới `127.0.0.1:8080`. Khi Server chạy trên một máy
+khác trong mạng LAN, chỉ định địa chỉ IP của máy chạy Server qua Maven
+properties (`pom.xml` đã truyền hai properties này vào JVM của client):
+
+```bash
+mvn javafx:run -Dauction.server.host=192.168.1.10
+mvn javafx:run -Dauction.server.host=192.168.1.10 -Dauction.server.port=8080
+```
+
+IP `192.168.1.10` chỉ là ví dụ — thay bằng địa chỉ LAN thực của máy Server.
+Không hardcode IP vào source code.
+
+Hướng dẫn thiết lập hai máy:
+
+1. **Máy A:** khởi động đúng **một** Auction Server (xem mục 6.2). Server lắng
+   nghe trên tất cả các network interface (`new ServerSocket(port)`), nên các
+   máy khác trong LAN kết nối được mà không cần thay đổi code. Máy A cũng có
+   thể chạy thêm một Client kết nối tới `127.0.0.1` như bình thường.
+2. **Máy A:** tìm địa chỉ LAN IPv4:
+   - Windows: `ipconfig` (xem mục *IPv4 Address* của adapter đang dùng).
+   - Linux/macOS: `ip addr` / `ifconfig`.
+3. **Máy A:** mở inbound TCP cổng `8080` trên firewall
+   (Windows Defender Firewall → Inbound Rules → New Rule → Port → TCP 8080 → Allow).
+4. **Máy B:** chạy Client trỏ tới IP LAN của Máy A:
+   ```bash
+   mvn javafx:run -Dauction.server.host=<LAN-IP-của-Máy-A>
+   ```
+
+Lưu ý quan trọng:
+
+- **Không khởi động Server trên Máy B.** Mỗi Server sở hữu database SQLite
+  riêng; hai Server chạy song song là hai hệ thống độc lập, không chia sẻ
+  session, lot hay người dùng. Máy B chỉ cần chạy Client.
+- Khi một máy tạo Auction Session mới, mọi client đang kết nối sẽ nhận sự kiện
+  `SESSION_LIST_UPDATED` và tự tải lại danh sách session mà không cần khởi
+  động lại hay refresh thủ công.
+
 ## 7. Các chức năng hiện có
 
 ### 7.1. Giao diện người dùng

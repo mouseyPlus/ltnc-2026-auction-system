@@ -517,6 +517,69 @@ public class AuctionServiceImplement implements AuctionService {
   }
 
   @Override
+  public boolean addSessionFavorite(long userId, long sessionId) {
+    requireSessionFavoriteDependencies(userId, sessionId);
+    try {
+      sessionDao.findById(sessionId)
+          .filter(SessionDAO.AuctionSession::isPubliclyVisible)
+          .orElseThrow(() -> new SessionNotFoundException(sessionId));
+      return favoriteDao.addSessionFavorite(userId, sessionId);
+    } catch (FavoriteDAO.SessionNotFoundException e) {
+      throw new SessionNotFoundException(sessionId);
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to add session favorite", e);
+    }
+  }
+
+  @Override
+  public boolean removeSessionFavorite(long userId, long sessionId) {
+    requireSessionFavoriteDependencies(userId, sessionId);
+    try {
+      if (sessionDao.findById(sessionId).isEmpty()) {
+        throw new SessionNotFoundException(sessionId);
+      }
+      return favoriteDao.removeSessionFavorite(userId, sessionId);
+    } catch (FavoriteDAO.SessionNotFoundException e) {
+      throw new SessionNotFoundException(sessionId);
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to remove session favorite", e);
+    }
+  }
+
+  @Override
+  public List<SessionFavoriteEntry> listSessionFavorites(long userId) {
+    if (favoriteDao == null) {
+      throw new IllegalStateException("Session favorite persistence is not configured");
+    }
+    if (userId <= 0) {
+      throw new IllegalArgumentException("User ID must be positive");
+    }
+    try {
+      return favoriteDao.findSessionFavoritesByUserId(userId).stream()
+          .filter(favorite -> favorite.session() != null
+              && favorite.session().id() != null
+              && favorite.session().isPubliclyVisible())
+          .map(favorite -> new SessionFavoriteEntry(
+              favorite.session(), favorite.favoritedAtUtc()))
+          .toList();
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to list session favorites", e);
+    }
+  }
+
+  private void requireSessionFavoriteDependencies(long userId, long sessionId) {
+    if (favoriteDao == null) {
+      throw new IllegalStateException("Session favorite persistence is not configured");
+    }
+    if (sessionDao == null) {
+      throw new IllegalStateException("Auction session persistence is not configured");
+    }
+    if (userId <= 0 || sessionId <= 0) {
+      throw new IllegalArgumentException("User and session IDs must be positive");
+    }
+  }
+
+  @Override
   public List<WonLotEntry> listWonLots(long bidderId) {
     if (bidderId <= 0) {
       throw new IllegalArgumentException("Bidder ID must be positive");
@@ -1287,6 +1350,19 @@ public class AuctionServiceImplement implements AuctionService {
       return sessionDao.findAll();
     } catch (SQLException e) {
       throw new IllegalStateException("Failed to load auction sessions", e);
+    }
+  }
+
+  @Override
+  public Long createAuctionSession(SessionDAO.AuctionSession session) {
+    Objects.requireNonNull(session, "session");
+    if (sessionDao == null) {
+      throw new IllegalStateException("SessionDAO is not configured.");
+    }
+    try {
+      return sessionDao.createSession(session);
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to create auction session: " + e.getMessage(), e);
     }
   }
 

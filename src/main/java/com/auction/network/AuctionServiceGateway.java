@@ -3,6 +3,7 @@ package com.auction.network;
 import com.auction.model.ItemDetails;
 import com.auction.model.ListingContact;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import java.util.List;
 
@@ -237,6 +238,35 @@ public interface AuctionServiceGateway {
    * @throws ServiceException if querying sessions fails
    */
   List<AuctionSessionSnapshot> listAuctionSessions() throws ServiceException;
+
+  /**
+   * Creates and persists a new auction session. Admin-only operation.
+   *
+   * @param name session display name
+   * @param description optional session description
+   * @param location optional session-level location
+   * @param viewingTime optional session-level viewing-time information
+   * @param category session category name
+   * @param startTimeUtc scheduled start time in ISO-8601 UTC format
+   * @param endTimeUtc scheduled end time in ISO-8601 UTC format
+   * @param submissionDeadlineUtc lot submission deadline in ISO-8601 UTC format
+   * @param maxLots maximum number of lots allowed in the session, or null for default
+   * @param status session status (e.g. {@code OPEN}, {@code DRAFT})
+   * @return the created auction session snapshot
+   * @throws ServiceException if validation fails or persistence encounters an error
+   */
+  AuctionSessionSnapshot createAuctionSession(
+      String name,
+      String description,
+      String location,
+      String viewingTime,
+      String category,
+      String startTimeUtc,
+      String endTimeUtc,
+      String submissionDeadlineUtc,
+      Integer maxLots,
+      String status)
+      throws ServiceException;
 
   /**
    * Thực hiện đặt giá cho một phiên đấu giá đang diễn ra.
@@ -1407,6 +1437,33 @@ public interface AuctionServiceGateway {
   }
 
   /**
+   * Metadata cần thiết để tải và xác minh Avatar.
+   *
+   * @param mediaId ID của media Avatar
+   * @param sizeBytes kích thước file tính bằng byte
+   * @param contentType MIME type của file
+   * @param sha256 SHA-256 hash của nội dung file
+   */
+  record AvatarMetadata(
+      long mediaId,
+      long sizeBytes,
+      String contentType,
+      String sha256) {
+
+    /**
+     * Converts Avatar metadata into JSON.
+     */
+    public JsonObject toJson() {
+      JsonObject obj = new JsonObject();
+      obj.addProperty("mediaId", mediaId);
+      obj.addProperty("sizeBytes", sizeBytes);
+      obj.addProperty("contentType", contentType);
+      obj.addProperty("sha256", sha256);
+      return obj;
+    }
+  }
+
+  /**
    * Profile snapshot of the currently authenticated user.
    *
    * @param userId authenticated user ID
@@ -1415,6 +1472,7 @@ public interface AuctionServiceGateway {
    * @param email registered email address
    * @param phone registered phone number
    * @param avatarMediaId nullable uploaded avatar media ID
+   * @param avatarMetadata nullable metadata of the user's Avatar
    * @param roles list of roles assigned to the user
    */
   record UserProfile(
@@ -1424,9 +1482,36 @@ public interface AuctionServiceGateway {
       String email,
       String phone,
       Long avatarMediaId,
+      AvatarMetadata avatarMetadata,
       List<String> roles) {
 
-    /** Retains source compatibility for profile snapshots created before avatar support. */
+    /**
+     * Retains source compatibility with existing code using the previous
+     * constructor that includes avatarMediaId.
+     */
+    public UserProfile(
+        long userId,
+        String username,
+        String displayName,
+        String email,
+        String phone,
+        Long avatarMediaId,
+        List<String> roles) {
+      this(
+          userId,
+          username,
+          displayName,
+          email,
+          phone,
+          avatarMediaId,
+          null,
+          roles);
+    }
+
+    /**
+     * Retains source compatibility with profile snapshots created
+     * before avatar support.
+     */
     public UserProfile(
         long userId,
         String username,
@@ -1434,7 +1519,15 @@ public interface AuctionServiceGateway {
         String email,
         String phone,
         List<String> roles) {
-      this(userId, username, displayName, email, phone, null, roles);
+      this(
+          userId,
+          username,
+          displayName,
+          email,
+          phone,
+          null,
+          null,
+          roles);
     }
 
     /** Normalizes the roles list to an unmodifiable copy. */
@@ -1443,9 +1536,7 @@ public interface AuctionServiceGateway {
     }
 
     /**
-     * Converts this profile into a JSON payload for {@code USER_PROFILE}.
-     *
-     * @return JSON representation of the profile, including a nullable avatar media ID
+     * Converts this profile into a JSON payload for USER_PROFILE.
      */
     public JsonObject toJson() {
       JsonObject obj = new JsonObject();
@@ -1455,6 +1546,10 @@ public interface AuctionServiceGateway {
       obj.addProperty("email", email);
       obj.addProperty("phone", phone);
       obj.addProperty("avatarMediaId", avatarMediaId);
+      obj.add(
+          "avatarMetadata",
+          avatarMetadata == null ? JsonNull.INSTANCE : avatarMetadata.toJson());
+
       JsonArray rolesArray = new JsonArray();
       for (String role : roles) {
         if (role != null && !role.isBlank()) {

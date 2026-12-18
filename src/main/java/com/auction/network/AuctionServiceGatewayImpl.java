@@ -765,6 +765,82 @@ public class AuctionServiceGatewayImpl
   }
 
   @Override
+  public AuctionSessionSnapshot createAuctionSession(
+      String name,
+      String description,
+      String location,
+      String viewingTime,
+      String category,
+      String startTimeUtc,
+      String endTimeUtc,
+      String submissionDeadlineUtc,
+      Integer maxLots,
+      String status)
+      throws ServiceException {
+
+    if (name == null || name.isBlank()) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Session name must not be blank.");
+    }
+    if (category == null || category.isBlank()) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Session category must not be blank.");
+    }
+
+    Instant startTime;
+    Instant endTime;
+    Instant submissionDeadline;
+    try {
+      startTime = Instant.parse(startTimeUtc);
+      endTime = Instant.parse(endTimeUtc);
+      submissionDeadline = Instant.parse(submissionDeadlineUtc);
+    } catch (NullPointerException | DateTimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "Timestamps must be valid ISO-8601 UTC values.");
+    }
+
+    if (!endTime.isAfter(startTime)) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "endTimeUtc must be after startTimeUtc");
+    }
+
+    SessionDAO.AuctionSession session = new SessionDAO.AuctionSession(
+        null,
+        name.trim(),
+        normalizeOptional(description),
+        normalizeOptional(location),
+        normalizeOptional(viewingTime),
+        category.trim(),
+        startTime,
+        endTime,
+        submissionDeadline,
+        maxLots,
+        status,
+        Instant.now());
+
+    Long createdId = auctionService.createAuctionSession(session);
+    if (createdId == null) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Session creation returned no ID.");
+    }
+
+    return new AuctionSessionSnapshot(
+        createdId,
+        name.trim(),
+        normalizeOptional(description),
+        normalizeOptional(location),
+        normalizeOptional(viewingTime),
+        category.trim(),
+        startTime.toString(),
+        endTime.toString(),
+        submissionDeadline.toString(),
+        maxLots == null ? 15 : maxLots,
+        0,
+        status);
+  }
+
+  @Override
   public UserProfile getCurrentUserProfile(long userId) throws ServiceException {
     if (userId <= 0) {
       throw new ServiceException(
@@ -1094,23 +1170,62 @@ public class AuctionServiceGatewayImpl
     return mediaStorageService;
   }
 
-  private static UserProfile toUserProfile(User user) {
+  /**
+   * Converts a User entity into a profile snapshot, including Avatar metadata
+   * when the user has uploaded an Avatar.
+   *
+   * @param user user entity loaded from AuthenticationService
+   * @return profile snapshot with Avatar metadata
+   * @throws ServiceException if Avatar metadata cannot be retrieved safely
+   */
+  private UserProfile toUserProfile(User user) throws ServiceException {
     String displayName = (user.getDisplayName() != null && !user.getDisplayName().isBlank())
         ? user.getDisplayName()
         : user.getUsername();
+
     List<String> roles = (user.getRoles() == null)
         ? List.of()
         : user.getRoles().stream()
         .map(Role::name)
         .sorted()
         .toList();
+
+    Long avatarMediaId = user.getAvatarMediaId();
+    AvatarMetadata avatarMetadata = null;
+
+    if (avatarMediaId != null) {
+      MediaStorageService storage = requireMediaStorageService();
+
+      try {
+        MediaStorageService.ReadyMediaMetadata metadata =
+            storage.getOwnedReadyMediaMetadata(user.getId(), avatarMediaId);
+
+        avatarMetadata = new AvatarMetadata(
+            metadata.mediaId(),
+            metadata.sizeBytes(),
+            metadata.contentType(),
+            metadata.sha256());
+
+      } catch (SecurityException forbidden) {
+        throw new ServiceException(
+            AuctionMessage.ERR_FORBIDDEN,
+            "Avatar does not belong to the authenticated user.");
+
+      } catch (SQLException | RuntimeException failure) {
+        throw new ServiceException(
+            AuctionMessage.ERR_INTERNAL_ERROR,
+            "Avatar metadata could not be retrieved.");
+      }
+    }
+
     return new UserProfile(
         user.getId(),
         user.getUsername(),
         displayName,
         user.getEmail(),
         user.getPhone(),
-        user.getAvatarMediaId(),
+        avatarMediaId,
+        avatarMetadata,
         roles);
   }
 

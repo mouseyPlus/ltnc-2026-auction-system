@@ -41,6 +41,7 @@ class SchemaTest {
                     "MEDIA_UPLOAD_CHUNKS",
                     "ITEM_MEDIA",
                     "USER_FAVORITES",
+                    "USER_SESSION_FAVORITES",
                     "LISTING_SUBMISSIONS",
                     "ITEM_DETAILS",
                     "LISTING_CONTACTS"),
@@ -203,6 +204,29 @@ class SchemaTest {
             }
             assertEquals(
                 Set.of("owner_name", "owner_email", "owner_phone"), ownerColumns);
+        }
+    }
+
+    @Test
+    void auctionSessionLocationAndViewingTimeAreNullableTextColumns() throws Exception {
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+            executeSchema(connection);
+
+            Set<String> sessionColumns = new HashSet<>();
+            try (Statement statement = connection.createStatement();
+                 ResultSet resultSet =
+                     statement.executeQuery("PRAGMA table_info(AUCTION_SESSIONS)")) {
+                while (resultSet.next()) {
+                    String name = resultSet.getString("name");
+                    if ("location".equals(name) || "viewing_time".equals(name)) {
+                        sessionColumns.add(name);
+                        assertEquals("TEXT", resultSet.getString("type"));
+                        assertEquals(0, resultSet.getInt("notnull"));
+                        assertNull(resultSet.getString("dflt_value"));
+                    }
+                }
+            }
+            assertEquals(Set.of("location", "viewing_time"), sessionColumns);
         }
     }
 

@@ -20,8 +20,11 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -39,11 +42,20 @@ public class AuctionClient implements AutoCloseable {
   private final AtomicLong requestCounter = new AtomicLong(0);
   private final Map<String, CompletableFuture<AuctionMessage>> pendingRequests
       = new ConcurrentHashMap<>();
+  private final Map<MessageType, Set<Consumer<AuctionMessage>>> eventListeners
+      = new ConcurrentHashMap<>();
+  private final Set<Consumer<AuctionMessage>> wildcardListeners
+      = new CopyOnWriteArraySet<>();
+  private final Map<Long, Set<Consumer<AuctionMessage>>> sessionItemListeners
+      = new ConcurrentHashMap<>();
+  /** Tuần tự hóa cặp quyết định + gửi SUBSCRIBE/UNSUBSCRIBE để tránh mất thứ tự. */
+  private final Object sessionSubscriptionLock = new Object();
   private final AtomicBoolean closed = new AtomicBoolean(false);
 
   private volatile Socket socket;
   private ConnectionWriter writer;
-  private Consumer<AuctionMessage> messageListener;
+  private final CopyOnWriteArrayList<Consumer<AuctionMessage>> messageListeners =
+      new CopyOnWriteArrayList<>();
   private Thread readerThread;
 
   /**
@@ -51,19 +63,61 @@ public class AuctionClient implements AutoCloseable {
    *
    * @param host địa chỉ máy chủ
    * @param port cổng kết nối của máy chủ
-   * @param messageListener hàm xử lý mỗi khi nhận được tin nhắn từ server (có thể là {@code null})
    * @throws IOException nếu không thể kết nối tới máy chủ
+   */
+  public void connect(String host, int port) throws IOException {
+    connect(host, port, null);
+  }
+
+  /**
+   * Mở kết nối TCP tới server đấu giá và khởi chạy luồng đọc tin nhắn nền.
+   *
+   * @param host địa chỉ máy chủ
+   * @param port cổng kết nối của máy chủ
+   * @param messageListener hàm xử lý mỗi tin nhắn từ server (có thể {@code null})
+   * @throws IOException nếu không thể kết nối hoặc client đã đóng/đã kết nối
    */
   public void connect(
       String host, int port, Consumer<AuctionMessage> messageListener) throws IOException {
     Objects.requireNonNull(host, "host must be non-null.");
-    this.messageListener = messageListener;
+
+    if (closed.get()) {
+      throw new IOException("Client has already been closed.");
+    }
+    if (socket != null) {
+      throw new IllegalStateException("Client is already connected.");
+    }
+    if (messageListener != null) {
+      wildcardListeners.add(messageListener);
+    }
+
     this.socket = new Socket(host, port);
     this.writer = new ConnectionWriter(socket.getOutputStream(), codec);
 
     this.readerThread = new Thread(this::readerLoop, "auction-client-reader");
     this.readerThread.setDaemon(true);
     this.readerThread.start();
+  }
+
+  /**
+   * Registers a listener for messages received from the server.
+   *
+   * @param listener callback that handles an incoming message
+   */
+  public void addMessageListener(Consumer<AuctionMessage> listener) {
+    Objects.requireNonNull(listener, "listener must be non-null.");
+    messageListeners.addIfAbsent(listener);
+  }
+
+  /**
+   * Removes a previously registered message listener.
+   *
+   * @param listener callback to remove
+   */
+  public void removeMessageListener(Consumer<AuctionMessage> listener) {
+    if (listener != null) {
+      messageListeners.remove(listener);
+    }
   }
 
   /**
@@ -86,6 +140,167 @@ public class AuctionClient implements AutoCloseable {
    */
   public String nextRequestId() {
     return "req-" + requestCounter.incrementAndGet();
+  }
+
+  /**
+   * Đăng ký listener nhận sự kiện broadcast từ server theo loại bản tin.
+   * Một listener có thể được đăng ký cho nhiều loại tin nhắn.
+   *
+   * @param type     loại bản tin sự kiện cần theo dõi
+   * @param listener hàm xử lý khi nhận được sự kiện
+   */
+  public void addEventListener(MessageType type, Consumer<AuctionMessage> listener) {
+    Objects.requireNonNull(type, "type");
+    Objects.requireNonNull(listener, "listener");
+    eventListeners.computeIfAbsent(type, ignored -> new CopyOnWriteArraySet<>()).add(listener);
+  }
+
+  /**
+   * Gỡ bỏ một listener đã đăng ký cho loại bản tin sự kiện.
+   *
+   * @param type     loại bản tin sự kiện
+   * @param listener listener cần gỡ bỏ
+   */
+  public void removeEventListener(MessageType type, Consumer<AuctionMessage> listener) {
+    if (type == null || listener == null) {
+      return;
+    }
+    // compute() nguyên tử: không có khoảng hở giữa kiểm tra rỗng và xóa khỏi map,
+    // tránh tình trạng một listener mới đăng ký bị tách rời khỏi map.
+    eventListeners.compute(type, (ignored, listeners) -> {
+      if (listeners == null) {
+        return null;
+      }
+      listeners.remove(listener);
+      return listeners.isEmpty() ? null : listeners;
+    });
+  }
+
+  /**
+   * Gỡ toàn bộ listener đăng ký cho một loại bản tin.
+   *
+   * @param type loại bản tin sự kiện
+   */
+  public void removeEventListeners(MessageType type) {
+    if (type == null) {
+      return;
+    }
+    eventListeners.remove(type);
+  }
+
+  /**
+   * Đăng ký một listener nhận bản tin {@code ITEM_LIST_UPDATED} của một đợt đấu giá.
+   * Lần đăng ký đầu tiên cho {@code sessionId} sẽ gửi yêu cầu {@code SUBSCRIBE_SESSION}
+   * tới server; các listener tiếp theo trên cùng đợt tái sử dụng đăng ký hiện có.
+   * Listener bị lỗi không ảnh hưởng listener khác; các đợt khác không nhận sự kiện
+   * của đợt này.
+   *
+   * @param sessionId mã đợt đấu giá cần theo dõi
+   * @param listener hàm xử lý khi nhận sự kiện cập nhật danh sách lot
+   * @throws IOException nếu gửi yêu cầu đăng ký thất bại
+   * @throws InterruptedException nếu luồng chờ bị gián đoạn
+   * @throws ExecutionException nếu kết nối đóng trước khi nhận phản hồi
+   * @throws TimeoutException nếu server không phản hồi kịp thời
+   */
+  public void addSessionItemListener(long sessionId, Consumer<AuctionMessage> listener)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    Objects.requireNonNull(sessionId, "sessionId");
+    Objects.requireNonNull(listener, "listener");
+
+    boolean[] needsSubscribe = {false};
+    synchronized (sessionSubscriptionLock) {
+      sessionItemListeners.compute(sessionId, (ignored, listeners) -> {
+        if (listeners == null) {
+          needsSubscribe[0] = true;
+          Set<Consumer<AuctionMessage>> created = new CopyOnWriteArraySet<>();
+          created.add(listener);
+          return created;
+        }
+        listeners.add(listener);
+        return listeners;
+      });
+
+      if (needsSubscribe[0]) {
+        try {
+          sendSubscribeSession(sessionId);
+        } catch (IOException | InterruptedException
+            | ExecutionException | TimeoutException | RuntimeException e) {
+          // Đăng ký server thất bại: gỡ listener vừa thêm để trạng thái khớp server.
+          sessionItemListeners.compute(sessionId, (ignored, listeners) -> {
+            if (listeners == null) {
+              return null;
+            }
+            listeners.remove(listener);
+            return listeners.isEmpty() ? null : listeners;
+          });
+          throw e;
+        }
+      }
+    }
+  }
+
+  /**
+   * Gỡ một listener khỏi đợt đấu giá. Khi listener cục bộ cuối cùng của đợt được gỡ,
+   * client gửi {@code UNSUBSCRIBE_SESSION} tới server để ngừng nhận cập nhật.
+   * Nếu vẫn còn listener khác cùng theo dõi đợt, đăng ký server được giữ nguyên.
+   *
+   * @param sessionId mã đợt đấu giá
+   * @param listener listener cần gỡ bỏ
+   */
+  public void removeSessionItemListener(long sessionId, Consumer<AuctionMessage> listener) {
+    if (listener == null) {
+      return;
+    }
+
+    boolean[] shouldUnsubscribe = {false};
+    synchronized (sessionSubscriptionLock) {
+      sessionItemListeners.compute(sessionId, (ignored, listeners) -> {
+        if (listeners == null) {
+          return null;
+        }
+        listeners.remove(listener);
+        if (listeners.isEmpty()) {
+          shouldUnsubscribe[0] = true;
+          return null;
+        }
+        return listeners;
+      });
+
+      if (shouldUnsubscribe[0]) {
+        try {
+          sendUnsubscribeSession(sessionId);
+        } catch (IOException | InterruptedException
+            | ExecutionException | TimeoutException | RuntimeException _) {
+          // Gỡ đăng ký tốt nhất: server tự dọn đăng ký khi kết nối đóng.
+        }
+      }
+    }
+  }
+
+  private void sendSubscribeSession(long sessionId)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    AuctionMessage response = sendAndAwait(
+        AuctionMessage.subscribeSession(nextRequestId(), sessionId),
+        AUCTION_ACTION_TIMEOUT_SECONDS,
+        TimeUnit.SECONDS);
+
+    if (response.getType() != MessageType.SUBSCRIBE_SESSION) {
+      throw new IOException("SUBSCRIBE_SESSION failed: "
+          + response.getPayload());
+    }
+  }
+
+  private void sendUnsubscribeSession(long sessionId)
+      throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    AuctionMessage response = sendAndAwait(
+        AuctionMessage.unsubscribeSession(nextRequestId(), sessionId),
+        AUCTION_ACTION_TIMEOUT_SECONDS,
+        TimeUnit.SECONDS);
+
+    if (response.getType() != MessageType.UNSUBSCRIBE_SESSION) {
+      throw new IOException("UNSUBSCRIBE_SESSION failed: "
+          + response.getPayload());
+    }
   }
 
   /**
@@ -1326,6 +1541,38 @@ public class AuctionClient implements AutoCloseable {
     }
   }
 
+  /**
+   * Phát sự kiện {@code ITEM_LIST_UPDATED} tới các listener của đúng đợt đấu giá
+   * trong payload. Một listener bị lỗi không làm gián đoạn các listener khác.
+   *
+   * @param message bản tin sự kiện chứa {@code sessionId}
+   */
+  private void dispatchSessionItemListeners(AuctionMessage message) {
+    Long sessionId = null;
+    try {
+      if (message.getPayload().has("sessionId")) {
+        sessionId = message.getPayload().get("sessionId").getAsLong();
+      }
+    } catch (RuntimeException _) {
+      sessionId = null;
+    }
+    if (sessionId == null) {
+      return;
+    }
+
+    Set<Consumer<AuctionMessage>> listeners = sessionItemListeners.get(sessionId);
+    if (listeners == null || listeners.isEmpty()) {
+      return;
+    }
+    for (Consumer<AuctionMessage> listener : listeners) {
+      try {
+        listener.accept(message);
+      } catch (Exception _) {
+        // Bỏ qua lỗi từ callback để không làm dừng luồng đọc
+      }
+    }
+  }
+
   private void readerLoop() {
     try (InputStream in = new BufferedInputStream(socket.getInputStream())) {
       while (!closed.get()) {
@@ -1335,7 +1582,6 @@ public class AuctionClient implements AutoCloseable {
         } catch (MessageCodec.ProtocolException e) {
           continue;
         }
-
         if (message == null) {
           break;
         }
@@ -1348,13 +1594,41 @@ public class AuctionClient implements AutoCloseable {
           }
         }
 
-        Consumer<AuctionMessage> listener = this.messageListener;
-        if (listener != null) {
+        // Phát sự kiện đến tất cả listener đăng ký cho loại bản tin này.
+        // Một listener bị lỗi không làm gián đoạn các listener khác.
+        Set<Consumer<AuctionMessage>> listeners = eventListeners.get(message.getType());
+        if (listeners != null && !listeners.isEmpty()) {
+          for (Consumer<AuctionMessage> listener : listeners) {
+            try {
+              listener.accept(message);
+            } catch (Exception _) {
+              // Bỏ qua lỗi từ callback để không làm dừng luồng đọc
+              // và không chặn các listener khác nhận sự kiện.
+            }
+          }
+        }
+
+        // Listener kiểu wildcard (nhiều bản tin) luôn nhận mọi bản tin.
+        for (Consumer<AuctionMessage> listener : wildcardListeners) {
           try {
             listener.accept(message);
           } catch (Exception _) {
-            // Bỏ qua lỗi từ callback phía ngoài để không làm dừng luồng đọc
+            // Bỏ qua lỗi từ callback để không làm dừng luồng đọc
           }
+        }
+
+        // Listener tổng quát đăng ký qua addMessageListener.
+        for (Consumer<AuctionMessage> listener : messageListeners) {
+          try {
+            listener.accept(message);
+          } catch (Exception _) {
+            // Ignore callback failures so the reader thread can continue.
+          }
+        }
+
+        // Sự kiện cập nhật lot theo đợt: chỉ phát cho các listener của đúng đợt đó.
+        if (message.getType() == MessageType.ITEM_LIST_UPDATED) {
+          dispatchSessionItemListeners(message);
         }
       }
     } catch (IOException _) {
@@ -1376,6 +1650,9 @@ public class AuctionClient implements AutoCloseable {
       future.completeExceptionally(closeEx);
     }
     pendingRequests.clear();
+    eventListeners.clear();
+    sessionItemListeners.clear();
+    messageListeners.clear();
 
     if (writer != null) {
       try {

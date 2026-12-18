@@ -10,6 +10,7 @@ import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Socket;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
@@ -17,8 +18,11 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Bộ xử lý vòng đời kết nối TCP cho một client, chịu trách nhiệm đọc yêu cầu,
- * điều phối tới tầng dịch vụ và gửi phản hồi hoặc sự kiện đấu giá realtime.
+ * Handles the lifecycle of a TCP client connection.
+ *
+ * <p>This class reads incoming messages, dispatches requests to the service
+ * gateway, manages client subscriptions, and sends responses or real-time
+ * auction events.</p>
  */
 public class ClientHandler implements Runnable, AutoCloseable {
   private final Socket socket;
@@ -32,13 +36,13 @@ public class ClientHandler implements Runnable, AutoCloseable {
   private volatile boolean running = true;
 
   /**
-   * Khởi tạo bộ xử lý cho một kết nối socket mới từ client.
+   * Creates a handler for a newly accepted client socket.
    *
-   * @param socket kết nối TCP của client
-   * @param server máy chủ đấu giá quản lý kết nối và đăng ký phòng
-   * @param gateway cổng giao tiếp với tầng nghiệp vụ đấu giá
-   * @param codec bộ mã hóa và giải mã khung bản tin giao thức
-   * @throws IOException nếu không thể lấy luồng ghi từ socket
+   * @param socket the client's TCP socket
+   * @param server the auction server managing client connections and subscriptions
+   * @param gateway the gateway used to access auction business services
+   * @param codec the protocol message encoder and decoder
+   * @throws IOException if the socket output stream cannot be opened
    */
   public ClientHandler(
       Socket socket,
@@ -54,6 +58,11 @@ public class ClientHandler implements Runnable, AutoCloseable {
     this.session = new ClientSession(UUID.randomUUID().toString());
   }
 
+  /**
+   * Returns the connection session associated with this client.
+   *
+   * @return the client's connection session
+   */
   public ClientSession getSession() {
     return session;
   }
@@ -122,6 +131,14 @@ public class ClientHandler implements Runnable, AutoCloseable {
       }
       if (type == MessageType.LIST_AUCTION_SESSIONS) {
         handleListAuctionSessions(requestId);
+        return;
+      }
+      if (type == MessageType.LIST_AUCTION_ITEMS) {
+        handleListAuctionItems(requestId, payload);
+        return;
+      }
+      if (type == MessageType.LEAVE_AUCTION_SESSION) {
+        handleLeaveAuctionSession(requestId, payload);
         return;
       }
       if (type == MessageType.GET_PUBLIC_LOT_DETAIL) {
@@ -214,6 +231,15 @@ public class ClientHandler implements Runnable, AutoCloseable {
         case LEAVE_AUCTION:
           handleLeaveAuction(requestId, payload);
           break;
+        case SUBSCRIBE_SESSION:
+          handleSubscribeSession(requestId, payload);
+          break;
+        case UNSUBSCRIBE_SESSION:
+          handleUnsubscribeSession(requestId, payload);
+          break;
+        case CREATE_AUCTION_SESSION:
+          handleCreateAuctionSession(requestId, payload);
+          break;
         case PLACE_BID:
           handlePlaceBid(requestId, payload);
           break;
@@ -233,6 +259,86 @@ public class ClientHandler implements Runnable, AutoCloseable {
           requestId,
           AuctionMessage.ERR_INTERNAL_ERROR,
           "Internal server error."));
+    }
+  }
+
+  /**
+   * Notifies all connected clients that an auction session has been updated.
+   *
+   * <p>The notification is only sent when the auction belongs to a session.
+   * Clients can use this event to refresh the auction session list.</p>
+   *
+   * @param sessionId the ID of the affected auction session
+   */
+  private void broadcastAuctionSessionListUpdated(Long sessionId) {
+    if (sessionId == null) {
+      return;
+    }
+
+    JsonObject eventPayload = new JsonObject();
+    eventPayload.addProperty("sessionId", sessionId);
+
+    server.broadcastSessions(AuctionMessage.event(
+        MessageType.SESSION_LIST_UPDATED, eventPayload));
+  }
+
+  /**
+   * Notifies clients viewing the specified auction session that its item list
+   * has changed.
+   *
+   * <p>The method reloads the latest auction list and broadcasts the refreshed
+   * session-specific item list only to clients subscribed to that session.
+   * A notification failure does not undo a listing that has already been
+   * created successfully.</p>
+   *
+   * @param sessionId the ID of the auction session whose item list changed
+   */
+  private void broadcastAuctionSessionItemsChanged(long sessionId) {
+    try {
+      JsonObject payload = buildAuctionItemListPayload(sessionId);
+
+      server.broadcastItems(
+          sessionId,
+          AuctionMessage.event(
+              MessageType.ITEM_LIST_UPDATED,
+              payload));
+
+    } catch (AuctionServiceGateway.ServiceException e) {
+      // The listing has already been created successfully.
+      // Skip this notification if the updated item list cannot be retrieved.
+    }
+  }
+
+  /**
+   * Removes this client from an auction session's item-list subscriptions.
+   *
+   * @param requestId the ID of the incoming request
+   * @param payload the request payload containing the session ID
+   * @throws MessageCodec.ProtocolException if the session ID is missing,
+   *         invalid, or not a positive integer
+   */
+  private void handleLeaveAuctionSession(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException {
+    long sessionId = requireLong(payload, "sessionId");
+
+    if (sessionId <= 0) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "sessionId must be a positive integer.");
+    }
+
+    synchronized (subscriptionLock) {
+      session.removeSessionSubscription(sessionId);
+      server.unsubscribeSession(sessionId, this);
+
+      JsonObject responsePayload = new JsonObject();
+      responsePayload.addProperty("left", true);
+      responsePayload.addProperty("sessionId", sessionId);
+
+      sendSafe(AuctionMessage.response(
+          MessageType.LEAVE_AUCTION_SESSION_RESULT,
+          requestId,
+          responsePayload));
     }
   }
 
@@ -267,7 +373,6 @@ public class ClientHandler implements Runnable, AutoCloseable {
     AuctionServiceGateway.AuthResult result = gateway.authenticate(username, password);
 
     if (result.isAuthenticated()) {
-      System.out.println("[AUTH DEBUG] role = " + result.getRole());
       session.authenticate(result.getUserId(), result.getRole(), result.getDisplayName());
     }
 
@@ -464,7 +569,7 @@ public class ClientHandler implements Runnable, AutoCloseable {
     sendSafe(AuctionMessage.error(
         requestId,
         AuctionMessage.ERR_FORBIDDEN,
-        "Only SELLER, or BIDDER can upload media."));
+        "Only SELLER, BIDDER, or ADMIN can upload media."));
     return false;
   }
 
@@ -575,7 +680,13 @@ public class ClientHandler implements Runnable, AutoCloseable {
         startingPrice,
         startTimeUtc,
         endTimeUtc);
+
     sendSafe(AuctionMessage.response(MessageType.AUCTION_CREATED, requestId, snapshot.toJson()));
+
+    if (sessionId != null) {
+      broadcastAuctionSessionItemsChanged(sessionId);
+    }
+    broadcastAuctionSessionListUpdated(sessionId);
   }
 
   private void handleCreateListing(String requestId, JsonObject payload)
@@ -618,8 +729,14 @@ public class ClientHandler implements Runnable, AutoCloseable {
         sessionId,
         details,
         contact);
+
     sendSafe(AuctionMessage.response(
         MessageType.LISTING_CREATED, requestId, listing.toJson()));
+
+    if (sessionId != null) {
+      broadcastAuctionSessionItemsChanged(sessionId);
+    }
+    broadcastAuctionSessionListUpdated(sessionId);
   }
 
   private void handleGetAuction(String requestId, JsonObject payload)
@@ -816,6 +933,66 @@ public class ClientHandler implements Runnable, AutoCloseable {
         MessageType.AUCTION_SESSION_LIST, requestId, responsePayload));
   }
 
+  /**
+   * Lấy danh sách item thuộc một Auction Session và đăng ký nhận cập nhật realtime.
+   */
+  private void handleListAuctionItems(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+
+    long sessionId = requireLong(payload, "sessionId");
+
+    if (sessionId <= 0) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "sessionId must be a positive integer.");
+    }
+
+    synchronized (subscriptionLock) {
+      // Đăng ký trước khi lấy dữ liệu để tránh bỏ lỡ cập nhật trong lúc truy vấn.
+      session.addSessionSubscription(sessionId);
+      server.subscribeSession(sessionId, this);
+
+      try {
+        JsonObject responsePayload = buildAuctionItemListPayload(sessionId);
+
+        sendSafe(AuctionMessage.response(
+            MessageType.AUCTION_ITEM_LIST,
+            requestId,
+            responsePayload));
+
+      } catch (AuctionServiceGateway.ServiceException | RuntimeException e) {
+        session.removeSessionSubscription(sessionId);
+        server.unsubscribeSession(sessionId, this);
+        throw e;
+      }
+    }
+  }
+
+  /**
+   * Tạo payload danh sách item thuộc một Auction Session.
+   */
+  private JsonObject buildAuctionItemListPayload(long sessionId)
+      throws AuctionServiceGateway.ServiceException {
+
+    List<AuctionServiceGateway.AuctionListItem> auctions = gateway.listAuctions();
+
+    JsonArray itemsArray = new JsonArray();
+
+    if (auctions != null) {
+      for (AuctionServiceGateway.AuctionListItem item : auctions) {
+        if (item.getSessionId() != null && item.getSessionId() == sessionId) {
+          itemsArray.add(item.toJson());
+        }
+      }
+    }
+
+    JsonObject payload = new JsonObject();
+    payload.addProperty("sessionId", sessionId);
+    payload.add("items", itemsArray);
+
+    return payload;
+  }
+
   private void handleJoinAuction(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
     long auctionId = requireLong(payload, "auctionId");
@@ -857,6 +1034,90 @@ public class ClientHandler implements Runnable, AutoCloseable {
     responsePayload.addProperty("auctionId", auctionId);
 
     sendSafe(AuctionMessage.response(MessageType.LEAVE_RESULT, requestId, responsePayload));
+  }
+
+  private void handleSubscribeSession(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException {
+    long sessionId = requireLong(payload, "sessionId");
+
+    server.subscribeSession(sessionId, this);
+
+    JsonObject responsePayload = new JsonObject();
+    responsePayload.addProperty("subscribed", true);
+    responsePayload.addProperty("sessionId", sessionId);
+
+    sendSafe(AuctionMessage.response(
+        MessageType.SUBSCRIBE_SESSION, requestId, responsePayload));
+  }
+
+  private void handleUnsubscribeSession(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException {
+    long sessionId = requireLong(payload, "sessionId");
+
+    server.unsubscribeSession(sessionId, this);
+
+    JsonObject responsePayload = new JsonObject();
+    responsePayload.addProperty("unsubscribed", true);
+    responsePayload.addProperty("sessionId", sessionId);
+
+    sendSafe(AuctionMessage.response(
+        MessageType.UNSUBSCRIBE_SESSION, requestId, responsePayload));
+  }
+
+  private void handleCreateAuctionSession(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    // Chỉ ADMIN được tạo đợt đấu giá (session)
+    String role = session.getRole();
+    if (!"ADMIN".equalsIgnoreCase(role)) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_FORBIDDEN,
+          "Only ADMIN can create auction sessions."));
+      return;
+    }
+
+    String name = requireNonBlankString(payload, "name");
+    String description = optionalString(payload, "description");
+    String location = optionalString(payload, "location");
+    String viewingTime = optionalString(payload, "viewingTime");
+    String category = requireNonBlankString(payload, "category");
+    String startTimeUtc = requireNonBlankString(payload, "startTimeUtc");
+    String endTimeUtc = requireNonBlankString(payload, "endTimeUtc");
+    String submissionDeadlineUtc = requireNonBlankString(payload, "submissionDeadlineUtc");
+    Integer maxLots = null;
+    if (payload.has("maxLots") && !payload.get("maxLots").isJsonNull()) {
+      maxLots = (int) requireLong(payload, "maxLots");
+    }
+    String status = requireNonBlankString(payload, "status");
+
+    AuctionServiceGateway.AuctionSessionSnapshot snapshot = gateway.createAuctionSession(
+        name,
+        description,
+        location,
+        viewingTime,
+        category,
+        startTimeUtc,
+        endTimeUtc,
+        submissionDeadlineUtc,
+        maxLots,
+        status);
+
+    // Chỉ broadcast sau khi persisted thành công
+    server.broadcastSessionListUpdated(
+        AuctionMessage.sessionListUpdated());
+
+    sendSafe(AuctionMessage.response(
+        MessageType.AUCTION_SESSION_CREATED, requestId,
+        createSessionCreatedPayload(snapshot)));
+  }
+
+  private JsonObject createSessionCreatedPayload(
+      AuctionServiceGateway.AuctionSessionSnapshot snapshot) {
+    JsonObject payload = new JsonObject();
+    payload.addProperty("sessionId", snapshot.sessionId());
+    payload.addProperty("name", snapshot.name());
+    payload.addProperty("status", snapshot.status());
+    return payload;
   }
 
   private void handlePlaceBid(String requestId, JsonObject payload)
@@ -1071,6 +1332,11 @@ public class ClientHandler implements Runnable, AutoCloseable {
     for (Long auctionId : session.getSubscribedAuctionIds()) {
       server.unsubscribe(auctionId, this);
     }
+    for (Long sessionId : session.getSubscribedAuctionSessionIds()) {
+      server.unsubscribeSession(sessionId, this);
+    }
+
+    session.clearSessionSubscriptions();
     session.clearSubscriptions();
     server.unregisterHandler(this);
 
@@ -1079,7 +1345,6 @@ public class ClientHandler implements Runnable, AutoCloseable {
     } catch (IOException _) {
       // Bỏ qua lỗi khi đóng luồng ghi trong quá trình dọn dẹp kết nối
     }
-
     try {
       socket.close();
     } catch (IOException _) {

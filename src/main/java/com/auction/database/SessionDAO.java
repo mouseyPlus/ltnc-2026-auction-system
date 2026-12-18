@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -294,11 +295,13 @@ public class SessionDAO {
   /**
    * Converts the current result set row into an auction session record.
    *
+   * <p>Package-private so favorite queries can reuse the exact session mapping.</p>
+   *
    * @param resultSet result set positioned at the row to convert
    * @return auction session represented by the current row
    * @throws SQLException if a column cannot be read
    */
-  private static AuctionSession mapSession(ResultSet resultSet)
+  static AuctionSession mapSession(ResultSet resultSet)
       throws SQLException {
     return new AuctionSession(
         resultSet.getLong("session_id"),
@@ -442,6 +445,28 @@ public class SessionDAO {
           null,
           status,
           createdAtUtc);
+    }
+
+    /**
+     * Returns whether the session is visible to buyers.
+     *
+     * <p>Public visibility is an explicit allow-list of buyer-facing lifecycle
+     * statuses: {@code OPEN}, {@code CLOSED}, {@code COMPLETED}, and
+     * {@code CANCELED}. {@code DRAFT} sessions stay private, as do sessions with
+     * a missing or unrecognized status. Visibility is independent of the
+     * submission deadline and of seller submission eligibility.</p>
+     *
+     * @return true if the session may be displayed publicly
+     */
+    public boolean isPubliclyVisible() {
+      if (status == null) {
+        return false;
+      }
+      return switch (status.trim().toUpperCase(Locale.ENGLISH)) {
+        case "OPEN", "CLOSED", "COMPLETED", "CANCELED" -> true;
+        case "DRAFT" -> false;
+        default -> false;
+      };
     }
   }
 }
