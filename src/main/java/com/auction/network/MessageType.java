@@ -36,9 +36,15 @@ public enum MessageType {
   CREATE_AUCTION_SESSION,       // admin tạo đợt đấu giá (session)
   GET_AUCTION,                  // xem thông tin phiên đấu giá
   LIST_AUCTIONS,                // yêu cầu danh sách đấu giá
+<<<<<<< HEAD
   LIST_AUCTION_SESSIONS,        // yêu cầu danh sách đợt đấu giá (Auction Session)
   SUBSCRIBE_SESSION,            // đăng ký nhận cập nhật vật phẩm của một đợt đấu giá
   UNSUBSCRIBE_SESSION,          // hủy đăng ký cập nhật vật phẩm của một đợt đấu giá
+=======
+  LIST_AUCTION_SESSIONS,        // yêu cầu danh sách đợt đấu giá (Auction Session).
+  LIST_AUCTION_ITEMS,           // lấy danh sách item thuộc một Auction Session
+  LEAVE_AUCTION_SESSION,        //
+>>>>>>> origin/fix/media-authorization-tests
   JOIN_AUCTION,                 // vào phòng đấu giá
   PLACE_BID,                    // đặt giá và đấu giá
   LEAVE_AUCTION,                // rời phòng đấu giá
@@ -67,8 +73,14 @@ public enum MessageType {
   AUCTION_CREATED,              // trả về phiên đấu giá vừa tạo
   AUCTION_STATE,                // trả về trạng thái, thông tin đấu giá
   AUCTION_LIST,                 // show danh sách đấu giá, kể cả trường hợp danh sách rỗng ([])
+<<<<<<< HEAD
   AUCTION_SESSION_LIST,         // trả về danh sách các đợt đấu giá kèm số lot hiện tại
   AUCTION_SESSION_CREATED,      // trả về đợt đấu giá vừa tạo (admin)
+=======
+  AUCTION_SESSION_LIST,         // trả về danh sách các đợt đấu giá kèm số lot hiện tại.
+  AUCTION_ITEM_LIST,            // trả về danh sách item thuộc một Auction Session
+  LEAVE_AUCTION_SESSION_RESULT,
+>>>>>>> origin/fix/media-authorization-tests
   JOIN_RESULT,                  // xác nhận đã vào phòng
   BID_RESULT,                   // báo riêng người đặt là hợp lệ/ từ chối
   LEAVE_RESULT,                 // xác nhận đã rời phòng
@@ -79,8 +91,13 @@ public enum MessageType {
   AUCTION_STARTED,              // thông báo phiên đấu giá bắt đầu
   BID_UPDATE,                   // thông báo cho cả phòng biết vừa có người nâng lên mức giá mới
   AUCTION_CLOSED,               // thông báo hết giờ, chốt phiên, và công bố người thắng
+<<<<<<< HEAD
   SESSION_LIST_UPDATED,         // thông báo toàn client tải lại danh sách đợt đấu giá
   ITEM_LIST_UPDATED,            // thông báo client theo dõi đợt tải lại danh sách lot
+=======
+  SESSION_LIST_UPDATED,         // thông báo danh sách Auction Session có thay đổi
+  ITEM_LIST_UPDATED,            // thông báo danh sách item trong Auction Session đã thay đổi
+>>>>>>> origin/fix/media-authorization-tests
 
   // NHÓM 3: Dùng cho Client khi báo Thoát, và Server khi báo Lỗi.
 
