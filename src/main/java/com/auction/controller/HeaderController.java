@@ -1,16 +1,18 @@
 package com.auction.controller;
 
 import com.auction.ui.navigation.NavigationManager;
-import com.auction.ui.service.MockSellingService;
+import com.auction.ui.service.SocketAuctionService;
 import com.auction.ui.service.SocketClientManager;
 import com.auction.ui.session.UserSession;
 import java.io.IOException;
 import java.util.Locale;
 import javafx.beans.value.ChangeListener;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.geometry.Pos;
 import javafx.geometry.Rectangle2D;
 import javafx.geometry.Side;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.CustomMenuItem;
@@ -81,29 +83,65 @@ public class HeaderController {
   }
 
   private void handleSell() {
-    try {
-      boolean hasSubmissions =
-          UserSession.isLoggedIn()
-              && MockSellingService.hasItems(
-              UserSession.getUserId()
-          );
-
-      if (hasSubmissions) {
-        NavigationManager.navigate(
-            "my-selling.fxml",
-            "Online Auction - My Selling"
-        );
-      } else {
-        NavigationManager.navigate(
-            "sell.fxml",
-            "Online Auction - Sell"
-        );
-      }
-    } catch (IOException e) {
-      throw new IllegalStateException(
-          "Cannot open selling page.", e
-      );
+    if (!UserSession.isLoggedIn()) {
+      navigate("sell.fxml", "Online Auction - Sell");
+      return;
     }
+
+    if ("my-selling.fxml".equals(currentPage)) {
+      return;
+    }
+
+    sellButton.setDisable(true);
+
+    long userId = UserSession.getUserId();
+
+    Task<Boolean> task = new Task<>() {
+
+      @Override
+      protected Boolean call() throws Exception {
+        return !SocketAuctionService.listMySelling().isEmpty();
+      }
+    };
+
+    task.setOnSucceeded(event -> {
+      sellButton.setDisable(false);
+
+      if (headerRoot.getScene() == null
+          || !UserSession.isLoggedIn()
+          || UserSession.getUserId() != userId) {
+        return;
+      }
+
+      if (task.getValue()) {
+        navigate(
+            "my-selling.fxml",
+            "Online Auction - My Selling");
+      } else {
+        navigate(
+            "sell.fxml",
+            "Online Auction - Sell");
+      }
+    });
+
+    task.setOnFailed(event -> {
+      sellButton.setDisable(false);
+
+      if (headerRoot.getScene() == null) {
+        return;
+      }
+
+      Alert alert = new Alert(Alert.AlertType.WARNING);
+      alert.setTitle("AuctionFlow");
+      alert.setHeaderText(null);
+      alert.setContentText(
+          "Unable to load your selling information. Please try again.");
+      alert.showAndWait();
+    });
+
+    Thread thread = new Thread(task, "check-selling-inventory");
+    thread.setDaemon(true);
+    thread.start();
   }
 
   private void handleAccount() {

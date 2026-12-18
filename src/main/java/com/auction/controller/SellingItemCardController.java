@@ -118,6 +118,14 @@ public class SellingItemCardController {
             "selling-status-cancelled"
         );
       }
+
+      case ENDED -> {
+        statusLabel.setText("ENDED");
+        statusLabel.getStyleClass().add(
+            "selling-status-cancelled"
+        );
+      }
+
       default -> {
       }
     }

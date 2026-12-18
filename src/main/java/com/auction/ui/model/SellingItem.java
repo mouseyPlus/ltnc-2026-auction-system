@@ -21,6 +21,7 @@ public record SellingItem(
     PENDING,
     ACTIVE,
     SOLD,
-    CANCELLED
+    CANCELLED,
+    ENDED
   }
 }

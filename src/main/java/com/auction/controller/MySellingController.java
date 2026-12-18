@@ -2,10 +2,11 @@ package com.auction.controller;
 
 import com.auction.ui.model.SellingItem;
 import com.auction.ui.navigation.NavigationManager;
-import com.auction.ui.service.MockSellingService;
+import com.auction.ui.service.SocketSellingService;
 import com.auction.ui.session.UserSession;
 import java.io.IOException;
 import java.util.List;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.control.Button;
@@ -65,21 +66,64 @@ public class MySellingController {
         "Online Auction - My Selling"
     );
 
-    loadSellingItems();
     setupActions();
     updateStatistics();
     selectFilter(allItemsButton, null);
+    loadSellingItems();
   }
 
   private void loadSellingItems() {
     if (!UserSession.isLoggedIn()) {
       allItems = List.of();
+      updateStatistics();
+      renderItems();
       return;
     }
 
-    allItems = MockSellingService.getItems(
-        UserSession.getUserId()
-    );
+    sellingItemsBox.getChildren().clear();
+
+    Label loadingLabel = new Label("Loading your submissions...");
+
+    loadingLabel.getStyleClass().add("selling-empty-label");
+
+    sellingItemsBox.getChildren().add(loadingLabel);
+
+    Task<List<SellingItem>> task = new Task<>() {
+
+      @Override
+      protected List<SellingItem> call() throws Exception {
+        return SocketSellingService.getItems();
+      }
+    };
+
+    task.setOnSucceeded(event -> {
+      allItems = task.getValue();
+
+      updateStatistics();
+      renderItems();
+    });
+
+    task.setOnFailed(event -> {
+      allItems = List.of();
+
+      updateStatistics();
+
+      sellingItemsBox.getChildren().clear();
+
+      Label errorLabel = new Label(
+          "Unable to load your submissions. Please try again.");
+
+      errorLabel.getStyleClass().add("selling-empty-label");
+
+      sellingItemsBox.getChildren().add(errorLabel);
+
+      task.getException().printStackTrace();
+    });
+
+    Thread thread = new Thread(task, "load-my-selling");
+
+    thread.setDaemon(true);
+    thread.start();
   }
 
   private void setupActions() {
