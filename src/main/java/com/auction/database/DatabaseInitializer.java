@@ -24,7 +24,8 @@ public final class DatabaseInitializer {
   private static final int VERSION_ELEVEN = 11;
   private static final int VERSION_TWELVE = 12;
   private static final int VERSION_THIRTEEN = 13;
-  private static final int CURRENT_SCHEMA_VERSION = VERSION_THIRTEEN;
+  private static final int VERSION_FOURTEEN = 14;
+  private static final int CURRENT_SCHEMA_VERSION = VERSION_FOURTEEN;
   private static final String MEDIA_TABLE_SQL =
       """
       CREATE TABLE IF NOT EXISTS MEDIA (
@@ -639,6 +640,18 @@ public final class DatabaseInitializer {
       validateVersionTenSchema(connection);
       validateVersionElevenSchema(connection);
       validateVersionTwelveSchema(connection);
+    } else if (version == VERSION_THIRTEEN) {
+      validateCurrentSchema(connection, false, false);
+      validateVersionFourColumns(connection);
+      validateVersionFiveSchema(connection);
+      validateVersionSixSchema(connection);
+      validateVersionSevenSchema(connection);
+      validateVersionEightSchema(connection);
+      validateVersionNineSchema(connection);
+      validateVersionTenSchema(connection);
+      validateVersionElevenSchema(connection);
+      validateVersionTwelveSchema(connection);
+      validateVersionThirteenSchema(connection);
     } else if (version == CURRENT_SCHEMA_VERSION) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
@@ -651,6 +664,7 @@ public final class DatabaseInitializer {
       validateVersionElevenSchema(connection);
       validateVersionTwelveSchema(connection);
       validateVersionThirteenSchema(connection);
+      validateVersionFourteenSchema(connection);
     } else if (version == VERSION_SIX) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
@@ -678,6 +692,9 @@ public final class DatabaseInitializer {
     if (getUserVersion(connection) == VERSION_TWELVE) {
       migrateVersionTwelveToThirteen(connection);
     }
+    if (getUserVersion(connection) == VERSION_THIRTEEN) {
+      migrateVersionThirteenToFourteen(connection);
+    }
   }
 
   private static void initializeFreshDatabase(Connection connection) throws SQLException {
@@ -700,6 +717,7 @@ public final class DatabaseInitializer {
       validateVersionElevenSchema(connection);
       validateVersionTwelveSchema(connection);
       validateVersionThirteenSchema(connection);
+      validateVersionFourteenSchema(connection);
       setUserVersion(connection, CURRENT_SCHEMA_VERSION);
       connection.commit();
     } catch (SQLException exception) {
@@ -1221,17 +1239,17 @@ public final class DatabaseInitializer {
     String itemDetailsSql =
         normalizeSql(findCreateTableSql(connection, "ITEM_DETAILS"));
     if (!itemDetailsSql.contains(
-            "category_detailtextcheck(category_detailisnullor"
-                + "length(trim(category_detail))between1and250)")
+        "category_detailtextcheck(category_detailisnullor"
+            + "length(trim(category_detail))between1and250)")
         || !itemDetailsSql.contains(
-            "signaturetextcheck(signatureisnullorsignaturein("
-                + "'signed','unsigned','not_sure'))")
+        "signaturetextcheck(signatureisnullorsignaturein("
+            + "'signed','unsigned','not_sure'))")
         || !itemDetailsSql.contains(
-            "provenancetextcheck(provenanceisnullor"
-                + "length(trim(provenance))between1and2000)")
+        "provenancetextcheck(provenanceisnullor"
+            + "length(trim(provenance))between1and2000)")
         || !itemDetailsSql.contains(
-            "item_conditiontextcheck(item_conditionisnullor"
-                + "length(trim(item_condition))between1and500)")) {
+        "item_conditiontextcheck(item_conditionisnullor"
+            + "length(trim(item_condition))between1and500)")) {
       throw incompatibleDatabase(
           "ITEM_DETAILS is missing required detail constraints");
     }
@@ -1255,14 +1273,14 @@ public final class DatabaseInitializer {
     String contactsSql =
         normalizeSql(findCreateTableSql(connection, "LISTING_CONTACTS"));
     if (!contactsSql.contains(
-            "full_nametextnotnullcheck(length(trim(full_name))between1and160)")
+        "full_nametextnotnullcheck(length(trim(full_name))between1and160)")
         || !contactsSql.contains(
-            "emailtextnotnullcheck(length(email)between3and254)")
+        "emailtextnotnullcheck(length(email)between3and254)")
         || !contactsSql.contains(
-            "country_codetextnotnullcheck(length(country_code)between2and5"
-                + "andsubstr(country_code,1,1)='+')")
+        "country_codetextnotnullcheck(length(country_code)between2and5"
+            + "andsubstr(country_code,1,1)='+')")
         || !contactsSql.contains(
-            "phonetextnotnullcheck(length(phone)between7and15)")) {
+        "phonetextnotnullcheck(length(phone)between7and15)")) {
       throw incompatibleDatabase(
           "LISTING_CONTACTS is missing required contact constraints");
     }
@@ -1383,6 +1401,70 @@ public final class DatabaseInitializer {
       throw incompatibleDatabase(
           "table " + tableName + " is missing required columns: " + missing);
     }
+  }
+
+  /**
+   * Validates the version 14 Auction Session cover image column.
+   */
+  private static void validateVersionFourteenSchema(
+      Connection connection
+  ) throws SQLException {
+
+    Set<String> columns = findColumns(
+        connection,
+        "AUCTION_SESSIONS"
+    );
+
+    if (!columns.contains("cover_media_id")) {
+      throw incompatibleDatabase(
+          "AUCTION_SESSIONS.cover_media_id is missing"
+      );
+    }
+
+    boolean validColumn = false;
+
+    try (Statement statement = connection.createStatement();
+         var resultSet = statement.executeQuery(
+             "PRAGMA table_info(AUCTION_SESSIONS)"
+         )) {
+
+      while (resultSet.next()) {
+        if (!"cover_media_id".equals(
+            resultSet.getString("name"))) {
+          continue;
+        }
+
+        String type = resultSet.getString("type");
+
+        if (!"INTEGER".equalsIgnoreCase(type)
+            || resultSet.getInt("notnull") != 0
+            || resultSet.getString("dflt_value") != null) {
+
+          throw incompatibleDatabase(
+              "AUCTION_SESSIONS.cover_media_id "
+                  + "must be nullable INTEGER without default"
+          );
+        }
+
+        validColumn = true;
+        break;
+      }
+    }
+
+    if (!validColumn) {
+      throw incompatibleDatabase(
+          "AUCTION_SESSIONS.cover_media_id is invalid"
+      );
+    }
+
+    validateForeignKeyAction(
+        connection,
+        "AUCTION_SESSIONS",
+        "cover_media_id",
+        "MEDIA",
+        "media_id",
+        "RESTRICT"
+    );
   }
 
   private static void validateUniqueIndexColumns(
@@ -2227,6 +2309,74 @@ public final class DatabaseInitializer {
     }
   }
 
+  /**
+   * Migrates schema version 13 to version 14.
+   *
+   * Adds an optional cover media reference to auction sessions.
+   */
+  private static void migrateVersionThirteenToFourteen(
+      Connection connection
+  ) throws SQLException {
+
+    boolean originalAutoCommit = connection.getAutoCommit();
+
+    if (!originalAutoCommit) {
+      throw new SQLException(
+          "Schema migration requires an auto-commit connection"
+      );
+    }
+
+    try {
+      connection.setAutoCommit(false);
+
+      try {
+        validateCurrentSchema(connection, false, false);
+        validateVersionFourColumns(connection);
+        validateVersionFiveSchema(connection);
+        validateVersionSixSchema(connection);
+        validateVersionSevenSchema(connection);
+        validateVersionEightSchema(connection);
+        validateVersionNineSchema(connection);
+        validateVersionTenSchema(connection);
+        validateVersionElevenSchema(connection);
+        validateVersionTwelveSchema(connection);
+        validateVersionThirteenSchema(connection);
+
+        Set<String> existingColumns = findColumns(
+            connection,
+            "AUCTION_SESSIONS"
+        );
+
+        try (Statement statement = connection.createStatement()) {
+          if (!existingColumns.contains("cover_media_id")) {
+            statement.execute(
+                """
+                ALTER TABLE AUCTION_SESSIONS
+                ADD COLUMN cover_media_id INTEGER
+                REFERENCES MEDIA(media_id)
+                ON DELETE RESTRICT
+                """
+            );
+          }
+        }
+
+        validateVersionFourteenSchema(connection);
+        validateForeignKeyIntegrity(connection);
+
+        setUserVersion(connection, VERSION_FOURTEEN);
+
+        connection.commit();
+
+      } catch (SQLException failure) {
+        rollback(connection, failure);
+        throw failure;
+      }
+
+    } finally {
+      connection.setAutoCommit(originalAutoCommit);
+    }
+  }
+
   private static boolean areForeignKeysEnabled(Connection connection)
       throws SQLException {
     try (Statement statement = connection.createStatement();
@@ -2494,7 +2644,7 @@ public final class DatabaseInitializer {
         String name = columns.getString("name");
         if (nullableColumns.contains(name)
             && (columns.getInt("notnull") != 0
-                || columns.getString("dflt_value") != null)) {
+            || columns.getString("dflt_value") != null)) {
           throw incompatibleDatabase(
               tableName + "." + name
                   + " must be nullable without a default value");

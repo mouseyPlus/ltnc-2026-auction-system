@@ -46,21 +46,21 @@ public class SessionDAO {
       String insertSql =
           session.maxLots() == null
               ?
-                """
-                INSERT INTO AUCTION_SESSIONS (
-                    name, description, location, viewing_time, category,
-                    start_time_utc, end_time_utc,
-                    submission_deadline_utc, status, created_at_utc
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """
+              """
+              INSERT INTO AUCTION_SESSIONS (
+                  name, description, location, viewing_time, category,
+                  start_time_utc, end_time_utc,
+                  submission_deadline_utc, status, created_at_utc
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              """
               :
-                """
-                INSERT INTO AUCTION_SESSIONS (
-                    name, description, location, viewing_time, category,
-                    start_time_utc, end_time_utc,
-                    submission_deadline_utc, max_lots, status, created_at_utc
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """;
+              """
+              INSERT INTO AUCTION_SESSIONS (
+                  name, description, location, viewing_time, category,
+                  start_time_utc, end_time_utc,
+                  submission_deadline_utc, max_lots, status, created_at_utc
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              """;
       try (PreparedStatement statement =
                connection.prepareStatement(insertSql, Statement.RETURN_GENERATED_KEYS)) {
         int nextParameter = bindSession(statement, session, 1);
@@ -376,7 +376,7 @@ public class SessionDAO {
      * @param description session description
      * @param category session category
      * @param startTimeUtc scheduled session start time in UTC
-     * @param endTimeUtc scheduled session start time in UTC
+     * @param endTimeUtc scheduled session end time in UTC
      * @param submissionDeadlineUtc deadline for submitting items to the session
      * @param maxLots optional maximum lot count
      * @param status current session status

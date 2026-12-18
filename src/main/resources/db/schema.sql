@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS AUCTION_SESSIONS (
         CHECK (typeof(max_lots) = 'integer' AND max_lots BETWEEN 1 AND 15),
     status TEXT NOT NULL
         CHECK (status IN ('DRAFT', 'OPEN', 'CLOSED', 'COMPLETED', 'CANCELED')),
+    cover_media_id INTEGER,
     created_at_utc TEXT NOT NULL,
     CHECK (
         julianday(start_time_utc) IS NOT NULL
@@ -65,7 +66,9 @@ CREATE TABLE IF NOT EXISTS AUCTION_SESSIONS (
         AND julianday(created_at_utc) IS NOT NULL
         AND julianday(end_time_utc) > julianday(start_time_utc)
         AND julianday(submission_deadline_utc) < julianday(start_time_utc)
-    )
+    ),
+    FOREIGN KEY (cover_media_id) REFERENCES MEDIA (media_id)
+        ON DELETE RESTRICT
 );
 -- V5 SESSION TABLE END
 
