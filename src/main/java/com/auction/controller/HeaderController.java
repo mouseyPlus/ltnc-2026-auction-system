@@ -7,12 +7,16 @@ import com.auction.ui.session.UserSession;
 import java.io.IOException;
 import java.util.Locale;
 import java.util.function.Consumer;
+import javafx.beans.binding.Bindings;
 import javafx.beans.value.ChangeListener;
 import javafx.concurrent.Task;
 import javafx.fxml.FXML;
+import javafx.fxml.FXMLLoader;
 import javafx.geometry.Pos;
 import javafx.geometry.Rectangle2D;
 import javafx.geometry.Side;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContextMenu;
@@ -27,6 +31,8 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.shape.Circle;
+import javafx.stage.Modality;
+import javafx.stage.Stage;
 
 /** Controller for the shared application header. */
 public class HeaderController {
@@ -36,6 +42,7 @@ public class HeaderController {
 
   @FXML private Button auctionsButton;
   @FXML private Button sellButton;
+  @FXML private Button createSessionButton;
 
   @FXML private TextField searchField;
   @FXML private Button searchButton;
@@ -148,6 +155,27 @@ public class HeaderController {
     thread.start();
   }
 
+  private void openCreateSession() {
+    if (!UserSession.isLoggedIn() || !UserSession.hasRole("ADMIN")) {
+      return;
+    }
+    try {
+      final FXMLLoader loader = new FXMLLoader(getClass().getResource(
+          "/com/auction/fxml/create-session.fxml"));
+      final Parent root = loader.load();
+      final Stage dialog = new Stage();
+      dialog.initOwner(headerRoot.getScene().getWindow());
+      dialog.initModality(Modality.WINDOW_MODAL);
+      dialog.setTitle("Create Auction Session");
+      dialog.setScene(new Scene(root));
+      dialog.showAndWait();
+    } catch (IOException e) {
+      final Alert alert = new Alert(Alert.AlertType.ERROR);
+      alert.setContentText("Unable to open Create Session.");
+      alert.showAndWait();
+    }
+  }
+
   private void handleAccount() {
     if (UserSession.isLoggedIn()) {
       if (accountMenu != null && accountMenu.isShowing()) {
@@ -187,6 +215,12 @@ public class HeaderController {
   private void initialize() {
     auctionsButton.setOnAction(event -> handleAuctions());
     sellButton.setOnAction(event -> handleSell());
+    createSessionButton.visibleProperty().bind(
+        Bindings.createBooleanBinding(
+            () -> UserSession.isLoggedIn() && UserSession.hasRole("ADMIN"),
+            UserSession.loggedInProperty(), UserSession.profileProperty()));
+    createSessionButton.managedProperty().bind(createSessionButton.visibleProperty());
+    createSessionButton.setOnAction(event -> openCreateSession());
     accountButton.setOnAction(event -> handleAccount());
 
     guestAccountImage = accountImageView.getImage();

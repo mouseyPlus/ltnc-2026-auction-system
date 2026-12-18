@@ -30,6 +30,11 @@
                <Font name="Inter 18pt Regular" size="15.0" />
             </font>
          </Button>
+         <Button fx:id="createSessionButton" mnemonicParsing="false" style="-fx-background-color: transparent; -fx-cursor: hand; -fx-padding: 10 0 10 0;" text="CREATE SESSION" visible="false" managed="false" textFill="#171717">
+            <font>
+               <Font name="Inter 18pt Regular" size="15.0" />
+            </font>
+         </Button>
          <Region maxWidth="1.7976931348623157E308" minWidth="0.0" prefHeight="200.0" prefWidth="0.0" HBox.hgrow="ALWAYS" />
          <HBox alignment="CENTER_LEFT" prefHeight="40.0" prefWidth="250.0" style="-fx-border-color: transparent transparent #999999 transparent; -fx-border-width: 0 0 1 0;">
             <children>
