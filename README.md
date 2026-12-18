@@ -313,7 +313,7 @@ Lưu ý quan trọng:
 | Sign Up | Đăng ký tài khoản mới |
 | Sell Form | Giao diện nhiều bước hỗ trợ nhập thông tin sản phẩm |
 
-Giao diện Seller hiện hỗ trợ lựa chọn danh mục, nhập thông tin sản phẩm, chọn hình ảnh và lựa chọn phiên đấu giá mẫu. Luồng lưu sản phẩm và xác nhận đăng bán vẫn đang được hoàn thiện.
+Luồng Seller hiện hỗ trợ đăng bán end-to-end: chọn danh mục, nhập thông tin sản phẩm, tải lên 3–6 ảnh (JPG/JPEG/PNG, tối đa 10 MiB mỗi ảnh), chọn Auction Session còn nhận đăng ký và cung cấp thông tin liên hệ. Client tải ảnh lên Server trước; Server kiểm tra quyền sở hữu media, trạng thái và sức chứa của Session, sau đó lưu Item, gallery, thông tin chi tiết, liên hệ và Auction trong một transaction. Khi thành công, giao diện hiển thị trang xác nhận và mục My Selling có thể tải lại listing đã lưu.
 
 ### 7.2. Backend và Network
 
@@ -329,7 +329,7 @@ Giao diện Seller hiện hỗ trợ lựa chọn danh mục, nhập thông tin 
 | Auction Scheduler | Tự động cập nhật trạng thái theo thời gian |
 | Realtime Events | Phát thông báo khi giá đấu hoặc trạng thái phiên thay đổi |
 
-Tài khoản đăng ký mới mặc định được gán vai trò `BIDDER`. Server cũng có cơ chế kiểm tra quyền đối với các thao tác yêu cầu vai trò `SELLER` hoặc `ADMIN`.
+Tài khoản đăng ký mới mặc định được gán hai vai trò `BIDDER` và `SELLER`; vai trò `ADMIN` được cấp riêng, không thông qua chức năng đăng ký công khai. Server kiểm tra quyền tại phía backend đối với các thao tác yêu cầu vai trò phù hợp.
 
 ### 7.3. Các cơ chế nghiệp vụ và xử lý đồng thời
 
