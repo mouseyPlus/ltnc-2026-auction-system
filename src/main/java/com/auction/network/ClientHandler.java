@@ -1,5 +1,7 @@
 package com.auction.network;
 
+import com.auction.model.ItemDetails;
+import com.auction.model.ListingContact;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -8,6 +10,7 @@ import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Socket;
+import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -25,6 +28,7 @@ public class ClientHandler implements Runnable, AutoCloseable {
   private final ConnectionWriter writer;
   private final ClientSession session;
   private final AtomicBoolean closed = new AtomicBoolean(false);
+  private final Object subscriptionLock = new Object();
   private volatile boolean running = true;
 
   /**
@@ -120,6 +124,22 @@ public class ClientHandler implements Runnable, AutoCloseable {
         handleListAuctionSessions(requestId);
         return;
       }
+      if (type == MessageType.GET_PUBLIC_LOT_DETAIL) {
+        handleGetPublicLotDetail(requestId, payload);
+        return;
+      }
+      if (type == MessageType.GET_BID_HISTORY) {
+        handleGetBidHistory(requestId, payload);
+        return;
+      }
+      if (type == MessageType.GET_ITEM_MEDIA_GALLERY) {
+        handleGetItemMediaGallery(requestId, payload);
+        return;
+      }
+      if (type == MessageType.DOWNLOAD_MEDIA_CHUNK) {
+        handleDownloadMediaChunk(requestId, payload);
+        return;
+      }
 
       // Chặn toàn bộ thao tác cần xác thực bên dưới
       if (!session.isAuthenticated()) {
@@ -134,11 +154,56 @@ public class ClientHandler implements Runnable, AutoCloseable {
         case GET_CURRENT_USER_PROFILE:
           handleGetCurrentUserProfile(requestId);
           break;
+        case LIST_MY_SELLING:
+          handleListMySelling(requestId);
+          break;
+        case ADD_FAVORITE:
+          handleAddFavorite(requestId, payload);
+          break;
+        case REMOVE_FAVORITE:
+          handleRemoveFavorite(requestId, payload);
+          break;
+        case LIST_MY_FAVORITES:
+          handleListMyFavorites(requestId);
+          break;
+        case LIST_MY_WON_LOTS:
+          handleListMyWonLots(requestId);
+          break;
+        case UPDATE_CURRENT_USER_PROFILE:
+          handleUpdateCurrentUserProfile(requestId, payload);
+          break;
+        case UPDATE_CURRENT_USER_AVATAR:
+          handleUpdateCurrentUserAvatar(requestId, payload);
+          break;
+        case CHANGE_USERNAME:
+          handleChangeUsername(requestId, payload);
+          break;
+        case CHANGE_PASSWORD:
+          handleChangePassword(requestId, payload);
+          break;
+        case START_MEDIA_UPLOAD:
+          handleStartMediaUpload(requestId, payload);
+          break;
+        case APPEND_MEDIA_CHUNK:
+          handleAppendMediaChunk(requestId, payload);
+          break;
+        case COMPLETE_MEDIA_UPLOAD:
+          handleCompleteMediaUpload(requestId, payload);
+          break;
         case CREATE_ITEM:
           handleCreateItem(requestId, payload);
           break;
+        case UPDATE_ITEM:
+          handleUpdateItem(requestId, payload);
+          break;
+        case DELETE_ITEM:
+          handleDeleteItem(requestId, payload);
+          break;
         case CREATE_AUCTION:
           handleCreateAuction(requestId, payload);
+          break;
+        case CREATE_LISTING:
+          handleCreateListing(requestId, payload);
           break;
         case GET_AUCTION:
           handleGetAuction(requestId, payload);
@@ -186,6 +251,16 @@ public class ClientHandler implements Runnable, AutoCloseable {
 
   private void handleAuthenticate(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+
+    // A single TCP connection only accepts ONE authenticated account
+    if (session.isAuthenticated()) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_FORBIDDEN,
+          "This connection is already authenticated."));
+      return;
+    }
+
     String username = requireNonBlankString(payload, "username");
     String password = requireNonBlankString(payload, "password");
 
@@ -213,6 +288,185 @@ public class ClientHandler implements Runnable, AutoCloseable {
     sendSafe(AuctionMessage.response(MessageType.USER_PROFILE, requestId, profile.toJson()));
   }
 
+  private void handleUpdateCurrentUserProfile(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    String displayName = optionalNonBlankString(payload, "displayName");
+    String email = optionalNonBlankString(payload, "email");
+    String phone = optionalNonBlankString(payload, "phone");
+    if (displayName == null && email == null && phone == null) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "At least one profile field must be provided.");
+    }
+
+    AuctionServiceGateway.UserProfile profile = gateway.updateCurrentUserProfile(
+        session.getUserId(), displayName, email, phone, null);
+    session.updateDisplayName(profile.displayName());
+
+    sendSafe(AuctionMessage.response(MessageType.USER_PROFILE, requestId, profile.toJson()));
+  }
+
+  private void handleUpdateCurrentUserAvatar(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    long mediaId = requireLong(payload, "mediaId");
+    if (mediaId <= 0) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "Field mediaId must be a positive integer.");
+    }
+    AuctionServiceGateway.UserProfile profile =
+        gateway.updateCurrentUserAvatar(session.getUserId(), mediaId);
+    sendSafe(AuctionMessage.response(MessageType.USER_PROFILE, requestId, profile.toJson()));
+  }
+
+  private void handleChangeUsername(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    String username = requireNonBlankString(payload, "username");
+    AuctionServiceGateway.UserProfile profile =
+        gateway.changeUsername(session.getUserId(), username);
+    sendSafe(AuctionMessage.response(MessageType.USER_PROFILE, requestId, profile.toJson()));
+  }
+
+  private void handleChangePassword(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    String currentPassword = requireNonBlankString(payload, "currentPassword");
+    String newPassword = requireNonBlankString(payload, "newPassword");
+    boolean changed =
+        gateway.changePassword(session.getUserId(), currentPassword, newPassword);
+    if (!changed) {
+      throw new AuctionServiceGateway.ServiceException(
+          AuctionMessage.ERR_CONFLICT, "Password was changed by another request.");
+    }
+
+    JsonObject responsePayload = new JsonObject();
+    responsePayload.addProperty("changed", true);
+    sendSafe(AuctionMessage.response(
+        MessageType.CHANGE_PASSWORD_RESULT, requestId, responsePayload));
+  }
+
+  private void handleStartMediaUpload(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    if (!requireMediaUploadRole(requestId)) {
+      return;
+    }
+    long expectedSizeBytes = requireLong(payload, "expectedSizeBytes");
+    AuctionServiceGateway.MediaUploadSession upload =
+        gateway.startMediaUpload(session.getUserId(), expectedSizeBytes);
+    sendSafe(AuctionMessage.mediaUploadStarted(
+        requestId,
+        upload.mediaId(),
+        upload.uploadId(),
+        upload.expectedSizeBytes(),
+        upload.nextOffset()));
+  }
+
+  private void handleAppendMediaChunk(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    if (!requireMediaUploadRole(requestId)) {
+      return;
+    }
+    final String uploadId = requireNonBlankString(payload, "uploadId");
+    final long byteOffset = requireLong(payload, "byteOffset");
+    String dataBase64 = requireNonBlankString(payload, "dataBase64");
+    int maxEncodedLength = ((24 * 1024 + 2) / 3) * 4;
+    if (dataBase64.length() > maxEncodedLength) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Encoded media chunk is too large.");
+    }
+    byte[] bytes;
+    try {
+      bytes = Base64.getDecoder().decode(dataBase64);
+    } catch (IllegalArgumentException malformedBase64) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Media chunk Base64 is invalid.");
+    }
+    if (bytes.length == 0 || bytes.length > 24 * 1024
+        || !Base64.getEncoder().encodeToString(bytes).equals(dataBase64)) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Media chunk size or Base64 encoding is invalid.");
+    }
+    AuctionServiceGateway.MediaChunkProgress progress =
+        gateway.appendMediaChunk(session.getUserId(), uploadId, byteOffset, bytes);
+    sendSafe(AuctionMessage.mediaChunkAppended(
+        requestId, progress.uploadId(), progress.nextOffset()));
+  }
+
+  private void handleCompleteMediaUpload(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    if (!requireMediaUploadRole(requestId)) {
+      return;
+    }
+    String uploadId = requireNonBlankString(payload, "uploadId");
+    AuctionServiceGateway.CompletedMedia completed =
+        gateway.completeMediaUpload(session.getUserId(), uploadId);
+    sendSafe(AuctionMessage.mediaUploadCompleted(
+        requestId,
+        completed.mediaId(),
+        completed.uploadId(),
+        completed.sizeBytes(),
+        completed.contentType(),
+        completed.sha256()));
+  }
+
+  private void handleGetItemMediaGallery(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    long itemId = requireLong(payload, "itemId");
+    Long userId = session.isAuthenticated() ? session.getUserId() : null;
+    String role = session.isAuthenticated() ? session.getRole() : null;
+    List<AuctionServiceGateway.GalleryMedia> gallery =
+        gateway.getItemMediaGallery(itemId, userId, role);
+    JsonArray media = new JsonArray();
+    for (AuctionServiceGateway.GalleryMedia entry : gallery) {
+      JsonObject item = new JsonObject();
+      item.addProperty("mediaId", entry.mediaId());
+      item.addProperty("position", entry.position());
+      item.addProperty("isCover", entry.isCover());
+      item.addProperty("contentType", entry.contentType());
+      item.addProperty("sizeBytes", entry.sizeBytes());
+      item.addProperty("sha256", entry.sha256());
+      media.add(item);
+    }
+    sendSafe(AuctionMessage.itemMediaGallery(requestId, media));
+  }
+
+  private void handleDownloadMediaChunk(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    long mediaId = requireLong(payload, "mediaId");
+    long offset = requireLong(payload, "offset");
+    Long userId = session.isAuthenticated() ? session.getUserId() : null;
+    String role = session.isAuthenticated() ? session.getRole() : null;
+    AuctionServiceGateway.MediaDownloadChunk chunk =
+        gateway.downloadMediaChunk(mediaId, offset, userId, role);
+    AuctionMessage response = AuctionMessage.mediaChunkDownloaded(
+        requestId, chunk.mediaId(), chunk.offset(), chunk.nextOffset(), chunk.data());
+    // Encoding here applies the same actual UTF-8 envelope limit as all other responses.
+    try {
+      codec.encode(response);
+    } catch (IllegalArgumentException oversizedResponse) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_CONFLICT,
+          "Media chunk exceeds the maximum response size."));
+      return;
+    }
+    sendSafe(response);
+  }
+
+  private boolean requireMediaUploadRole(String requestId) {
+    String role = session.getRole();
+    if ("SELLER".equalsIgnoreCase(role)
+        || "BIDDER".equalsIgnoreCase(role)
+        || "ADMIN".equalsIgnoreCase(role)) {
+      return true;
+    }
+
+    sendSafe(AuctionMessage.error(
+        requestId,
+        AuctionMessage.ERR_FORBIDDEN,
+        "Only SELLER, BIDDER, or ADMIN can upload media."));
+    return false;
+  }
+
   private void handleCreateItem(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
     String role = session.getRole();
@@ -223,7 +477,6 @@ public class ClientHandler implements Runnable, AutoCloseable {
           "Only SELLER or ADMIN can create items."));
       return;
     }
-
     String name = requireNonBlankString(payload, "name");
     String category = requireNonBlankString(payload, "category");
     String description = optionalString(payload, "description");
@@ -244,6 +497,56 @@ public class ClientHandler implements Runnable, AutoCloseable {
         ownerEmail,
         ownerPhone);
     sendSafe(AuctionMessage.response(MessageType.ITEM_CREATED, requestId, snapshot.toJson()));
+  }
+
+  private void handleUpdateItem(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    String role = session.getRole();
+    if (!"SELLER".equalsIgnoreCase(role) && !"ADMIN".equalsIgnoreCase(role)) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_FORBIDDEN,
+          "Only SELLER or ADMIN can update items."));
+      return;
+    }
+    long itemId = requireLong(payload, "itemId");
+    String name = requireNonBlankString(payload, "name");
+    String category = requireNonBlankString(payload, "category");
+    String description = optionalString(payload, "description");
+    String location = optionalString(payload, "location");
+    String imagePath = optionalString(payload, "imagePath");
+    String ownerName = requireNonBlankString(payload, "ownerName");
+    String ownerEmail = requireNonBlankString(payload, "ownerEmail");
+    String ownerPhone = requireNonBlankString(payload, "ownerPhone");
+
+    AuctionServiceGateway.ItemSnapshot snapshot = gateway.updateItem(
+        session.getUserId(),
+        itemId,
+        name,
+        description,
+        category,
+        location,
+        imagePath,
+        ownerName,
+        ownerEmail,
+        ownerPhone);
+    sendSafe(AuctionMessage.response(MessageType.ITEM_UPDATED, requestId, snapshot.toJson()));
+  }
+
+  private void handleDeleteItem(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    String role = session.getRole();
+    if (!"SELLER".equalsIgnoreCase(role) && !"ADMIN".equalsIgnoreCase(role)) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_FORBIDDEN,
+          "Only SELLER or ADMIN can delete items."));
+      return;
+    }
+    long itemId = requireLong(payload, "itemId");
+    AuctionServiceGateway.ItemSnapshot snapshot =
+        gateway.deleteItem(session.getUserId(), itemId);
+    sendSafe(AuctionMessage.response(MessageType.ITEM_DELETED, requestId, snapshot.toJson()));
   }
 
   private void handleCreateAuction(String requestId, JsonObject payload)
@@ -274,6 +577,50 @@ public class ClientHandler implements Runnable, AutoCloseable {
     sendSafe(AuctionMessage.response(MessageType.AUCTION_CREATED, requestId, snapshot.toJson()));
   }
 
+  private void handleCreateListing(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    String role = session.getRole();
+    if (!"SELLER".equalsIgnoreCase(role) && !"ADMIN".equalsIgnoreCase(role)) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_FORBIDDEN,
+          "Only SELLER or ADMIN can create listings."));
+      return;
+    }
+
+    String submissionId = requireNonBlankString(payload, "submissionId");
+    String name = requireNonBlankString(payload, "name");
+    String category = requireNonBlankString(payload, "category");
+    String description = optionalString(payload, "description");
+    String location = optionalString(payload, "location");
+    List<Long> mediaIds = requireLongArray(payload, "mediaIds");
+    long coverMediaId = requireLong(payload, "coverMediaId");
+    long startingPrice = requireLong(payload, "startingPrice");
+    String startTimeUtc = requireNonBlankString(payload, "startTimeUtc");
+    String endTimeUtc = requireNonBlankString(payload, "endTimeUtc");
+    Long sessionId = optionalLong(payload, "sessionId");
+    ItemDetails details = parseOptionalDetails(payload);
+    ListingContact contact = parseOptionalContact(payload);
+
+    AuctionServiceGateway.ListingSnapshot listing = gateway.createListing(
+        session.getUserId(),
+        submissionId,
+        name,
+        description,
+        category,
+        location,
+        mediaIds,
+        coverMediaId,
+        startingPrice,
+        startTimeUtc,
+        endTimeUtc,
+        sessionId,
+        details,
+        contact);
+    sendSafe(AuctionMessage.response(
+        MessageType.LISTING_CREATED, requestId, listing.toJson()));
+  }
+
   private void handleGetAuction(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
     long auctionId = requireLong(payload, "auctionId");
@@ -299,6 +646,156 @@ public class ClientHandler implements Runnable, AutoCloseable {
     sendSafe(AuctionMessage.response(MessageType.AUCTION_LIST, requestId, respondPayload));
   }
 
+  private void handleListMySelling(String requestId)
+      throws AuctionServiceGateway.ServiceException {
+    String role = session.getRole();
+    if (!"SELLER".equalsIgnoreCase(role) && !"ADMIN".equalsIgnoreCase(role)) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_FORBIDDEN,
+          "Only SELLER or ADMIN can view seller inventory."));
+      return;
+    }
+
+    List<AuctionServiceGateway.MySellingItem> items =
+        gateway.listMySelling(session.getUserId());
+    JsonArray itemArray = new JsonArray();
+    items.forEach(item -> itemArray.add(item.toJson()));
+    JsonObject payload = new JsonObject();
+    payload.add("items", itemArray);
+    AuctionMessage response =
+        AuctionMessage.response(MessageType.MY_SELLING_LIST, requestId, payload);
+    try {
+      codec.encode(response);
+    } catch (IllegalArgumentException oversizedResponse) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_CONFLICT,
+          "Seller inventory exceeds the maximum response size."));
+      return;
+    }
+    sendSafe(response);
+  }
+
+  private void handleGetPublicLotDetail(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    long auctionId = requireLong(payload, "auctionId");
+
+    AuctionServiceGateway.PublicLotDetail detail
+        = gateway.getPublicLotDetail(auctionId);
+
+    sendSafe(AuctionMessage.response(MessageType.PUBLIC_LOT_DETAIL, requestId, detail.toJson()));
+  }
+
+  private void handleGetBidHistory(String requestId, JsonObject payload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    long auctionId = requireLong(payload, "auctionId");
+
+    List<AuctionServiceGateway.BidHistoryEntry> history =
+        gateway.getBidHistory(auctionId);
+    boolean includeBidderId = session.isAuthenticated();
+
+    JsonArray bidsArray = new JsonArray();
+    for (AuctionServiceGateway.BidHistoryEntry bid : history) {
+      bidsArray.add(bid.toJson(includeBidderId));
+    }
+
+    JsonObject responsePayload = new JsonObject();
+    responsePayload.addProperty("auctionId", auctionId);
+    responsePayload.add("bids", bidsArray);
+
+    sendSafe(AuctionMessage.response(
+        MessageType.BID_HISTORY,
+        requestId,
+        responsePayload));
+  }
+
+  private void handleAddFavorite(String requestId, JsonObject requestPayload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    long itemId = requireLong(requestPayload, "itemId");
+    boolean added = gateway.addFavorite(session.getUserId(), itemId);
+    JsonObject payload = new JsonObject();
+    payload.addProperty("itemId", itemId);
+    payload.addProperty("added", added);
+    AuctionMessage response =
+        AuctionMessage.response(MessageType.FAVORITE_ADDED, requestId, payload);
+    try {
+      codec.encode(response);
+    } catch (IllegalArgumentException oversizedResponse) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_CONFLICT,
+          "Favorite response exceeds the maximum response size."));
+      return;
+    }
+    sendSafe(response);
+  }
+
+  private void handleRemoveFavorite(String requestId, JsonObject requestPayload)
+      throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
+    long itemId = requireLong(requestPayload, "itemId");
+    boolean removed = gateway.removeFavorite(session.getUserId(), itemId);
+    JsonObject payload = new JsonObject();
+    payload.addProperty("itemId", itemId);
+    payload.addProperty("removed", removed);
+    AuctionMessage response =
+        AuctionMessage.response(MessageType.FAVORITE_REMOVED, requestId, payload);
+    try {
+      codec.encode(response);
+    } catch (IllegalArgumentException oversizedResponse) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_CONFLICT,
+          "Favorite response exceeds the maximum response size."));
+      return;
+    }
+    sendSafe(response);
+  }
+
+  private void handleListMyFavorites(String requestId)
+      throws AuctionServiceGateway.ServiceException {
+    List<AuctionServiceGateway.MyFavoriteItem> favorites =
+        gateway.listMyFavorites(session.getUserId());
+    JsonArray itemArray = new JsonArray();
+    favorites.forEach(item -> itemArray.add(item.toJson()));
+    JsonObject payload = new JsonObject();
+    payload.add("items", itemArray);
+    AuctionMessage response =
+        AuctionMessage.response(MessageType.MY_FAVORITES_LIST, requestId, payload);
+    try {
+      codec.encode(response);
+    } catch (IllegalArgumentException oversizedResponse) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_CONFLICT,
+          "Favorites exceed the maximum response size."));
+      return;
+    }
+    sendSafe(response);
+  }
+
+  private void handleListMyWonLots(String requestId)
+      throws AuctionServiceGateway.ServiceException {
+    List<AuctionServiceGateway.MyWonLot> wonLots =
+        gateway.listMyWonLots(session.getUserId());
+    JsonArray lotArray = new JsonArray();
+    wonLots.forEach(lot -> lotArray.add(lot.toJson()));
+    JsonObject payload = new JsonObject();
+    payload.add("items", lotArray);
+    AuctionMessage response =
+        AuctionMessage.response(MessageType.MY_WON_LOTS_LIST, requestId, payload);
+    try {
+      codec.encode(response);
+    } catch (IllegalArgumentException oversizedResponse) {
+      sendSafe(AuctionMessage.error(
+          requestId,
+          AuctionMessage.ERR_CONFLICT,
+          "Won-lots list exceeds the maximum response size."));
+      return;
+    }
+    sendSafe(response);
+  }
+
   private void handleListAuctionSessions(String requestId)
       throws AuctionServiceGateway.ServiceException {
     List<AuctionServiceGateway.AuctionSessionSnapshot> sessions
@@ -321,17 +818,30 @@ public class ClientHandler implements Runnable, AutoCloseable {
   private void handleJoinAuction(String requestId, JsonObject payload)
       throws MessageCodec.ProtocolException, AuctionServiceGateway.ServiceException {
     long auctionId = requireLong(payload, "auctionId");
-    final AuctionServiceGateway.AuctionSnapshot snapshot = gateway.getAuction(auctionId);
 
-    session.addSubscription(auctionId);
-    server.subscribe(auctionId, this);
+    synchronized (subscriptionLock) {
+      // Subscribe before taking the snapshot so no event can be missed in between.
+      session.addSubscription(auctionId);
+      server.subscribe(auctionId, this);
 
-    JsonObject responsePayload = new JsonObject();
-    responsePayload.addProperty("joined", true);
-    responsePayload.addProperty("auctionId", auctionId);
-    responsePayload.add("auction", snapshot.toJson());
+      final AuctionServiceGateway.AuctionSnapshot snapshot;
+      try {
+        snapshot = gateway.getAuction(auctionId);
+      } catch (AuctionServiceGateway.ServiceException | RuntimeException e) {
+        session.removeSubscription(auctionId);
+        server.unsubscribe(auctionId, this);
+        throw e;
+      }
 
-    sendSafe(AuctionMessage.response(MessageType.JOIN_RESULT, requestId, responsePayload));
+      JsonObject responsePayload = new JsonObject();
+      responsePayload.addProperty("joined", true);
+      responsePayload.addProperty("auctionId", auctionId);
+      responsePayload.add("auction", snapshot.toJson());
+
+      // sendEvent() uses the same lock, so realtime events wait until JOIN_RESULT is sent.
+      sendSafe(AuctionMessage.response(
+          MessageType.JOIN_RESULT, requestId, responsePayload));
+    }
   }
 
   private void handleLeaveAuction(String requestId, JsonObject payload)
@@ -365,7 +875,9 @@ public class ClientHandler implements Runnable, AutoCloseable {
    * @return {@code true} nếu gửi thành công, {@code false} nếu kết nối đã đóng hoặc gửi lỗi
    */
   public boolean sendEvent(AuctionMessage event) {
-    return sendSafe(event);
+    synchronized (subscriptionLock) {
+      return sendSafe(event);
+    }
   }
 
   private boolean sendSafe(AuctionMessage message) {
@@ -448,6 +960,48 @@ public class ClientHandler implements Runnable, AutoCloseable {
     }
   }
 
+  private List<Long> requireLongArray(JsonObject payload, String field)
+      throws MessageCodec.ProtocolException {
+    if (payload == null) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Payload is required.");
+    }
+    JsonElement element = payload.get(field);
+    if (element == null || !element.isJsonArray()) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Field " + field + " must be an array.");
+    }
+    JsonArray array = element.getAsJsonArray();
+    if (array.size() < 3 || array.size() > 6) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Gallery must contain between 3 and 6 media IDs.");
+    }
+    List<Long> values = new java.util.ArrayList<>(array.size());
+    for (JsonElement value : array) {
+      if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
+        throw new MessageCodec.ProtocolException(
+            AuctionMessage.ERR_INVALID_REQUEST, "Gallery media IDs must be integers.");
+      }
+      try {
+        values.add(value.getAsJsonPrimitive().getAsBigDecimal().longValueExact());
+      } catch (ArithmeticException | NumberFormatException invalidInteger) {
+        throw new MessageCodec.ProtocolException(
+            AuctionMessage.ERR_INVALID_REQUEST, "Gallery media IDs must be exact integers.");
+      }
+    }
+    return List.copyOf(values);
+  }
+
+  private String optionalNonBlankString(JsonObject payload, String field)
+      throws MessageCodec.ProtocolException {
+    String value = optionalString(payload, field);
+    if (value != null && value.isBlank()) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Field " + field + " must NOT be blank.");
+    }
+    return value;
+  }
+
   private String requireNonBlankString(JsonObject payload, String field)
       throws MessageCodec.ProtocolException {
     // [SỬA] Tránh NullPointerException rơi sang ERR_INTERNAL_ERROR khi thiếu payload
@@ -469,6 +1023,42 @@ public class ClientHandler implements Runnable, AutoCloseable {
     }
 
     return value;
+  }
+
+  private ItemDetails parseOptionalDetails(JsonObject payload)
+      throws MessageCodec.ProtocolException {
+    if (payload == null || !payload.has("details") || payload.get("details").isJsonNull()) {
+      return null;
+    }
+    JsonElement element = payload.get("details");
+    if (!element.isJsonObject()) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Field details must be a JSON object.");
+    }
+    JsonObject detailsJson = element.getAsJsonObject();
+    return new ItemDetails(
+        optionalString(detailsJson, "categoryDetail"),
+        optionalString(detailsJson, "signature"),
+        optionalString(detailsJson, "provenance"),
+        optionalString(detailsJson, "condition"));
+  }
+
+  private ListingContact parseOptionalContact(JsonObject payload)
+      throws MessageCodec.ProtocolException {
+    if (payload == null || !payload.has("contact") || payload.get("contact").isJsonNull()) {
+      return null;
+    }
+    JsonElement element = payload.get("contact");
+    if (!element.isJsonObject()) {
+      throw new MessageCodec.ProtocolException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Field contact must be a JSON object.");
+    }
+    JsonObject contactJson = element.getAsJsonObject();
+    return new ListingContact(
+        requireNonBlankString(contactJson, "fullName"),
+        requireNonBlankString(contactJson, "email"),
+        requireNonBlankString(contactJson, "countryCode"),
+        requireNonBlankString(contactJson, "phone"));
   }
 
   @Override

@@ -127,18 +127,6 @@ public abstract class Item {
     return ownerId;
   }
 
-  public String getOwnerName() {
-    return ownerName;
-  }
-
-  public String getOwnerEmail() {
-    return ownerEmail;
-  }
-
-  public String getOwnerPhone() {
-    return ownerPhone;
-  }
-
   public String getDescription() {
     return description;
   }
@@ -149,6 +137,18 @@ public abstract class Item {
 
   public String getImagePath() {
     return imagePath;
+  }
+
+  public String getOwnerName() {
+    return ownerName;
+  }
+
+  public String getOwnerEmail() {
+    return ownerEmail;
+  }
+
+  public String getOwnerPhone() {
+    return ownerPhone;
   }
 
   public ItemType getCategory() {

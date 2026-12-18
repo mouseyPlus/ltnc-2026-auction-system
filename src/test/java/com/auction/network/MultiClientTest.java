@@ -20,8 +20,8 @@ import com.auction.model.Item;
 import com.auction.enums.Role;
 import com.auction.model.User;
 import com.auction.service.*;
-
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -30,6 +30,7 @@ import java.sql.Statement;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
@@ -38,6 +39,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -133,7 +135,7 @@ class MultiClientTest {
         true);
     otherOwnerItemId = itemDao.createItem(otherItem);
 
-  // 4. Nối toàn bộ stack thật: Service -> Scheduler -> Gateway -> Server
+    // 4. Nối toàn bộ stack thật: Service -> Scheduler -> Gateway -> Server
     AuthenticationService authService = new AuthenticationServiceImpl(userDao);
     AuctionService auctionService = new AuctionServiceImplement(auctionDao, bidDao, itemDao);
     scheduler = new AuctionScheduler(auctionService, auctionDao);
@@ -485,6 +487,100 @@ class MultiClientTest {
   }
 
   /**
+   * Verifies that a disconnected client is automatically removed from
+   * active handlers and auction subscriptions without affecting other clients.
+   */
+  @Test
+  void disconnectAutomaticallyUnsubscribesClientAndKeepsOtherClientsActive()
+      throws Exception {
+
+    BlockingQueue<AuctionMessage> bidderAInbox = new LinkedBlockingQueue<>();
+    BlockingQueue<AuctionMessage> bidderBInbox = new LinkedBlockingQueue<>();
+
+    AuctionClient seller = newClient(new LinkedBlockingQueue<>());
+    assertAuthenticated(seller, "kiet_seller", "123456", sellerId);
+
+    AuctionMessage created = seller.sendAndAwait(
+        AuctionMessage.createAuction(
+            seller.nextRequestId(),
+            artItemId,
+            100_000L,
+            Instant.now().minusSeconds(2).toString(),
+            Instant.now().plusSeconds(60).toString()),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.AUCTION_CREATED, created.getType());
+    long auctionId = created.getPayload().get("auctionId").getAsLong();
+
+    AuctionClient bidderA = newClient(bidderAInbox);
+    assertAuthenticated(bidderA, "hung_bidder", "123456", bidder1Id);
+
+    AuctionClient bidderB = newClient(bidderBInbox);
+    assertAuthenticated(bidderB, "khanh_bidder", "123456", bidder2Id);
+
+    // Both clients subscribe to the same auction.
+    AuctionMessage joinA = bidderA.sendAndAwait(
+        AuctionMessage.joinAuction(bidderA.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
+
+    AuctionMessage joinB = bidderB.sendAndAwait(
+        AuctionMessage.joinAuction(bidderB.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
+
+    assertTrue(joinA.getPayload().get("joined").getAsBoolean());
+    assertTrue(joinB.getPayload().get("joined").getAsBoolean());
+
+    ClientHandler handlerA = awaitHandlerByUserId(bidder1Id);
+    ClientHandler handlerB = awaitHandlerByUserId(bidder2Id);
+
+    assertTrue(getActiveHandlers().contains(handlerA));
+    assertTrue(getActiveHandlers().contains(handlerB));
+    assertTrue(getSubscribers(auctionId).contains(handlerA));
+    assertTrue(getSubscribers(auctionId).contains(handlerB));
+
+    // Disconnect client A.
+    bidderA.close();
+
+    // Wait until A is removed from active handlers and subscriptions.
+    awaitCondition(() -> {
+      try {
+        return !getActiveHandlers().contains(handlerA)
+            && !getSubscribers(auctionId).contains(handlerA);
+      } catch (Exception e) {
+        throw new RuntimeException(e);
+      }
+    }, "Disconnected client A should be removed from server.");
+
+    // Client B must remain active and subscribed.
+    assertTrue(getActiveHandlers().contains(handlerB));
+    assertTrue(getSubscribers(auctionId).contains(handlerB));
+
+    // Verify that client B can still bid and receive realtime events.
+    AuctionMessage bid = bidderB.sendAndAwait(
+        AuctionMessage.placeBid(bidderB.nextRequestId(), auctionId, 120_000L),
+        3,
+        TimeUnit.SECONDS);
+
+    assertEquals(MessageType.BID_RESULT, bid.getType());
+    assertTrue(bid.getPayload().get("accepted").getAsBoolean());
+
+    AuctionMessage bidEvent = awaitEvent(
+        bidderBInbox, MessageType.BID_UPDATE);
+
+    assertNotNull(bidEvent);
+    assertEquals(
+        120_000L,
+        bidEvent.getPayload().get("amount").getAsLong());
+
+    assertTrue(getActiveHandlers().contains(handlerB));
+    assertTrue(getSubscribers(auctionId).contains(handlerB));
+  }
+
+
+  /**
    * Kiểm tra AuctionScheduler tự động đóng phiên hết hạn trên SQLite
    * và broadcast AUCTION_CLOSED kèm winnerUserId cho các client đang trong phòng.
    */
@@ -502,14 +598,14 @@ class MultiClientTest {
     assertAuthenticated(khanh, "khanh_bidder", "123456", bidder2Id);
 
     AuctionMessage created = seller.sendAndAwait(
-            AuctionMessage.createAuction(
-                seller.nextRequestId(),
-                artItemId,
-                50_000L,
-                Instant.now().minusSeconds(1).toString(),
-                Instant.now().plusMillis(1200).toString()),
-            3,
-            TimeUnit.SECONDS);
+        AuctionMessage.createAuction(
+            seller.nextRequestId(),
+            artItemId,
+            50_000L,
+            Instant.now().minusSeconds(1).toString(),
+            Instant.now().plusMillis(1200).toString()),
+        3,
+        TimeUnit.SECONDS);
     long auctionId = created.getPayload().get("auctionId").getAsLong();
 
     hung.sendAndAwait(
@@ -541,6 +637,84 @@ class MultiClientTest {
     assertEquals(AuctionStatus.FINISHED, persisted.getStatus());
   }
 
+  @Test
+  void schedulerCloseNotificationAndWonLotsUseTheSameInstantWinner() throws Exception {
+    // Pause background polling while the auction and its complete bid history are seeded.
+    scheduler.close();
+
+    BlockingQueue<AuctionMessage> firstBidderInbox = new LinkedBlockingQueue<>();
+    BlockingQueue<AuctionMessage> secondBidderInbox = new LinkedBlockingQueue<>();
+    AuctionClient firstBidder = newClient(firstBidderInbox);
+    AuctionClient secondBidder = newClient(secondBidderInbox);
+    assertAuthenticated(firstBidder, "hung_bidder", "123456", bidder1Id);
+    assertAuthenticated(secondBidder, "khanh_bidder", "123456", bidder2Id);
+
+    Instant now = Instant.now();
+    Auction auction = new Auction(
+        null,
+        artItemId,
+        sellerId,
+        50_000L,
+        now.minusSeconds(10),
+        now.plusSeconds(60),
+        AuctionStatus.RUNNING);
+    long auctionId = auctionDao.createAuction(auction);
+
+    Bid laterBid = new Bid(
+        null,
+        bidder2Id,
+        auctionId,
+        70_000L,
+        Instant.parse("2026-01-02T10:00:00.100Z"));
+    Long laterBidId = bidDao.createBid(laterBid);
+    Bid earlierBid = new Bid(
+        null,
+        bidder1Id,
+        auctionId,
+        70_000L,
+        Instant.parse("2026-01-02T10:00:00Z"));
+    Long earlierBidId = bidDao.createBid(earlierBid);
+    assertTrue(laterBidId < earlierBidId);
+
+    firstBidder.sendAndAwait(
+        AuctionMessage.joinAuction(firstBidder.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
+    secondBidder.sendAndAwait(
+        AuctionMessage.joinAuction(secondBidder.nextRequestId(), auctionId),
+        3,
+        TimeUnit.SECONDS);
+
+    // Finish only after both clients have subscribed and all persisted bids are loaded.
+    Auction auctionToFinish = new Auction(
+        auctionId,
+        artItemId,
+        sellerId,
+        50_000L,
+        now.minusSeconds(10),
+        now.minusSeconds(1),
+        AuctionStatus.RUNNING);
+    auctionToFinish.loadBidHistory(bidDao.findByAuctionId(auctionId));
+    scheduler.syncIfDue(auctionToFinish);
+
+    AuctionMessage closed =
+        awaitEvent(firstBidderInbox, MessageType.AUCTION_CLOSED);
+    AuctionMessage otherClosed =
+        awaitEvent(secondBidderInbox, MessageType.AUCTION_CLOSED);
+    assertNotNull(closed);
+    assertNotNull(otherClosed);
+    assertEquals(bidder1Id, closed.getPayload().get("winnerId").getAsLong());
+    assertEquals(earlierBidId, closed.getPayload().get("winningBidId").getAsLong());
+
+    List<AuctionClient.MyWonLot> wonLots = firstBidder.listMyWonLots();
+    assertEquals(List.of(auctionId), wonLots.stream()
+        .map(AuctionClient.MyWonLot::auctionId).toList());
+    assertEquals(70_000L, wonLots.getFirst().winningAmountVnd());
+    assertEquals("2026-01-02T10:00:00Z", wonLots.getFirst().winningBidTimeUtc());
+    assertTrue(secondBidder.listMyWonLots().stream()
+        .noneMatch(lot -> lot.auctionId() == auctionId));
+  }
+
   // HELPERS
   /**
    * Verifies that owner contact information is persisted through
@@ -548,7 +722,7 @@ class MultiClientTest {
    */
   @Test
   void createItemPersistsOwnerContactDetailsThroughNetworkGateway()
-          throws Exception {
+      throws Exception {
 
     AuctionClient seller = newClient(new LinkedBlockingQueue<>());
 
@@ -561,18 +735,18 @@ class MultiClientTest {
 
     // Create an item through the real TCP server.
     AuctionMessage response = seller.sendAndAwait(
-            AuctionMessage.createItem(
-                    seller.nextRequestId(),
-                    "Company Artwork",
-                    "Artwork sold on behalf of a company",
-                    "ART",
-                    "Hanoi",
-                    null,
-                    ownerName,
-                    ownerEmail,
-                    ownerPhone),
-            5,
-            TimeUnit.SECONDS);
+        AuctionMessage.createItem(
+            seller.nextRequestId(),
+            "Company Artwork",
+            "Artwork sold on behalf of a company",
+            "ART",
+            "Hanoi",
+            null,
+            ownerName,
+            ownerEmail,
+            ownerPhone),
+        5,
+        TimeUnit.SECONDS);
 
     // Verify the network response.
     assertEquals(MessageType.ITEM_CREATED, response.getType());
@@ -583,16 +757,16 @@ class MultiClientTest {
     assertEquals(sellerId, response.getPayload().get("ownerId").getAsLong());
 
     assertEquals(
-            ownerName,
-            response.getPayload().get("ownerName").getAsString());
+        ownerName,
+        response.getPayload().get("ownerName").getAsString());
 
     assertEquals(
-            ownerEmail,
-            response.getPayload().get("ownerEmail").getAsString());
+        ownerEmail,
+        response.getPayload().get("ownerEmail").getAsString());
 
     assertEquals(
-            ownerPhone,
-            response.getPayload().get("ownerPhone").getAsString());
+        ownerPhone,
+        response.getPayload().get("ownerPhone").getAsString());
 
     // Read the item back from the real SQLite database.
     Item persistedItem = itemDao.findById(createdItemId).orElseThrow();
@@ -624,10 +798,10 @@ class MultiClientTest {
   private void assertAuthenticated(
       AuctionClient client, String username, String password, long expectedUserId)
       throws Exception {
-   AuctionMessage respond = client.sendAndAwait(
-       AuctionMessage.authenticate(client.nextRequestId(), username, password),
-       3,
-       TimeUnit.SECONDS);
+    AuctionMessage respond = client.sendAndAwait(
+        AuctionMessage.authenticate(client.nextRequestId(), username, password),
+        3,
+        TimeUnit.SECONDS);
 
     assertEquals(MessageType.AUTH_RESULT, respond.getType());
     assertTrue(respond.getPayload().get("authenticated").getAsBoolean());
@@ -664,5 +838,64 @@ class MultiClientTest {
       }
     }
     return null;
+  }
+
+  private ClientHandler awaitHandlerByUserId(long userId) throws Exception {
+    final ClientHandler[] result = new ClientHandler[1];
+
+    awaitCondition(() -> {
+      try {
+        for (ClientHandler handler : getActiveHandlers()) {
+          if (handler.getSession().isAuthenticated()
+              && handler.getSession().getUserId() == userId) {
+            result[0] = handler;
+            return true;
+          }
+        }
+        return false;
+      } catch (Exception e) {
+        throw new RuntimeException(e);
+      }
+    }, "Expected authenticated client handler was not found.");
+
+    return result[0];
+  }
+
+  private Set<ClientHandler> getActiveHandlers() throws Exception {
+    Field field = AuctionServer.class.getDeclaredField("activeHandlers");
+    field.setAccessible(true);
+
+    @SuppressWarnings("unchecked")
+    Set<ClientHandler> handlers = (Set<ClientHandler>) field.get(server);
+
+    return Set.copyOf(handlers);
+  }
+
+  private Set<ClientHandler> getSubscribers(long auctionId) throws Exception {
+    Field field = AuctionServer.class.getDeclaredField("subscriptions");
+    field.setAccessible(true);
+
+    @SuppressWarnings("unchecked")
+    Map<Long, Set<ClientHandler>> subscriptions =
+        (Map<Long, Set<ClientHandler>>) field.get(server);
+
+    Set<ClientHandler> handlers = subscriptions.get(auctionId);
+    return handlers == null ? Set.of() : Set.copyOf(handlers);
+  }
+
+  private void awaitCondition(
+      BooleanSupplier condition,
+      String failureMessage) throws InterruptedException {
+
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+
+    while (System.nanoTime() < deadline) {
+      if (condition.getAsBoolean()) {
+        return;
+      }
+      Thread.sleep(50);
+    }
+
+    assertTrue(condition.getAsBoolean(), failureMessage);
   }
 }

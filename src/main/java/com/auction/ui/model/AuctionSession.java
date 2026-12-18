@@ -17,6 +17,11 @@ public record AuctionSession(
     int currentLots,
     String status) {
 
+  /**
+   * Returns the number of remaining spaces in the auction session.
+   *
+   * @return the number of available lot spaces
+   */
   public int availableLots() {
     return Math.max(0, maxLots - currentLots);
   }
@@ -25,6 +30,11 @@ public record AuctionSession(
     return currentLots >= maxLots;
   }
 
+  /**
+   * Checks whether the auction session is open for submissions.
+   *
+   * @return true if submissions are currently accepted
+   */
   public boolean isSubmissionOpen() {
     Instant now = Instant.now();
     return "OPEN".equals(status)
@@ -36,6 +46,11 @@ public record AuctionSession(
     return isSubmissionOpen() && !isFull();
   }
 
+  /**
+   * Calculates the proportion of occupied lot spaces.
+   *
+   * @return the capacity usage ratio between zero and one
+   */
   public double capacityProgress() {
     if (maxLots <= 0) {
       return 0;

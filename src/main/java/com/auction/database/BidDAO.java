@@ -23,7 +23,8 @@ public class BidDAO {
       Comparator.comparing(Bid::getAmount)
           .reversed()
           .thenComparing(Bid::getTimestamp)
-          .thenComparing(Bid::getBidId);
+          .thenComparing(Bid::getBidId, Comparator.nullsLast(Comparator.naturalOrder()))
+          .thenComparing(Bid::getBidderId);
 
   private final ConnectionProvider connectionProvider;
 
@@ -126,6 +127,13 @@ public class BidDAO {
     return findBids("auction_id", auctionId, CHRONOLOGICAL_ORDER);
   }
 
+  /** Retrieves an auction's bids using a caller-provided connection. */
+  public List<Bid> findByAuctionId(Connection connection, Long auctionId) throws SQLException {
+    Objects.requireNonNull(connection, "connection");
+    validateId(auctionId, "Auction id");
+    return findBids(connection, "auction_id", auctionId, CHRONOLOGICAL_ORDER);
+  }
+
   /**
    * Retrieves a bidder's bids in chronological order.
    *
@@ -153,7 +161,28 @@ public class BidDAO {
     return bids.isEmpty() ? Optional.empty() : Optional.of(bids.get(0));
   }
 
+  /**
+   * Returns the deterministic ordering used to select an auction's winning bid.
+   *
+   * <p>Higher amounts win, followed by earlier timestamps and lower persisted bid IDs.
+   * Unpersisted bids sort after persisted bids, then by bidder ID, when all other fields are
+   * equal.</p>
+   */
+  public static Comparator<Bid> highestBidOrder() {
+    return HIGHEST_BID_ORDER;
+  }
+
   private List<Bid> findBids(
+      String columnName,
+      Long id,
+      Comparator<Bid> order) throws SQLException {
+    try (Connection connection = connectionProvider.getConnection()) {
+      return findBids(connection, columnName, id, order);
+    }
+  }
+
+  private List<Bid> findBids(
+      Connection connection,
       String columnName,
       Long id,
       Comparator<Bid> order) throws SQLException {
@@ -163,8 +192,7 @@ public class BidDAO {
         FROM BIDS
         WHERE %s = ?
         """.formatted(columnName);
-    try (Connection connection = connectionProvider.getConnection();
-        PreparedStatement statement = connection.prepareStatement(sql)) {
+    try (PreparedStatement statement = connection.prepareStatement(sql)) {
       statement.setLong(1, id);
       try (ResultSet resultSet = statement.executeQuery()) {
         List<Bid> bids = new ArrayList<>();

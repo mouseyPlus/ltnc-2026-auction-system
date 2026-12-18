@@ -19,19 +19,20 @@ class DatabaseInitializerTest {
         try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
             DatabaseInitializer.initialize(connection);
             assertEquals(
-                    Set.of(
-                            "USERS",
-                            "USER_ROLES",
-                            "ITEMS",
-                            "AUCTION_SESSIONS",
-                            "AUCTIONS",
-                            "BIDS",
-                            "MEDIA",
-                            "MEDIA_UPLOAD_CHUNKS",
-                            "ITEM_MEDIA",
-                            "USER_FAVORITES",
-                            "LISTING_SUBMISSIONS"
-                    ),
+                Set.of(
+                    "USERS",
+                    "USER_ROLES",
+                    "ITEMS",
+                    "AUCTION_SESSIONS",
+                    "AUCTIONS",
+                    "BIDS",
+                    "MEDIA",
+                    "MEDIA_UPLOAD_CHUNKS",
+                    "ITEM_MEDIA",
+                    "USER_FAVORITES",
+                    "LISTING_SUBMISSIONS",
+                    "ITEM_DETAILS",
+                    "LISTING_CONTACTS"),
                 objectNames(connection)
             );
         }

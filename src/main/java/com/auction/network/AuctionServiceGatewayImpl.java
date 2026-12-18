@@ -11,10 +11,14 @@ import com.auction.factory.ItemFactory;
 import com.auction.model.Auction;
 import com.auction.model.Bid;
 import com.auction.model.Item;
+import com.auction.model.ItemDetails;
+import com.auction.model.ListingContact;
 import com.auction.model.User;
 import com.auction.service.AuctionScheduler;
 import com.auction.service.AuctionService;
 import com.auction.service.AuthenticationService;
+import com.auction.service.MediaStorageService;
+import java.io.IOException;
 import java.sql.SQLException;
 import java.time.DateTimeException;
 import java.time.Instant;
@@ -34,6 +38,7 @@ public class AuctionServiceGatewayImpl
   private final AuctionService auctionService;
   private final AuthenticationService authService;
   private final AuctionScheduler scheduler;
+  private final MediaStorageService mediaStorageService;
   private final boolean serviceDispatchesBidEvents;
   private final Map<Long, CopyOnWriteArrayList<AuctionEventListener>> listenersByAuction =
       new ConcurrentHashMap<>();
@@ -49,9 +54,26 @@ public class AuctionServiceGatewayImpl
       AuctionService auctionService,
       AuthenticationService authService,
       AuctionScheduler scheduler) {
+    this(auctionService, authService, scheduler, null);
+  }
+
+  /**
+   * Creates the gateway with the application-owned media storage service.
+   *
+   * @param auctionService auction business service
+   * @param authService authentication service
+   * @param scheduler auction lifecycle scheduler
+   * @param mediaStorageService already initialized media storage service
+   */
+  public AuctionServiceGatewayImpl(
+      AuctionService auctionService,
+      AuthenticationService authService,
+      AuctionScheduler scheduler,
+      MediaStorageService mediaStorageService) {
     this.auctionService = Objects.requireNonNull(auctionService, "auctionService");
     this.authService = authService;
     this.scheduler = scheduler;
+    this.mediaStorageService = mediaStorageService;
     this.serviceDispatchesBidEvents
         = auctionService.registerBidCommitListener(this::onBidCommitted);
     if (scheduler != null) {
@@ -61,14 +83,14 @@ public class AuctionServiceGatewayImpl
 
   @Override
   public AuctionServiceGateway.RegisterResult register(
-          String username,
-          String phone,
-          String email,
-          String password) throws ServiceException {
+      String username,
+      String phone,
+      String email,
+      String password) throws ServiceException {
     if (authService == null) {
       throw new ServiceException(
-              AuctionMessage.ERR_INTERNAL_ERROR,
-              "AuthenticationService is not configured"
+          AuctionMessage.ERR_INTERNAL_ERROR,
+          "AuthenticationService is not configured"
       );
     }
 
@@ -81,24 +103,24 @@ public class AuctionServiceGatewayImpl
     } catch (IllegalArgumentException e) {
       // Dữ liệu đăng ký không hợp lệ
       return AuctionServiceGateway.RegisterResult.failure(
-              AuctionMessage.ERR_INVALID_REQUEST,
-              e.getMessage());
+          AuctionMessage.ERR_INVALID_REQUEST,
+          e.getMessage());
     } catch (SQLException e) {
       // Kiểm tra lỗi trùng username, email hoặc phone
       if (isUniqueConstraintViolation(e)) {
         return AuctionServiceGateway.RegisterResult.failure(
-                AuctionMessage.ERR_INVALID_REQUEST,
-                "Username, email, or phone already exists");
+            AuctionMessage.ERR_INVALID_REQUEST,
+            "Username, email, or phone already exists");
       }
 
       // Lỗi database khác
       throw new ServiceException(
-              AuctionMessage.ERR_INTERNAL_ERROR,
-              "Registration failed due to a database error");
+          AuctionMessage.ERR_INTERNAL_ERROR,
+          "Registration failed due to a database error");
     } catch (RuntimeException e) {
       throw new ServiceException(
-              AuctionMessage.ERR_INTERNAL_ERROR,
-              "Registration failed");
+          AuctionMessage.ERR_INTERNAL_ERROR,
+          "Registration failed");
     }
   }
 
@@ -127,83 +149,149 @@ public class AuctionServiceGatewayImpl
 
   @Override
   public ItemSnapshot createItem(
-          long ownerId,
-          String name,
-          String description,
-          String category,
-          String location,
-          String imagePath)
-          throws ServiceException {
-
-    // Backward-compatible: các luồng cũ không truyền thông tin liên hệ.
+      long ownerId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath)
+      throws ServiceException {
     return createItem(
-            ownerId,
-            name,
-            description,
-            category,
-            location,
-            imagePath,
-            null,
-            null,
-            null);
+        ownerId, name, description, category, location, imagePath, null, null, null);
   }
 
   @Override
   public ItemSnapshot createItem(
-          long ownerId,
-          String name,
-          String description,
-          String category,
-          String location,
-          String imagePath,
-          String ownerName,
-          String ownerEmail,
-          String ownerPhone)
-          throws ServiceException {
+      long ownerId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath,
+      String ownerName,
+      String ownerEmail,
+      String ownerPhone)
+      throws ServiceException {
 
     if (ownerId <= 0) {
       throw new ServiceException(
-              AuctionMessage.ERR_INVALID_REQUEST,
-              "ownerId must be positive");
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "ownerId must be positive");
     }
-
     if (name == null || name.isBlank()) {
       throw new ServiceException(
-              AuctionMessage.ERR_INVALID_REQUEST,
-              "itemName must not be blank");
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "itemName must not be blank");
     }
 
     ItemType itemType = parseItemType(category);
-
     try {
       Item item = ItemFactory.createItem(
-              null,
-              name.trim(),
-              ownerId,
-              normalizeOptional(description),
-              itemType,
-              Instant.now(),
-              true,
-              normalizeOptional(location),
-              normalizeOptional(imagePath));
-
-      // Lưu thông tin liên hệ trước khi gọi service và DAO.
+          null,
+          name.trim(),
+          ownerId,
+          normalizeOptional(description),
+          itemType,
+          Instant.now(),
+          true,
+          normalizeOptional(location),
+          normalizeOptional(imagePath));
       item.setOwnerName(normalizeOptional(ownerName));
       item.setOwnerEmail(normalizeOptional(ownerEmail));
       item.setOwnerPhone(normalizeOptional(ownerPhone));
-
       Item created = auctionService.createItem(item);
-
       return toItemSnapshot(created);
-
     } catch (IllegalArgumentException e) {
-      throw new ServiceException(
-              AuctionMessage.ERR_INVALID_REQUEST,
-              e.getMessage());
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
     } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
+    }
+  }
+
+  @Override
+  public ItemSnapshot updateItem(
+      long ownerId,
+      long itemId,
+      String name,
+      String description,
+      String category,
+      String location,
+      String imagePath,
+      String ownerName,
+      String ownerEmail,
+      String ownerPhone)
+      throws ServiceException {
+    if (ownerId <= 0 || itemId <= 0) {
       throw new ServiceException(
-              AuctionMessage.ERR_INTERNAL_ERROR,
-              e.getMessage());
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "ownerId and itemId must be positive");
+    }
+    if (name == null || name.isBlank()) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "itemName must not be blank");
+    }
+    if (ownerName == null || ownerName.isBlank()
+        || ownerEmail == null || ownerEmail.isBlank()
+        || ownerPhone == null || ownerPhone.isBlank()) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "ownerName, ownerEmail, and ownerPhone must not be blank");
+    }
+
+    ItemType itemType = parseItemType(category);
+    try {
+      Item updated = auctionService.updateItem(
+          ownerId,
+          itemId,
+          new AuctionService.ItemUpdate(
+              name.trim(),
+              normalizeOptional(description),
+              itemType,
+              normalizeOptional(location),
+              normalizeOptional(imagePath),
+              ownerName.trim(),
+              ownerEmail.trim(),
+              ownerPhone.trim()));
+      return toItemSnapshot(updated);
+    } catch (AuctionService.ItemNotFoundException e) {
+      throw new ServiceException(AuctionMessage.ERR_NOT_FOUND, e.getMessage());
+    } catch (SecurityException e) {
+      throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, e.getMessage());
+    } catch (AuctionService.ItemConflictException e) {
+      throw new ServiceException(AuctionMessage.ERR_CONFLICT, e.getMessage());
+    } catch (AuctionService.ServerBusyException e) {
+      throw new ServiceException(AuctionMessage.ERR_SERVER_BUSY, e.getMessage());
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
+    }
+  }
+
+  @Override
+  public ItemSnapshot deleteItem(long ownerId, long itemId) throws ServiceException {
+    if (ownerId <= 0 || itemId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "ownerId and itemId must be positive");
+    }
+
+    try {
+      Item deleted = auctionService.deleteItem(ownerId, itemId);
+      return toItemSnapshot(deleted);
+    } catch (AuctionService.ItemNotFoundException e) {
+      throw new ServiceException(AuctionMessage.ERR_NOT_FOUND, e.getMessage());
+    } catch (SecurityException e) {
+      throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, e.getMessage());
+    } catch (AuctionService.ItemConflictException e) {
+      throw new ServiceException(AuctionMessage.ERR_CONFLICT, e.getMessage());
+    } catch (AuctionService.ServerBusyException e) {
+      throw new ServiceException(AuctionMessage.ERR_SERVER_BUSY, e.getMessage());
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
     }
   }
 
@@ -269,10 +357,118 @@ public class AuctionServiceGatewayImpl
       throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, e.getMessage());
     } catch (IllegalArgumentException e) {
       throw new ServiceException(mapCreateAuctionInvalidArgument(e), e.getMessage());
+    } catch (AuctionService.ServerBusyException e) {
+      throw new ServiceException(AuctionMessage.ERR_SERVER_BUSY, e.getMessage());
     } catch (IllegalStateException e) {
       throw new ServiceException(mapCreateAuctionStateError(e), e.getMessage());
     } catch (RuntimeException e) {
       throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
+    }
+  }
+
+  @Override
+  public ListingSnapshot createListing(
+      long sellerId,
+      String submissionId,
+      String name,
+      String description,
+      String category,
+      String location,
+      List<Long> mediaIds,
+      long coverMediaId,
+      long startingPrice,
+      String startTimeUtc,
+      String endTimeUtc,
+      Long sessionId)
+      throws ServiceException {
+    return createListing(
+        sellerId,
+        submissionId,
+        name,
+        description,
+        category,
+        location,
+        mediaIds,
+        coverMediaId,
+        startingPrice,
+        startTimeUtc,
+        endTimeUtc,
+        sessionId,
+        null,
+        null);
+  }
+
+  @Override
+  public ListingSnapshot createListing(
+      long sellerId,
+      String submissionId,
+      String name,
+      String description,
+      String category,
+      String location,
+      List<Long> mediaIds,
+      long coverMediaId,
+      long startingPrice,
+      String startTimeUtc,
+      String endTimeUtc,
+      Long sessionId,
+      ItemDetails details,
+      ListingContact contact)
+      throws ServiceException {
+    if (sellerId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Authenticated seller ID must be positive.");
+    }
+
+    ItemType itemType = parseItemType(category);
+    Instant startTime;
+    Instant endTime;
+    try {
+      startTime = Instant.parse(startTimeUtc);
+      endTime = Instant.parse(endTimeUtc);
+    } catch (NullPointerException | DateTimeException invalidTime) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "startTimeUtc and endTimeUtc must be valid ISO-8601 UTC timestamps.");
+    }
+
+    try {
+      AuctionService.ListingResult result = auctionService.createListing(
+          sellerId,
+          new AuctionService.ListingCommand(
+              submissionId,
+              name,
+              description,
+              itemType,
+              location,
+              mediaIds,
+              coverMediaId,
+              startingPrice,
+              startTime,
+              endTime,
+              sessionId,
+              details,
+              contact));
+      synchronizeCommittedListing(result.auction());
+      return new ListingSnapshot(
+          result.submissionId(),
+          toItemSnapshot(result.item()),
+          toAuctionSnapshot(result.auction()));
+    } catch (AuctionService.ListingConflictException conflict) {
+      throw new ServiceException(AuctionMessage.ERR_CONFLICT, conflict.getMessage());
+    } catch (SecurityException forbidden) {
+      throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, "Listing is not permitted.");
+    } catch (IllegalArgumentException invalid) {
+      throw new ServiceException(
+          mapCreateAuctionInvalidArgument(invalid), invalid.getMessage());
+    } catch (AuctionService.ServerBusyException busy) {
+      throw new ServiceException(AuctionMessage.ERR_SERVER_BUSY, busy.getMessage());
+    } catch (IllegalStateException stateFailure) {
+      throw new ServiceException(
+          mapCreateAuctionStateError(stateFailure), stateFailure.getMessage());
+    } catch (RuntimeException failure) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Atomic listing creation failed.");
     }
   }
 
@@ -306,6 +502,227 @@ public class AuctionServiceGatewayImpl
 
     } catch (RuntimeException e) {
       throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
+    }
+  }
+
+  @Override
+  public List<MySellingItem> listMySelling(long ownerId) throws ServiceException {
+    if (ownerId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Authenticated user ID must be positive.");
+    }
+    try {
+      return auctionService.listSellerInventory(ownerId).stream()
+          .map(inventory -> {
+            Item item = inventory.item();
+            List<MySellingAuction> auctions = inventory.auctions().stream()
+                .map(auction -> new MySellingAuction(
+                    auction.getId(),
+                    auction.getStatus().name(),
+                    auction.getStartingPrice(),
+                    auction.getStartTimeUtc().toString(),
+                    auction.getEndTimeUtc().toString(),
+                    auction.getSessionId()))
+                .toList();
+            return new MySellingItem(
+                item.getId(),
+                item.getName(),
+                item.getDescription(),
+                item.getCategory().name(),
+                item.getLocation(),
+                item.isActive(),
+                item.getCreatedAtUtc().toString(),
+                auctions);
+          })
+          .toList();
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Invalid seller inventory request.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Seller inventory is unavailable.");
+    }
+  }
+
+  @Override
+  public PublicLotDetail getPublicLotDetail(long auctionId)
+      throws ServiceException {
+    if (auctionId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "auctionId must be positive");
+    }
+
+    Auction auction = requireAuction(auctionId);
+    syncIfSchedulerPresent(auction);
+
+    Item item = auctionService.findItem(auction.getItemId());
+
+    if (item == null || !item.isActive()) {
+      throw new ServiceException(
+          AuctionMessage.ERR_NOT_FOUND,
+          "Public lot was not found.");
+    }
+
+    Bid highestBid = auctionService.getHighestBid(auction);
+    long currentPrice = highestBid == null
+        ? auction.getStartingPrice()
+        : highestBid.getAmount();
+    long increment = auctionService.calculateMinimumIncrement(auction);
+    Long minimumNextBid;
+    try {
+      minimumNextBid = Math.addExact(currentPrice, increment);
+    } catch (ArithmeticException e) {
+      minimumNextBid = null;
+    }
+
+    return new PublicLotDetail(
+        auction.getId(),
+        auction.getItemId(),
+        item.getName(),
+        item.getDescription(),
+        item.getCategory().name(),
+        item.getLocation(),
+        auctionService.findCoverMediaId(auction.getItemId()),
+        auction.getStartingPrice(),
+        currentPrice,
+        auction.getStatus().name(),
+        auction.getStartTimeUtc().toString(),
+        auction.getEndTimeUtc().toString(),
+        auction.getBids().size(),
+        auction.getSessionId(),
+        minimumNextBid);
+  }
+
+  @Override
+  public List<BidHistoryEntry> getBidHistory(long auctionId) throws ServiceException {
+    if (auctionId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "auctionId must be positive.");
+    }
+
+    Auction auction = requireAuction(auctionId);
+    syncIfSchedulerPresent(auction);
+
+    try {
+      return auction.getBids().stream()
+          .sorted(
+              java.util.Comparator
+                  .comparing(Bid::getTimestamp)
+                  .thenComparing(
+                      Bid::getBidId,
+                      java.util.Comparator.nullsLast(
+                          java.util.Comparator.naturalOrder())))
+          .map(bid -> new BidHistoryEntry(
+              bid.getBidId(),
+              bid.getBidderId(),
+              bid.getAmount(),
+              bid.getTimestamp().toString()))
+          .toList();
+
+    } catch (RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR,
+          "Unable to retrieve bid history.");
+    }
+  }
+
+  @Override
+  public boolean addFavorite(long userId, long itemId) throws ServiceException {
+    validateFavoriteIdentity(userId, itemId);
+    try {
+      return auctionService.addFavorite(userId, itemId);
+    } catch (AuctionService.ItemNotFoundException e) {
+      throw new ServiceException(AuctionMessage.ERR_NOT_FOUND, "Item not found.");
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, "Invalid favorite request.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Favorite is unavailable.");
+    }
+  }
+
+  @Override
+  public boolean removeFavorite(long userId, long itemId) throws ServiceException {
+    validateFavoriteIdentity(userId, itemId);
+    try {
+      return auctionService.removeFavorite(userId, itemId);
+    } catch (AuctionService.ItemNotFoundException e) {
+      throw new ServiceException(AuctionMessage.ERR_NOT_FOUND, "Item not found.");
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, "Invalid favorite request.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Favorite is unavailable.");
+    }
+  }
+
+  @Override
+  public List<MyFavoriteItem> listMyFavorites(long userId) throws ServiceException {
+    if (userId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Authenticated user ID must be positive.");
+    }
+    try {
+      return auctionService.listFavorites(userId).stream()
+          .map(favorite -> {
+            Item item = favorite.item();
+            return new MyFavoriteItem(
+                item.getId(),
+                item.getName(),
+                item.getDescription(),
+                item.getCategory().name(),
+                item.getLocation(),
+                item.isActive(),
+                item.getCreatedAtUtc().toString(),
+                favorite.favoritedAtUtc());
+          })
+          .toList();
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, "Invalid favorites request.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Favorites are unavailable.");
+    }
+  }
+
+  @Override
+  public List<MyWonLot> listMyWonLots(long userId) throws ServiceException {
+    if (userId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Authenticated user ID must be positive.");
+    }
+    try {
+      return auctionService.listWonLots(userId).stream()
+          .map(wonLot -> {
+            Auction auction = wonLot.auction();
+            Item item = wonLot.item();
+            return new MyWonLot(
+                auction.getId(),
+                auction.getItemId(),
+                auction.getStatus().name(),
+                wonLot.winningAmountVnd(),
+                wonLot.winningBidTimeUtc().toString(),
+                auction.getStartTimeUtc().toString(),
+                auction.getEndTimeUtc().toString(),
+                auction.getSessionId(),
+                item.getName(),
+                item.getDescription(),
+                item.getCategory().name(),
+                item.getLocation(),
+                item.isActive());
+          })
+          .toList();
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, "Invalid won-lots request.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, "Won lots are unavailable.");
+    }
+  }
+
+  private static void validateFavoriteIdentity(long userId, long itemId)
+      throws ServiceException {
+    if (userId <= 0 || itemId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "User and item IDs must be positive.");
     }
   }
 
@@ -361,28 +778,338 @@ public class AuctionServiceGatewayImpl
           .orElseThrow(() -> new ServiceException(
               AuctionMessage.ERR_NOT_FOUND, "User not found: " + userId));
 
-      String displayName = (user.getDisplayName() != null && !user.getDisplayName().isBlank())
-          ? user.getDisplayName()
-          : user.getUsername();
-      List<String> roles = (user.getRoles() == null)
-          ? List.of()
-          : user.getRoles().stream()
-          .map(Role::name)
-          .sorted()
-          .toList();
-
-      return new UserProfile(
-          user.getId(),
-          user.getUsername(),
-          displayName,
-          user.getEmail(),
-          user.getPhone(),
-          roles);
+      return toUserProfile(user);
     } catch (ServiceException e) {
       throw e;
     } catch (SQLException | RuntimeException e) {
       throw new ServiceException(AuctionMessage.ERR_INTERNAL_ERROR, e.getMessage());
     }
+  }
+
+  @Override
+  public UserProfile updateCurrentUserProfile(long userId, String displayName)
+      throws ServiceException {
+    if (userId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "userId must be positive");
+    }
+    if (authService == null) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "AuthService is not configured");
+    }
+
+    try {
+      return toUserProfile(authService.updateCurrentUserProfile(userId, displayName));
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
+    } catch (SQLException | RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Profile update failed");
+    }
+  }
+
+  /**
+   * Updates the authenticated user's profile fields without changing the avatar.
+   *
+   * @param userId ID of the authenticated user
+   * @param displayName optional new display name
+   * @param email optional new email address
+   * @param phone optional new phone number
+   * @param avatarMediaId ignored because avatar updates use the dedicated avatar endpoint
+   * @return the updated user profile
+   * @throws ServiceException if the profile cannot be updated
+   */
+  @Override
+  public UserProfile updateCurrentUserProfile(
+      long userId,
+      String displayName,
+      String email,
+      String phone,
+      Long avatarMediaId) throws ServiceException {
+    if (userId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "userId must be positive");
+    }
+    if (authService == null) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "AuthService is not configured");
+    }
+
+    try {
+      // Avatar changes are handled only by updateCurrentUserAvatar().
+      User updated = authService.updateCurrentUserProfile(
+          userId, displayName, email, phone, null);
+      return toUserProfile(updated);
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
+    } catch (SQLException | RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Profile update failed");
+    }
+  }
+
+  @Override
+  public UserProfile changeUsername(long userId, String newUsername)
+      throws ServiceException {
+    if (userId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "userId must be positive");
+    }
+    if (authService == null) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "AuthService is not configured");
+    }
+
+    try {
+      return toUserProfile(authService.changeUsername(userId, newUsername));
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
+    } catch (IllegalStateException e) {
+      throw new ServiceException(AuctionMessage.ERR_CONFLICT, e.getMessage());
+    } catch (SQLException e) {
+      if (isUniqueConstraintViolation(e)) {
+        throw new ServiceException(
+            AuctionMessage.ERR_CONFLICT, "Username already exists");
+      }
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Username update failed");
+    } catch (RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Username update failed");
+    }
+  }
+
+  @Override
+  public boolean changePassword(long userId, String currentPassword, String newPassword)
+      throws ServiceException {
+    if (userId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "userId must be positive");
+    }
+    if (authService == null) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "AuthService is not configured");
+    }
+
+    try {
+      return authService.changePassword(userId, currentPassword, newPassword);
+    } catch (AuthenticationException e) {
+      throw new ServiceException(AuctionMessage.ERR_UNAUTHENTICATED, e.getMessage());
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, e.getMessage());
+    } catch (SQLException | RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Password change failed");
+    }
+  }
+
+  @Override
+  public UserProfile updateCurrentUserAvatar(long userId, long avatarMediaId)
+      throws ServiceException {
+    if (userId <= 0 || avatarMediaId <= 0) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST,
+          "userId and avatarMediaId must be positive.");
+    }
+    if (authService == null) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "AuthService is not configured");
+    }
+    if (mediaStorageService == null) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR,
+          "Media storage is not configured on this server.");
+    }
+    try {
+      mediaStorageService.requireOwnedReadyMedia(userId, avatarMediaId);
+      User updated = authService.updateCurrentUserProfile(
+          userId, null, null, null, avatarMediaId);
+      return toUserProfile(updated);
+    } catch (SecurityException forbidden) {
+      throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, forbidden.getMessage());
+    } catch (IllegalArgumentException | IllegalStateException invalid) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, invalid.getMessage());
+    } catch (SQLException sqlFailure) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR,
+          "Database error while updating user avatar.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Avatar update failed.");
+    }
+  }
+
+  @Override
+  public MediaUploadSession startMediaUpload(long userId, long expectedSizeBytes)
+      throws ServiceException {
+    MediaStorageService storage = requireMediaStorageService();
+    try {
+      MediaStorageService.UploadSession upload = storage.startUpload(userId, expectedSizeBytes);
+      return new MediaUploadSession(
+          upload.mediaId(), upload.uploadId(), upload.expectedSizeBytes(), upload.nextOffset());
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Invalid media upload request.");
+    } catch (SecurityException e) {
+      throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, "Media upload is forbidden.");
+    } catch (SQLException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media metadata could not be stored.");
+    } catch (IOException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media storage is unavailable.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media upload could not be started.");
+    }
+  }
+
+  @Override
+  public MediaChunkProgress appendMediaChunk(
+      long userId, String uploadId, long byteOffset, byte[] bytes) throws ServiceException {
+    MediaStorageService storage = requireMediaStorageService();
+    try {
+      MediaStorageService.ChunkProgress progress =
+          storage.appendChunk(userId, uploadId, byteOffset, bytes);
+      return new MediaChunkProgress(progress.uploadId(), progress.nextOffset());
+    } catch (MediaStorageService.UnknownMediaUploadException e) {
+      throw new ServiceException(AuctionMessage.ERR_NOT_FOUND, "Media upload was not found.");
+    } catch (MediaStorageService.MediaUploadConflictException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_CONFLICT, "Chunk conflicts with upload progress.");
+    } catch (SecurityException e) {
+      throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, "Media upload is forbidden.");
+    } catch (IllegalStateException e) {
+      throw new ServiceException(AuctionMessage.ERR_CONFLICT, "Media upload is not writable.");
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Invalid media chunk request.");
+    } catch (SQLException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media metadata could not be updated.");
+    } catch (IOException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media storage is unavailable.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media chunk could not be stored.");
+    }
+  }
+
+  @Override
+  public CompletedMedia completeMediaUpload(long userId, String uploadId)
+      throws ServiceException {
+    MediaStorageService storage = requireMediaStorageService();
+    try {
+      MediaStorageService.CompletedMedia completed = storage.completeUpload(userId, uploadId);
+      return new CompletedMedia(
+          completed.mediaId(),
+          completed.uploadId(),
+          completed.sizeBytes(),
+          completed.contentType(),
+          completed.sha256());
+    } catch (MediaStorageService.UnknownMediaUploadException e) {
+      throw new ServiceException(AuctionMessage.ERR_NOT_FOUND, "Media upload was not found.");
+    } catch (SecurityException e) {
+      throw new ServiceException(AuctionMessage.ERR_FORBIDDEN, "Media upload is forbidden.");
+    } catch (IllegalStateException e) {
+      throw new ServiceException(AuctionMessage.ERR_CONFLICT, "Media upload is not complete.");
+    } catch (MediaStorageService.InvalidImageException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, "Uploaded image is invalid.");
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INVALID_REQUEST, "Invalid media upload request.");
+    } catch (SQLException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media metadata could not be updated.");
+    } catch (IOException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media storage is unavailable.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media upload could not be completed.");
+    }
+  }
+
+  @Override
+  public List<GalleryMedia> getItemMediaGallery(
+      long itemId, Long requestingUserId, String requestingRole) throws ServiceException {
+    MediaStorageService storage = requireMediaStorageService();
+    try {
+      return storage.getItemGallery(itemId, requestingUserId, requestingRole).stream()
+          .map(media -> new GalleryMedia(
+              media.mediaId(),
+              media.position(),
+              media.isCover(),
+              media.contentType(),
+              media.sizeBytes(),
+              media.sha256()))
+          .toList();
+    } catch (MediaStorageService.UnknownMediaException e) {
+      throw new ServiceException(AuctionMessage.ERR_NOT_FOUND, "Item was not found.");
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, "Invalid item ID.");
+    } catch (SQLException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media gallery metadata is unavailable.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media gallery could not be retrieved.");
+    }
+  }
+
+  @Override
+  public MediaDownloadChunk downloadMediaChunk(
+      long mediaId, long offset, Long requestingUserId, String requestingRole)
+      throws ServiceException {
+    MediaStorageService storage = requireMediaStorageService();
+    try {
+      MediaStorageService.MediaDownloadChunk chunk =
+          storage.readMediaChunk(mediaId, offset, requestingUserId, requestingRole);
+      return new MediaDownloadChunk(
+          chunk.mediaId(), chunk.offset(), chunk.nextOffset(), chunk.data());
+    } catch (MediaStorageService.UnknownMediaException e) {
+      throw new ServiceException(AuctionMessage.ERR_NOT_FOUND, "Media was not found.");
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(AuctionMessage.ERR_INVALID_REQUEST, "Invalid media download.");
+    } catch (SQLException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media metadata is unavailable.");
+    } catch (IOException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media storage is unavailable.");
+    } catch (RuntimeException e) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media chunk could not be retrieved.");
+    }
+  }
+
+  private MediaStorageService requireMediaStorageService() throws ServiceException {
+    if (mediaStorageService == null) {
+      throw new ServiceException(
+          AuctionMessage.ERR_INTERNAL_ERROR, "Media storage is not configured.");
+    }
+    return mediaStorageService;
+  }
+
+  private static UserProfile toUserProfile(User user) {
+    String displayName = (user.getDisplayName() != null && !user.getDisplayName().isBlank())
+        ? user.getDisplayName()
+        : user.getUsername();
+    List<String> roles = (user.getRoles() == null)
+        ? List.of()
+        : user.getRoles().stream()
+        .map(Role::name)
+        .sorted()
+        .toList();
+    return new UserProfile(
+        user.getId(),
+        user.getUsername(),
+        displayName,
+        user.getEmail(),
+        user.getPhone(),
+        user.getAvatarMediaId(),
+        roles);
   }
 
   @Override
@@ -516,6 +1243,22 @@ public class AuctionServiceGatewayImpl
     }
   }
 
+  private void synchronizeCommittedListing(Auction auction) {
+    if (scheduler == null) {
+      return;
+    }
+    try {
+      scheduler.syncIfDue(auction);
+    } catch (RuntimeException synchronizationFailure) {
+      System.err.println(
+          "Listing auction "
+              + auction.getId()
+              + " is committed; scheduler synchronization will be retried by recovery ("
+              + synchronizationFailure.getClass().getSimpleName()
+              + ").");
+    }
+  }
+
   private void notifyListeners(long auctionId, Consumer<AuctionEventListener> action) {
     List<AuctionEventListener> listeners = listenersByAuction.get(auctionId);
     if (listeners == null) {
@@ -556,18 +1299,18 @@ public class AuctionServiceGatewayImpl
 
   private static ItemSnapshot toItemSnapshot(Item item) {
     return new ItemSnapshot(
-            item.getId(),
-            item.getOwnerId(),
-            item.getName(),
-            item.getDescription(),
-            item.getCategory().name(),
-            item.getLocation(),
-            item.getImagePath(),
-            item.getOwnerName(),
-            item.getOwnerEmail(),
-            item.getOwnerPhone(),
-            item.getCreatedAtUtc().toString(),
-            item.isActive());
+        item.getId(),
+        item.getOwnerId(),
+        item.getName(),
+        item.getDescription(),
+        item.getCategory().name(),
+        item.getLocation(),
+        item.getImagePath(),
+        item.getOwnerName(),
+        item.getOwnerEmail(),
+        item.getOwnerPhone(),
+        item.getCreatedAtUtc().toString(),
+        item.isActive());
   }
 
   private AuctionSnapshot toAuctionSnapshot(Auction auction) {
@@ -575,6 +1318,14 @@ public class AuctionServiceGatewayImpl
     long currentPrice =
         highestBid == null ? auction.getStartingPrice() : highestBid.getAmount();
     Long highestBidderId = highestBid == null ? null : highestBid.getBidderId();
+    long increment = auctionService.calculateMinimumIncrement(auction);
+    Long minimumNextBid;
+
+    try {
+      minimumNextBid = Math.addExact(currentPrice, increment);
+    } catch (ArithmeticException e) {
+      minimumNextBid = null;
+    }
 
     return new AuctionSnapshot(
         auction.getId(),
@@ -587,7 +1338,8 @@ public class AuctionServiceGatewayImpl
         auction.getEndTimeUtc().toString(),
         auction.getBids().size(),
         highestBidderId,
-        auction.getSessionId());
+        auction.getSessionId(),
+        minimumNextBid);
   }
 
   private AuctionListItem toListItem(Auction auction) {
@@ -606,6 +1358,7 @@ public class AuctionServiceGatewayImpl
         : "OTHER";
     String location = (item != null) ? item.getLocation() : null;
     String imagePath = (item != null) ? item.getImagePath() : null;
+    Long coverMediaId = auctionService.findCoverMediaId(auction.getItemId());
 
     return new AuctionListItem(
         auction.getId(),
@@ -621,7 +1374,9 @@ public class AuctionServiceGatewayImpl
         auction.getStartTimeUtc().toString(),
         auction.getEndTimeUtc().toString(),
         auction.getBids().size(),
-        highestBidderId);
+        highestBidderId,
+        auction.getSessionId(),
+        coverMediaId);
   }
 
   private static String resolvePrimaryRole(Set<Role> roles) {
@@ -700,7 +1455,7 @@ public class AuctionServiceGatewayImpl
     String message = e.getMessage();
 
     return message != null
-            && message.toLowerCase(java.util.Locale.ROOT)
-            .contains("unique constraint failed");
+        && message.toLowerCase(java.util.Locale.ROOT)
+        .contains("unique constraint failed");
   }
 }

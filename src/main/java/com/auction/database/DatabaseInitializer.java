@@ -21,7 +21,7 @@ public final class DatabaseInitializer {
   private static final int VERSION_EIGHT = 8;
   private static final int VERSION_NINE = 9;
   private static final int VERSION_TEN = 10;
-  private static final int CURRENT_SCHEMA_VERSION = 10;
+  private static final int CURRENT_SCHEMA_VERSION = 11;
   private static final String MEDIA_TABLE_SQL =
       """
       CREATE TABLE IF NOT EXISTS MEDIA (
@@ -182,6 +182,51 @@ public final class DatabaseInitializer {
           ),
           FOREIGN KEY (user_id) REFERENCES USERS (user_id) ON DELETE RESTRICT,
           FOREIGN KEY (item_id) REFERENCES ITEMS (item_id) ON DELETE RESTRICT,
+          FOREIGN KEY (auction_id) REFERENCES AUCTIONS (auction_id) ON DELETE RESTRICT
+      )
+      """;
+  private static final String ITEM_DETAILS_TABLE_SQL =
+      """
+      CREATE TABLE IF NOT EXISTS ITEM_DETAILS (
+          item_id INTEGER PRIMARY KEY,
+          category_detail TEXT
+              CHECK (
+                  category_detail IS NULL
+                  OR length(trim(category_detail)) BETWEEN 1 AND 250
+              ),
+          signature TEXT
+              CHECK (
+                  signature IS NULL
+                  OR signature IN ('SIGNED', 'UNSIGNED', 'NOT_SURE')
+              ),
+          provenance TEXT
+              CHECK (
+                  provenance IS NULL
+                  OR length(trim(provenance)) BETWEEN 1 AND 2000
+              ),
+          item_condition TEXT
+              CHECK (
+                  item_condition IS NULL
+                  OR length(trim(item_condition)) BETWEEN 1 AND 500
+              ),
+          FOREIGN KEY (item_id) REFERENCES ITEMS (item_id) ON DELETE RESTRICT
+      )
+      """;
+  private static final String LISTING_CONTACTS_TABLE_SQL =
+      """
+      CREATE TABLE IF NOT EXISTS LISTING_CONTACTS (
+          auction_id INTEGER PRIMARY KEY,
+          full_name TEXT NOT NULL
+              CHECK (length(trim(full_name)) BETWEEN 1 AND 160),
+          email TEXT NOT NULL
+              CHECK (length(email) BETWEEN 3 AND 254),
+          country_code TEXT NOT NULL
+              CHECK (
+                  length(country_code) BETWEEN 2 AND 5
+                  AND substr(country_code, 1, 1) = '+'
+              ),
+          phone TEXT NOT NULL
+              CHECK (length(phone) BETWEEN 7 AND 15),
           FOREIGN KEY (auction_id) REFERENCES AUCTIONS (auction_id) ON DELETE RESTRICT
       )
       """;
@@ -431,7 +476,6 @@ public final class DatabaseInitializer {
     }
 
     int version = getUserVersion(connection);
-
     if (version > CURRENT_SCHEMA_VERSION) {
       throw incompatibleDatabase(
           "Unsupported schema version "
@@ -441,13 +485,11 @@ public final class DatabaseInitializer {
     }
 
     Set<String> applicationTables = findApplicationTables(connection);
-
     if (applicationTables.isEmpty()) {
       if (version == 0 && findAllTables(connection).isEmpty()) {
         initializeFreshDatabase(connection);
         return;
       }
-
       throw incompatibleDatabase(
           "existing database is missing all required application tables");
     }
@@ -457,40 +499,11 @@ public final class DatabaseInitializer {
     }
 
     Set<String> userColumns = findColumns(connection, "USERS");
-
     if (!userColumns.contains("phone")) {
       throw new SQLException(
           "USERS table is missing the required phone column. "
               + "An explicit data migration is required; "
               + "the database schema and user_version have not been modified.");
-    }
-
-    // Detect databases created by the old Marketplace V6-V9 line.
-    // Those databases have avatar_media_id but do not have Register V6 owner columns.
-    if (version >= VERSION_SIX && version < CURRENT_SCHEMA_VERSION) {
-      Set<String> itemColumns = findColumns(connection, "ITEMS");
-
-      int ownerColumnCount = 0;
-      for (String column : Set.of("owner_name", "owner_email", "owner_phone")) {
-        if (itemColumns.contains(column)) {
-          ownerColumnCount++;
-        }
-      }
-
-      if (ownerColumnCount > 0 && ownerColumnCount < 3) {
-        throw incompatibleDatabase(
-            "ITEMS has an incomplete owner contact schema");
-      }
-
-      if (ownerColumnCount == 0) {
-        if (!userColumns.contains("avatar_media_id")) {
-          throw incompatibleDatabase(
-              "Cannot identify legacy Marketplace schema: avatar_media_id is missing");
-        }
-
-        migrateLegacyMarketplaceOwnerContact(connection, version);
-        version = getUserVersion(connection);
-      }
     }
 
     if (version == 1) {
@@ -501,124 +514,127 @@ public final class DatabaseInitializer {
       migrateVersionThreeToFour(connection);
       migrateVersionFourToFive(connection);
       migrateVersionFiveToSix(connection);
-
+      migrateVersionSixToSeven(connection);
+      migrateVersionSevenToEight(connection);
     } else if (version == 0) {
       boolean hasLegacyPaidStatus = hasLegacyPaidStatusConstraint(connection);
       boolean hasLegacyItemCategories =
           hasLegacyItemsCategoryConstraint(connection);
-
       validateCurrentSchema(connection, hasLegacyPaidStatus, true);
-
       if (hasLegacyItemCategories) {
         ensureItemCategoriesCanBeMigrated(connection);
       }
-
       if (hasLegacyPaidStatus) {
         migrateVersionOneToTwo(connection);
       }
-
       migrateVersionTwoToThree(connection);
       migrateVersionThreeToFour(connection);
       migrateVersionFourToFive(connection);
       migrateVersionFiveToSix(connection);
-
+      migrateVersionSixToSeven(connection);
+      migrateVersionSevenToEight(connection);
     } else if (version == 2) {
       boolean hasLegacyItemCategories =
           hasLegacyItemsCategoryConstraint(connection);
-
       validateCurrentSchema(connection, false, true);
-
       if (hasLegacyItemCategories) {
         ensureItemCategoriesCanBeMigrated(connection);
       }
-
       migrateVersionTwoToThree(connection);
       migrateVersionThreeToFour(connection);
       migrateVersionFourToFive(connection);
       migrateVersionFiveToSix(connection);
-
+      migrateVersionSixToSeven(connection);
+      migrateVersionSevenToEight(connection);
     } else if (version == 3) {
       migrateVersionThreeToFour(connection);
       migrateVersionFourToFive(connection);
       migrateVersionFiveToSix(connection);
-
+      migrateVersionSixToSeven(connection);
+      migrateVersionSevenToEight(connection);
     } else if (version == VERSION_FOUR) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
       migrateVersionFourToFive(connection);
       migrateVersionFiveToSix(connection);
-
+      migrateVersionSixToSeven(connection);
+      migrateVersionSevenToEight(connection);
     } else if (version == VERSION_FIVE) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
       validateVersionFiveSchema(connection);
       migrateVersionFiveToSix(connection);
-
-    } else if (version >= VERSION_SIX && version <= CURRENT_SCHEMA_VERSION) {
+      migrateVersionSixToSeven(connection);
+      migrateVersionSevenToEight(connection);
+    } else if (version == VERSION_SEVEN) {
       validateCurrentSchema(connection, false, false);
       validateVersionFourColumns(connection);
       validateVersionFiveSchema(connection);
       validateVersionSixSchema(connection);
-
-      if (version >= VERSION_SEVEN) {
-        validateVersionSevenSchema(connection);
-      }
-      if (version >= VERSION_EIGHT) {
-        validateVersionEightSchema(connection);
-      }
-      if (version >= VERSION_NINE) {
-        validateVersionNineSchema(connection);
-      }
-      if (version >= VERSION_TEN) {
-        validateVersionTenSchema(connection);
-      }
-
+      validateVersionSevenSchema(connection);
+      migrateVersionSevenToEight(connection);
+    } else if (version == VERSION_EIGHT) {
+      validateCurrentSchema(connection, false, false);
+      validateVersionFourColumns(connection);
+      validateVersionFiveSchema(connection);
+      validateVersionSixSchema(connection);
+      validateVersionSevenSchema(connection);
+      validateVersionEightSchema(connection);
+    } else if (version == VERSION_NINE) {
+      validateCurrentSchema(connection, false, false);
+      validateVersionFourColumns(connection);
+      validateVersionFiveSchema(connection);
+      validateVersionSixSchema(connection);
+      validateVersionSevenSchema(connection);
+      validateVersionEightSchema(connection);
+      validateVersionNineSchema(connection);
+    } else if (version == VERSION_TEN) {
+      validateCurrentSchema(connection, false, false);
+      validateVersionFourColumns(connection);
+      validateVersionFiveSchema(connection);
+      validateVersionSixSchema(connection);
+      validateVersionSevenSchema(connection);
+      validateVersionEightSchema(connection);
+      validateVersionNineSchema(connection);
+      validateVersionTenSchema(connection);
+    } else if (version == CURRENT_SCHEMA_VERSION) {
+      validateCurrentSchema(connection, false, false);
+      validateVersionFourColumns(connection);
+      validateVersionFiveSchema(connection);
+      validateVersionSixSchema(connection);
+      validateVersionSevenSchema(connection);
+      validateVersionEightSchema(connection);
+      validateVersionNineSchema(connection);
+      validateVersionTenSchema(connection);
+      validateVersionElevenSchema(connection);
+    } else if (version == VERSION_SIX) {
+      validateCurrentSchema(connection, false, false);
+      validateVersionFourColumns(connection);
+      validateVersionFiveSchema(connection);
+      validateVersionSixSchema(connection);
+      migrateVersionSixToSeven(connection);
+      migrateVersionSevenToEight(connection);
     } else {
       throw incompatibleDatabase(
           "unsupported schema version " + version);
     }
 
-    // Upgrade all older supported schemas to V10.
-    int currentVersion = getUserVersion(connection);
-
-    if (currentVersion == VERSION_SIX) {
-      migrateVersionSixToSeven(connection);
-      currentVersion = getUserVersion(connection);
-    }
-
-    if (currentVersion == VERSION_SEVEN) {
-      migrateVersionSevenToEight(connection);
-      currentVersion = getUserVersion(connection);
-    }
-
-    if (currentVersion == VERSION_EIGHT) {
+    if (getUserVersion(connection) == VERSION_EIGHT) {
       migrateVersionEightToNine(connection);
-      currentVersion = getUserVersion(connection);
     }
-
-    if (currentVersion == VERSION_NINE) {
+    if (getUserVersion(connection) == VERSION_NINE) {
       migrateVersionNineToTen(connection);
     }
-
-    // Verify the complete schema after all upgrades.
-    validateCurrentSchema(connection, false, false);
-    validateVersionFourColumns(connection);
-    validateVersionFiveSchema(connection);
-    validateVersionSixSchema(connection);
-    validateVersionSevenSchema(connection);
-    validateVersionEightSchema(connection);
-    validateVersionNineSchema(connection);
-    validateVersionTenSchema(connection);
+    if (getUserVersion(connection) == VERSION_TEN) {
+      migrateVersionTenToEleven(connection);
+    }
   }
 
   private static void initializeFreshDatabase(Connection connection) throws SQLException {
     boolean originalAutoCommit = connection.getAutoCommit();
-
     try {
       connection.setAutoCommit(false);
-
       String schemaSql = loadSchema();
-
       try (Statement statement = connection.createStatement()) {
         statement.executeUpdate(schemaSql);
       }
@@ -631,14 +647,12 @@ public final class DatabaseInitializer {
       validateVersionEightSchema(connection);
       validateVersionNineSchema(connection);
       validateVersionTenSchema(connection);
-
+      validateVersionElevenSchema(connection);
       setUserVersion(connection, CURRENT_SCHEMA_VERSION);
       connection.commit();
-
     } catch (SQLException exception) {
       rollback(connection, exception);
       throw exception;
-
     } finally {
       connection.setAutoCommit(originalAutoCommit);
     }
@@ -868,47 +882,6 @@ public final class DatabaseInitializer {
   }
 
   private static void validateVersionSixSchema(Connection connection)
-          throws SQLException {
-
-    Set<String> expectedColumns =
-            Set.of("owner_name", "owner_email", "owner_phone");
-
-    Set<String> validatedColumns = new LinkedHashSet<>();
-
-    try (Statement statement = connection.createStatement();
-         var resultSet = statement.executeQuery("PRAGMA table_info(ITEMS)")) {
-
-      while (resultSet.next()) {
-        String name = resultSet.getString("name");
-
-        if (expectedColumns.contains(name)) {
-          String type = resultSet.getString("type");
-
-          if (!"TEXT".equalsIgnoreCase(type)
-                  || resultSet.getInt("notnull") != 0
-                  || resultSet.getString("dflt_value") != null) {
-
-            throw incompatibleDatabase(
-                    "ITEMS."
-                            + name
-                            + " must be nullable TEXT without a default value");
-          }
-
-          validatedColumns.add(name);
-        }
-      }
-    }
-
-    Set<String> missingColumns = new LinkedHashSet<>(expectedColumns);
-    missingColumns.removeAll(validatedColumns);
-
-    if (!missingColumns.isEmpty()) {
-      throw incompatibleDatabase(
-              "ITEMS is missing required version 6 columns: " + missingColumns);
-    }
-  }
-
-  private static void validateVersionSevenSchema(Connection connection)
       throws SQLException {
     try (Statement statement = connection.createStatement();
          var columns = statement.executeQuery("PRAGMA table_info(USERS)")) {
@@ -927,7 +900,7 @@ public final class DatabaseInitializer {
     throw incompatibleDatabase("USERS.avatar_media_id column is missing");
   }
 
-  private static void validateVersionEightSchema(Connection connection)
+  private static void validateVersionSevenSchema(Connection connection)
       throws SQLException {
     Set<String> tables = findAllTables(connection);
     if (!tables.containsAll(
@@ -1083,7 +1056,7 @@ public final class DatabaseInitializer {
     validateNoForeignKey(connection, "USERS", "avatar_media_id");
   }
 
-  private static void validateVersionNineSchema(Connection connection)
+  private static void validateVersionEightSchema(Connection connection)
       throws SQLException {
     if (!findAllTables(connection).contains("USER_FAVORITES")) {
       throw incompatibleDatabase("USER_FAVORITES table is missing");
@@ -1116,7 +1089,7 @@ public final class DatabaseInitializer {
         USER_FAVORITES_ORDER_INDEX_SQL);
   }
 
-  private static void validateVersionTenSchema(Connection connection)
+  private static void validateVersionNineSchema(Connection connection)
       throws SQLException {
     if (!findAllTables(connection).contains("LISTING_SUBMISSIONS")) {
       throw incompatibleDatabase("LISTING_SUBMISSIONS table is missing");
@@ -1163,6 +1136,117 @@ public final class DatabaseInitializer {
     }
     validateUniqueIndexColumns(connection, "LISTING_SUBMISSIONS", Set.of("item_id"));
     validateUniqueIndexColumns(connection, "LISTING_SUBMISSIONS", Set.of("auction_id"));
+  }
+
+  private static void validateVersionTenSchema(Connection connection)
+      throws SQLException {
+    Set<String> tables = findAllTables(connection);
+    if (!tables.containsAll(Set.of("ITEM_DETAILS", "LISTING_CONTACTS"))) {
+      throw incompatibleDatabase(
+          "one or more version 10 listing detail tables are missing");
+    }
+
+    validateColumns(
+        connection,
+        "ITEM_DETAILS",
+        Set.of(
+            "item_id",
+            "category_detail",
+            "signature",
+            "provenance",
+            "item_condition"));
+    validatePrimaryKey(connection, "ITEM_DETAILS", Set.of("item_id"));
+    validateNullableColumns(
+        connection,
+        "ITEM_DETAILS",
+        Set.of(
+            "category_detail",
+            "signature",
+            "provenance",
+            "item_condition"));
+    validateForeignKeyAction(
+        connection, "ITEM_DETAILS", "item_id", "ITEMS", "item_id", "RESTRICT");
+    String itemDetailsSql =
+        normalizeSql(findCreateTableSql(connection, "ITEM_DETAILS"));
+    if (!itemDetailsSql.contains(
+            "category_detailtextcheck(category_detailisnullor"
+                + "length(trim(category_detail))between1and250)")
+        || !itemDetailsSql.contains(
+            "signaturetextcheck(signatureisnullorsignaturein("
+                + "'signed','unsigned','not_sure'))")
+        || !itemDetailsSql.contains(
+            "provenancetextcheck(provenanceisnullor"
+                + "length(trim(provenance))between1and2000)")
+        || !itemDetailsSql.contains(
+            "item_conditiontextcheck(item_conditionisnullor"
+                + "length(trim(item_condition))between1and500)")) {
+      throw incompatibleDatabase(
+          "ITEM_DETAILS is missing required detail constraints");
+    }
+
+    validateColumns(
+        connection,
+        "LISTING_CONTACTS",
+        Set.of("auction_id", "full_name", "email", "country_code", "phone"));
+    validatePrimaryKey(connection, "LISTING_CONTACTS", Set.of("auction_id"));
+    validateNotNullColumns(
+        connection,
+        "LISTING_CONTACTS",
+        Set.of("full_name", "email", "country_code", "phone"));
+    validateForeignKeyAction(
+        connection,
+        "LISTING_CONTACTS",
+        "auction_id",
+        "AUCTIONS",
+        "auction_id",
+        "RESTRICT");
+    String contactsSql =
+        normalizeSql(findCreateTableSql(connection, "LISTING_CONTACTS"));
+    if (!contactsSql.contains(
+            "full_nametextnotnullcheck(length(trim(full_name))between1and160)")
+        || !contactsSql.contains(
+            "emailtextnotnullcheck(length(email)between3and254)")
+        || !contactsSql.contains(
+            "country_codetextnotnullcheck(length(country_code)between2and5"
+                + "andsubstr(country_code,1,1)='+')")
+        || !contactsSql.contains(
+            "phonetextnotnullcheck(length(phone)between7and15)")) {
+      throw incompatibleDatabase(
+          "LISTING_CONTACTS is missing required contact constraints");
+    }
+  }
+
+  private static void validateVersionElevenSchema(Connection connection)
+      throws SQLException {
+    Set<String> validatedColumns = new LinkedHashSet<>();
+    try (Statement statement = connection.createStatement();
+         var resultSet = statement.executeQuery("PRAGMA table_info(ITEMS)")) {
+      while (resultSet.next()) {
+        String name = resultSet.getString("name");
+        if ("owner_name".equals(name)
+            || "owner_email".equals(name)
+            || "owner_phone".equals(name)) {
+          String type = resultSet.getString("type");
+          if (!"TEXT".equalsIgnoreCase(type)
+              || resultSet.getInt("notnull") != 0
+              || resultSet.getString("dflt_value") != null) {
+            throw incompatibleDatabase(
+                "ITEMS."
+                    + name
+                    + " must be nullable TEXT without a default value");
+          }
+          validatedColumns.add(name);
+        }
+      }
+    }
+
+    Set<String> missingColumns =
+        new LinkedHashSet<>(Set.of("owner_name", "owner_email", "owner_phone"));
+    missingColumns.removeAll(validatedColumns);
+    if (!missingColumns.isEmpty()) {
+      throw incompatibleDatabase(
+          "ITEMS is missing required version 11 columns: " + missingColumns);
+    }
   }
 
   private static void validateColumns(
@@ -1696,90 +1780,35 @@ public final class DatabaseInitializer {
   }
 
   private static void migrateVersionFiveToSix(Connection connection)
-          throws SQLException {
-
+      throws SQLException {
     boolean originalAutoCommit = connection.getAutoCommit();
-
     if (!originalAutoCommit) {
-      throw new SQLException(
-              "Schema migration requires an auto-commit connection");
+      throw new SQLException("Schema migration requires an auto-commit connection");
     }
 
     try {
       connection.setAutoCommit(false);
-
       try {
-        // Ensure that the existing database really has a valid V5 schema.
         validateCurrentSchema(connection, false, false);
         validateVersionFourColumns(connection);
         validateVersionFiveSchema(connection);
-
-        Set<String> itemColumns = findColumns(connection, "ITEMS");
-
-        try (Statement statement = connection.createStatement()) {
-
-          // Add V6 columns only when they do not already exist.
-          if (!itemColumns.contains("owner_name")) {
-            statement.execute(
-                    "ALTER TABLE ITEMS ADD COLUMN owner_name TEXT");
+        if (!findColumns(connection, "USERS").contains("avatar_media_id")) {
+          try (Statement statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE USERS ADD COLUMN avatar_media_id INTEGER");
           }
-
-          if (!itemColumns.contains("owner_email")) {
-            statement.execute(
-                    "ALTER TABLE ITEMS ADD COLUMN owner_email TEXT");
-          }
-
-          if (!itemColumns.contains("owner_phone")) {
-            statement.execute(
-                    "ALTER TABLE ITEMS ADD COLUMN owner_phone TEXT");
-          }
-
-          // Backfill contact information for existing items.
-          // owner_id remains the authenticated account that created the item.
-          statement.executeUpdate(
-                  """
-                  UPDATE ITEMS
-                  SET
-                      owner_name = COALESCE(
-                          owner_name,
-                          (
-                              SELECT display_name
-                              FROM USERS
-                              WHERE USERS.user_id = ITEMS.owner_id
-                          )
-                      ),
-                      owner_email = COALESCE(
-                          owner_email,
-                          (
-                              SELECT email
-                              FROM USERS
-                              WHERE USERS.user_id = ITEMS.owner_id
-                          )
-                      ),
-                      owner_phone = COALESCE(
-                          owner_phone,
-                          (
-                              SELECT phone
-                              FROM USERS
-                              WHERE USERS.user_id = ITEMS.owner_id
-                          )
-                      )
-                  """);
         }
 
-        // Validate the new schema and preserve foreign-key integrity.
+        validateCurrentSchema(connection, false, false);
+        validateVersionFourColumns(connection);
+        validateVersionFiveSchema(connection);
         validateVersionSixSchema(connection);
         validateForeignKeyIntegrity(connection);
-
         setUserVersion(connection, VERSION_SIX);
-
         connection.commit();
-
       } catch (SQLException failure) {
         rollback(connection, failure);
         throw failure;
       }
-
     } finally {
       connection.setAutoCommit(originalAutoCommit);
     }
@@ -1799,10 +1828,15 @@ public final class DatabaseInitializer {
         validateVersionFourColumns(connection);
         validateVersionFiveSchema(connection);
         validateVersionSixSchema(connection);
-        if (!findColumns(connection, "USERS").contains("avatar_media_id")) {
-          try (Statement statement = connection.createStatement()) {
-            statement.execute("ALTER TABLE USERS ADD COLUMN avatar_media_id INTEGER");
-          }
+
+        try (Statement statement = connection.createStatement()) {
+          statement.execute(MEDIA_TABLE_SQL);
+          statement.execute(MEDIA_UPLOAD_CHUNKS_TABLE_SQL);
+          statement.execute(ITEM_MEDIA_TABLE_SQL);
+          statement.execute(ITEM_MEDIA_POSITION_INDEX_SQL);
+          statement.execute(ITEM_MEDIA_COVER_INDEX_SQL);
+          statement.execute(ITEM_MEDIA_MEDIA_INDEX_SQL);
+          statement.execute(MEDIA_OWNER_STATE_INDEX_SQL);
         }
 
         validateCurrentSchema(connection, false, false);
@@ -1839,20 +1873,10 @@ public final class DatabaseInitializer {
         validateVersionSevenSchema(connection);
 
         try (Statement statement = connection.createStatement()) {
-          statement.execute(MEDIA_TABLE_SQL);
-          statement.execute(MEDIA_UPLOAD_CHUNKS_TABLE_SQL);
-          statement.execute(ITEM_MEDIA_TABLE_SQL);
-          statement.execute(ITEM_MEDIA_POSITION_INDEX_SQL);
-          statement.execute(ITEM_MEDIA_COVER_INDEX_SQL);
-          statement.execute(ITEM_MEDIA_MEDIA_INDEX_SQL);
-          statement.execute(MEDIA_OWNER_STATE_INDEX_SQL);
+          statement.execute(USER_FAVORITES_TABLE_SQL);
+          statement.execute(USER_FAVORITES_ORDER_INDEX_SQL);
         }
 
-        validateCurrentSchema(connection, false, false);
-        validateVersionFourColumns(connection);
-        validateVersionFiveSchema(connection);
-        validateVersionSixSchema(connection);
-        validateVersionSevenSchema(connection);
         validateVersionEightSchema(connection);
         validateForeignKeyIntegrity(connection);
         setUserVersion(connection, VERSION_EIGHT);
@@ -1884,8 +1908,7 @@ public final class DatabaseInitializer {
         validateVersionEightSchema(connection);
 
         try (Statement statement = connection.createStatement()) {
-          statement.execute(USER_FAVORITES_TABLE_SQL);
-          statement.execute(USER_FAVORITES_ORDER_INDEX_SQL);
+          statement.execute(LISTING_SUBMISSIONS_TABLE_SQL);
         }
 
         validateVersionNineSchema(connection);
@@ -1920,12 +1943,13 @@ public final class DatabaseInitializer {
         validateVersionNineSchema(connection);
 
         try (Statement statement = connection.createStatement()) {
-          statement.execute(LISTING_SUBMISSIONS_TABLE_SQL);
+          statement.execute(ITEM_DETAILS_TABLE_SQL);
+          statement.execute(LISTING_CONTACTS_TABLE_SQL);
         }
 
         validateVersionTenSchema(connection);
         validateForeignKeyIntegrity(connection);
-        setUserVersion(connection, CURRENT_SCHEMA_VERSION);
+        setUserVersion(connection, VERSION_TEN);
         connection.commit();
       } catch (SQLException failure) {
         rollback(connection, failure);
@@ -1936,97 +1960,62 @@ public final class DatabaseInitializer {
     }
   }
 
-  private static void migrateLegacyMarketplaceOwnerContact(
-      Connection connection,
-      int legacyVersion) throws SQLException {
-
-    if (legacyVersion < 6 || legacyVersion > 9) {
-      throw incompatibleDatabase(
-          "unsupported legacy Marketplace schema version " + legacyVersion);
-    }
-
+  private static void migrateVersionTenToEleven(Connection connection)
+      throws SQLException {
     boolean originalAutoCommit = connection.getAutoCommit();
-
     if (!originalAutoCommit) {
       throw new SQLException("Schema migration requires an auto-commit connection");
     }
 
     try {
       connection.setAutoCommit(false);
-
       try {
         validateCurrentSchema(connection, false, false);
         validateVersionFourColumns(connection);
         validateVersionFiveSchema(connection);
-
+        validateVersionSixSchema(connection);
         validateVersionSevenSchema(connection);
+        validateVersionEightSchema(connection);
+        validateVersionNineSchema(connection);
+        validateVersionTenSchema(connection);
 
-        if (legacyVersion >= 7) {
-          validateVersionEightSchema(connection);
-        }
-        if (legacyVersion >= 8) {
-          validateVersionNineSchema(connection);
-        }
-        if (legacyVersion >= 9) {
-          validateVersionTenSchema(connection);
-        }
-
-        Set<String> itemColumns = findColumns(connection, "ITEMS");
-
+        Set<String> existingColumns = findColumns(connection, "ITEMS");
         try (Statement statement = connection.createStatement()) {
-          if (!itemColumns.contains("owner_name")) {
+          if (!existingColumns.contains("owner_name")) {
             statement.execute("ALTER TABLE ITEMS ADD COLUMN owner_name TEXT");
           }
-          if (!itemColumns.contains("owner_email")) {
+          if (!existingColumns.contains("owner_email")) {
             statement.execute("ALTER TABLE ITEMS ADD COLUMN owner_email TEXT");
           }
-          if (!itemColumns.contains("owner_phone")) {
+          if (!existingColumns.contains("owner_phone")) {
             statement.execute("ALTER TABLE ITEMS ADD COLUMN owner_phone TEXT");
           }
-
           statement.executeUpdate(
               """
               UPDATE ITEMS
-              SET
-                  owner_name = COALESCE(
-                      owner_name,
-                      (
-                          SELECT display_name
-                          FROM USERS
-                          WHERE USERS.user_id = ITEMS.owner_id
-                      )
+              SET owner_name = (
+                      SELECT display_name FROM USERS WHERE USERS.user_id = ITEMS.owner_id
                   ),
-                  owner_email = COALESCE(
-                      owner_email,
-                      (
-                          SELECT email
-                          FROM USERS
-                          WHERE USERS.user_id = ITEMS.owner_id
-                      )
+                  owner_email = (
+                      SELECT email FROM USERS WHERE USERS.user_id = ITEMS.owner_id
                   ),
-                  owner_phone = COALESCE(
-                      owner_phone,
-                      (
-                          SELECT phone
-                          FROM USERS
-                          WHERE USERS.user_id = ITEMS.owner_id
-                      )
+                  owner_phone = (
+                      SELECT phone FROM USERS WHERE USERS.user_id = ITEMS.owner_id
                   )
+              WHERE EXISTS (
+                  SELECT 1 FROM USERS WHERE USERS.user_id = ITEMS.owner_id
+              )
               """);
         }
 
-        validateVersionSixSchema(connection);
+        validateVersionElevenSchema(connection);
         validateForeignKeyIntegrity(connection);
-
-        // Old Marketplace V6-V9 become merged V7-V10.
-        setUserVersion(connection, legacyVersion + 1);
+        setUserVersion(connection, CURRENT_SCHEMA_VERSION);
         connection.commit();
-
       } catch (SQLException failure) {
         rollback(connection, failure);
         throw failure;
       }
-
     } finally {
       connection.setAutoCommit(originalAutoCommit);
     }
@@ -2283,6 +2272,26 @@ public final class DatabaseInitializer {
         if (requiredColumns.contains(name) && columns.getInt("notnull") != 1) {
           throw incompatibleDatabase(
               tableName + "." + name + " is not declared NOT NULL");
+        }
+      }
+    }
+  }
+
+  private static void validateNullableColumns(
+      Connection connection,
+      String tableName,
+      Set<String> nullableColumns) throws SQLException {
+    try (Statement statement = connection.createStatement();
+         var columns =
+             statement.executeQuery("PRAGMA table_info(" + tableName + ")")) {
+      while (columns.next()) {
+        String name = columns.getString("name");
+        if (nullableColumns.contains(name)
+            && (columns.getInt("notnull") != 0
+                || columns.getString("dflt_value") != null)) {
+          throw incompatibleDatabase(
+              tableName + "." + name
+                  + " must be nullable without a default value");
         }
       }
     }
