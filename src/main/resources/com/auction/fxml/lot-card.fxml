@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.image.ImageView?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.text.Font?>
+
+<VBox maxWidth="340" prefWidth="340" spacing="12" style="-fx-background-color: white;              -fx-border-color: #E5E5E5;              -fx-border-radius: 8;              -fx-background-radius: 8;" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.auction.controller.LotCardController">
+
+    <padding>
+        <Insets bottom="16" left="16" right="16" top="16" />
+    </padding>
+
+    <StackPane maxHeight="192" minHeight="192" prefHeight="192" style="-fx-background-color: #F5F4F1;                       -fx-background-radius: 6;">
+
+        <Label text="No image" textFill="#999999" />
+
+        <ImageView fx:id="coverImageView" fitHeight="192" fitWidth="306" preserveRatio="true" smooth="true" />
+
+    </StackPane>
+
+    <HBox alignment="CENTER_LEFT">
+
+        <Label fx:id="lotCodeLabel" text="LOT" textFill="#777777" />
+
+        <Region HBox.hgrow="ALWAYS" />
+
+        <Label fx:id="statusLabel" style="-fx-background-color: #F3E9D6;                       -fx-background-radius: 4;                       -fx-padding: 5 10;" text="UPCOMING" textFill="#142B50" />
+
+    </HBox>
+
+    <Label fx:id="lotNameLabel" minHeight="56" text="Lot name" textFill="#142B50" wrapText="true">
+
+        <font>
+            <Font name="Bodoni Moda 28pt Regular" size="26.0" />
+        </font>
+
+    </Label>
+
+    <Label fx:id="priceCaptionLabel" text="Starting price" textFill="#888888" />
+
+    <Label fx:id="priceLabel" text="0 VND" textFill="#142B50">
+
+        <font>
+            <Font name="Inter 18pt SemiBold" size="20" />
+        </font>
+
+    </Label>
+
+    <Label fx:id="bidCountLabel" text="0 bids" textFill="#888888" />
+
+    <Button fx:id="viewLotButton" maxWidth="Infinity" mnemonicParsing="false" prefHeight="42" style="-fx-background-color: #142B50;                    -fx-text-fill: white;                    -fx-background-radius: 22;                    -fx-cursor: hand;" text="VIEW LOT" />
+
+</VBox>

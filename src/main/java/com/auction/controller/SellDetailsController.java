@@ -56,6 +56,7 @@ public class SellDetailsController {
 
   private static final int MIN_PHOTOS = 3;
   private static final int MAX_PHOTOS = 6;
+  private static final long MAX_PHOTO_BYTES = 10L * 1024 * 1024;
 
   private final List<File> uploadedPhotos = new ArrayList<>();
 
@@ -214,7 +215,8 @@ public class SellDetailsController {
 
     if (invalidFile) {
       showPhotoWarning(
-          "Please select valid JPG, JPEG or PNG images.");
+          "Please select valid JPG, JPEG or PNG images "
+              + "(1 byte to 10 MiB each).");
     }
 
     if (limitReached) {
@@ -230,7 +232,10 @@ public class SellDetailsController {
         || name.endsWith(".jpeg")
         || name.endsWith(".png");
 
-    if (!file.isFile() || !validExtension) {
+    if (!file.isFile()
+        || !validExtension
+        || file.length() == 0
+        || file.length() > MAX_PHOTO_BYTES) {
       return false;
     }
 

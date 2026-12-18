@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.control.Separator?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.image.ImageView?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.text.Font?>
+
+<VBox prefHeight="900.0" prefWidth="1440.0" style="-fx-background-color: white;" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.auction.controller.LotDetailController">
+
+    <fx:include fx:id="auctionHeader" source="auction-header.fxml" />
+
+    <ScrollPane fitToWidth="true" hbarPolicy="NEVER" style="-fx-background: white; -fx-background-color: white;" VBox.vgrow="ALWAYS">
+
+        <VBox spacing="30.0">
+
+            <padding>
+                <Insets bottom="50" left="60" right="60" top="35" />
+            </padding>
+
+            <Label fx:id="lotCodeLabel" style="-fx-text-fill: #777777;" text="LOT">
+                <font>
+                    <Font name="Inter 18pt Regular" size="14" />
+                </font>
+            </Label>
+
+            <HBox alignment="TOP_LEFT" spacing="45.0">
+
+                <!-- LEFT: IMAGE GALLERY -->
+
+                <VBox minWidth="360" prefWidth="650" spacing="18.0" HBox.hgrow="ALWAYS">
+
+                    <StackPane maxHeight="470" minHeight="470" prefHeight="470" style="-fx-background-color: #F5F4F1;                                       -fx-background-radius: 8;">
+
+                        <Label style="-fx-text-fill: #999999;" text="No image available" />
+
+                        <ImageView fx:id="mainImageView" fitHeight="450" fitWidth="620" preserveRatio="true" smooth="true" />
+
+                    </StackPane>
+
+                    <ScrollPane fitToHeight="true" hbarPolicy="AS_NEEDED" style="-fx-background: white;                                        -fx-background-color: white;" vbarPolicy="NEVER">
+
+                        <HBox fx:id="thumbnailBox" alignment="CENTER_LEFT" spacing="12">
+
+                            <padding>
+                                <Insets bottom="8" left="4" right="4" top="4" />
+                            </padding>
+
+                        </HBox>
+
+                    </ScrollPane>
+
+                </VBox>
+
+                <!-- RIGHT: LOT INFORMATION -->
+
+                <VBox minWidth="350" prefWidth="480" spacing="18" HBox.hgrow="ALWAYS">
+
+                    <Label fx:id="statusLabel" style="-fx-background-color: #F1EBDD;                                   -fx-text-fill: #80683D;                                   -fx-background-radius: 5;                                   -fx-padding: 7 14;" text="UPCOMING">
+
+                        <font>
+                            <Font name="Inter 18pt Regular" size="12" />
+                        </font>
+
+                    </Label>
+
+                    <Label fx:id="lotNameLabel" style="-fx-text-fill: #142B50;" text="Loading lot..." wrapText="true">
+
+                        <font>
+                            <Font name="Bodoni Moda 28pt Medium" size="42.0" />
+                        </font>
+
+                    </Label>
+
+                    <Label fx:id="categoryLabel" style="-fx-text-fill: #777777;">
+
+                        <font>
+                            <Font name="Inter 18pt Regular" size="15" />
+                        </font>
+
+                    </Label>
+
+                    <Separator />
+
+                    <Label fx:id="countdownLabel" style="-fx-text-fill: #142B50;" text="Loading auction time..." wrapText="true">
+
+                        <font>
+                            <Font name="Inter 18pt Regular" size="16" />
+                        </font>
+
+                    </Label>
+
+                    <Label style="-fx-text-fill: #888888;" text="Starting price" />
+
+                    <Label fx:id="startingPriceLabel" style="-fx-text-fill: #142B50;" text="—">
+
+                        <font>
+                            <Font name="Inter 18pt Regular" size="20" />
+                        </font>
+
+                    </Label>
+
+                    <Label fx:id="currentPriceCaptionLabel" style="-fx-text-fill: #888888;" text="Current bid" />
+
+                    <Label fx:id="currentPriceLabel" style="-fx-text-fill: #142B50;" text="—">
+
+                        <font>
+                            <Font name="Inter 18pt SemiBold" size="32" />
+                        </font>
+
+                    </Label>
+
+                    <Label fx:id="bidCountLabel" style="-fx-text-fill: #777777;" text="0 bids" />
+
+                    <Separator />
+
+                    <Label fx:id="minimumBidLabel" style="-fx-text-fill: #777777;" text="Minimum next bid: —" wrapText="true" />
+
+                    <HBox alignment="CENTER_LEFT" spacing="12">
+
+                        <TextField fx:id="bidAmountField" prefHeight="48" promptText="Enter your bid" style="-fx-background-color: white;                                           -fx-border-color: #D5D5D5;                                           -fx-border-radius: 5;                                           -fx-font-size: 17px;" HBox.hgrow="ALWAYS" />
+
+                        <Label style="-fx-text-fill: #777777;" text="VND" />
+
+                    </HBox>
+
+                    <Button fx:id="placeBidButton" disable="true" maxWidth="Infinity" prefHeight="50" style="-fx-background-color: #142B50;                                    -fx-text-fill: white;                                    -fx-background-radius: 25;                                    -fx-cursor: hand;                                    -fx-font-size: 15px;" text="PLACE BID" />
+
+                    <Button fx:id="favoriteButton" disable="true" maxWidth="Infinity" prefHeight="50" style="-fx-background-color: white;                                    -fx-text-fill: #142B50;                                    -fx-border-color: #142B50;                                    -fx-border-radius: 25;                                    -fx-background-radius: 25;                                    -fx-cursor: hand;                                    -fx-font-size: 15px;" text="♡  ADD TO FAVORITES" />
+
+                    <Label fx:id="messageLabel" style="-fx-text-fill: #777777;" wrapText="true" />
+
+                </VBox>
+
+            </HBox>
+
+            <Separator />
+
+            <!-- DESCRIPTION -->
+
+            <VBox spacing="16">
+
+                <Label style="-fx-text-fill: #142B50;" text="About this lot">
+
+                    <font>
+                        <Font name="Cormorant Garamond Regular" size="32" />
+                    </font>
+
+                </Label>
+
+                <Label fx:id="descriptionLabel" maxWidth="Infinity" style="-fx-text-fill: #555555;" wrapText="true">
+
+                    <font>
+                        <Font name="Inter 18pt Regular" size="15" />
+                    </font>
+
+                </Label>
+
+                <Label fx:id="locationLabel" style="-fx-text-fill: #777777;" />
+
+            </VBox>
+
+            <Separator />
+
+            <!-- BID HISTORY -->
+
+            <VBox spacing="15">
+
+                <Label style="-fx-text-fill: #142B50;" text="Bid history">
+
+                    <font>
+                        <Font name="Cormorant Garamond Regular" size="32" />
+                    </font>
+
+                </Label>
+
+                <VBox fx:id="bidHistoryBox" spacing="10">
+
+                    <Label style="-fx-text-fill: #888888;" text="Bid history will appear here." />
+
+                </VBox>
+
+            </VBox>
+
+        </VBox>
+
+    </ScrollPane>
+
+</VBox>

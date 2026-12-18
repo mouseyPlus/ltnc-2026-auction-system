@@ -111,6 +111,17 @@ public final class UserSession {
     return avatar.get();
   }
 
+  /**
+   * Updates the avatar of the current authenticated user.
+   *
+   * @param image the selected avatar image
+   */
+  public static void setAvatar(Image image) {
+    if (isLoggedIn()) {
+      avatar.set(image);
+    }
+  }
+
   /** Returns the read-only user avatar property. */
   public static ReadOnlyObjectProperty<Image> avatarProperty() {
     return avatar.getReadOnlyProperty();
