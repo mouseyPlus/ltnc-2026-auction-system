@@ -313,7 +313,8 @@ public class SignUpController {
     Task<AuctionMessage> task = new Task<>() {
       @Override
       protected AuctionMessage call() throws Exception {
-        SocketClientManager.connect(ServerConfig.host(), ServerConfig.port());
+        var endpoint = ServerConfig.endpoint();
+        SocketClientManager.connect(endpoint.host(), endpoint.port());
 
         return SocketAuthService.register(
             username, phone, email, password);

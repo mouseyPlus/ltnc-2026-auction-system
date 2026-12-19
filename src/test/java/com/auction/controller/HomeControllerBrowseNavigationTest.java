@@ -9,6 +9,7 @@ import com.auction.network.AuctionMessage;
 import com.auction.network.AuctionServer;
 import com.auction.network.AuctionServiceGateway;
 import com.auction.ui.navigation.NavigationManager;
+import com.auction.ui.service.ServerConfig;
 import com.auction.ui.model.AuctionSession;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
@@ -47,11 +48,16 @@ class HomeControllerBrowseNavigationTest {
   private static AuctionServer server;
   private static String previousHost;
   private static String previousPort;
+  private static String previousDiscovery;
 
   @BeforeAll
   static void startServerAndToolkit() throws Exception {
     previousHost = System.getProperty("auction.server.host");
     previousPort = System.getProperty("auction.server.port");
+    previousDiscovery = System.getProperty("auction.server.discovery");
+    // Tắt discovery để test kết nối trực tiếp tới server test, không phụ thuộc LAN.
+    System.setProperty("auction.server.discovery", "false");
+    ServerConfig.resetCachedEndpoint();
 
     // Gateway cần cho luồng này: danh sách session cho Home và danh sách
     // auction rỗng cho màn hình chi tiết session.
@@ -92,6 +98,12 @@ class HomeControllerBrowseNavigationTest {
     } else {
       System.setProperty("auction.server.port", previousPort);
     }
+    if (previousDiscovery == null) {
+      System.clearProperty("auction.server.discovery");
+    } else {
+      System.setProperty("auction.server.discovery", previousDiscovery);
+    }
+    ServerConfig.resetCachedEndpoint();
   }
 
   @Test

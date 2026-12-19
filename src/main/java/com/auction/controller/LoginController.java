@@ -85,7 +85,8 @@ public class LoginController {
       @Override
       protected UserProfile call() throws Exception {
         try {
-          SocketClientManager.connect(ServerConfig.host(), ServerConfig.port());
+          var endpoint = ServerConfig.endpoint();
+          SocketClientManager.connect(endpoint.host(), endpoint.port());
 
           AuctionMessage response =
               SocketAuthService.login(identifier, password);

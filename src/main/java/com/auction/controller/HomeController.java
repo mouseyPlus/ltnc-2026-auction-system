@@ -716,7 +716,8 @@ public class HomeController {
     Task<List<AuctionSession>> task = new Task<>() {
       @Override
       protected List<AuctionSession> call() throws Exception {
-        SocketClientManager.connect(ServerConfig.host(), ServerConfig.port());
+        var endpoint = ServerConfig.endpoint();
+        SocketClientManager.connect(endpoint.host(), endpoint.port());
 
         return fetchSessions();
       }
@@ -797,7 +798,8 @@ public class HomeController {
     Task<List<AuctionSession>> task = new Task<>() {
       @Override
       protected List<AuctionSession> call() throws Exception {
-        SocketClientManager.connect(ServerConfig.host(), ServerConfig.port());
+        var endpoint = ServerConfig.endpoint();
+        SocketClientManager.connect(endpoint.host(), endpoint.port());
         return fetchSessions();
       }
     };

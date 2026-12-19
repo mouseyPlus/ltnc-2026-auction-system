@@ -17,6 +17,8 @@ import com.auction.database.UserDAO;
 import com.auction.network.AuctionServer;
 import com.auction.network.AuctionServiceGateway;
 import com.auction.network.AuctionServiceGatewayImpl;
+import com.auction.network.DiscoveryProtocol;
+import com.auction.network.DiscoveryResponder;
 import com.auction.service.AuctionScheduler;
 import com.auction.service.AuctionService;
 import com.auction.service.AuctionServiceImplement;
@@ -90,6 +92,7 @@ public final class ServerMain {
 
       // 4. Khởi tạo AuctionServer và đăng ký shutdown hook giải phóng tài nguyên
       AuctionServer server = new AuctionServer(port, gateway);
+      DiscoveryResponder discoveryResponder = new DiscoveryResponder(port);
       CountDownLatch shutdownLatch = new CountDownLatch(1);
       AtomicBoolean stopped = new AtomicBoolean(false);
 
@@ -101,6 +104,7 @@ public final class ServerMain {
         System.out.println("Shutting down AuctionServer...");
 
         try {
+          discoveryResponder.close();
           server.stop();
         } catch (RuntimeException | Error stopFailure) {
           shutdownLatch.countDown();
@@ -127,6 +131,16 @@ public final class ServerMain {
         scheduler.start();
         mediaStorageService.startPeriodicCleanup(Duration.ofMinutes(15));
         server.start();
+
+        // 6. Mở cổng UDP discovery để client trên LAN tự tìm máy chủ.
+        // Discovery là tiện ích: nếu cổng bị chiếm, server vẫn chạy TCP bình thường.
+        try {
+          discoveryResponder.start();
+          System.out.println("UDP discovery listening on port "
+              + DiscoveryProtocol.configuredPort());
+        } catch (IOException e) {
+          System.err.println("UDP discovery unavailable: " + e.getMessage());
+        }
 
         System.out.println("AuctionServer is listening on port "
             + server.getLocalPort()
