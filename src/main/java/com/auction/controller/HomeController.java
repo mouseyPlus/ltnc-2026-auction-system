@@ -165,6 +165,10 @@ public class HomeController {
   private void initialize() {
     setupBanner();
 
+    // Đăng ký điều hướng Browse trước khi renderSessions() tạo các card,
+    // để nút Browse trên mọi card được kích hoạt ngay từ đầu.
+    setSessionBrowseHandler(this::openSessionDetail);
+
     setupFilters();
     renderMonths();
     renderSessions();
@@ -644,6 +648,25 @@ public class HomeController {
             ? defaultText
             : defaultText + " (" + selectedValues.size() + ")"
     );
+  }
+
+  /**
+   * Mở trang chi tiết Auction Session cho đợt đấu giá được chọn từ card Home.
+   *
+   * @param session đợt đấu giá người dùng chọn Browse
+   */
+  private void openSessionDetail(AuctionSession session) {
+    try {
+      NavigationManager
+          .<AuctionSessionDetailController>push(
+              "auction-session-detail.fxml",
+              "Online Auction - " + session.name(),
+              controller -> controller.setSession(session));
+
+    } catch (IOException e) {
+      throw new IllegalStateException(
+          "Cannot open auction session.", e);
+    }
   }
 
   /**
