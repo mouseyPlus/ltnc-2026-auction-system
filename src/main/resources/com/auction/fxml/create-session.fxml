@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.image.ImageView?>
+<?import javafx.scene.layout.*?>
+<VBox xmlns="http://javafx.com/javafx/25" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.auction.controller.CreateSessionController" stylesheets="@../css/style.css" style="-fx-background-color: white; -fx-font-family: &quot;Inter 18pt Regular&quot;; -fx-font-size: 13px;" prefWidth="600" prefHeight="700" spacing="12">
+  <padding><Insets top="22" right="28" bottom="22" left="28"/></padding>
+  <HBox alignment="CENTER_LEFT"><Label text="AUCTIONFLOW" style="-fx-font-family: &quot;Bodoni Moda 28pt SemiBold&quot;; -fx-font-size: 22px; -fx-text-fill: #142B50;"/><Region HBox.hgrow="ALWAYS"/><Button text="X" onAction="#close" style="-fx-background-color: white; -fx-border-color: #142B50; -fx-text-fill: #142B50; -fx-padding: 10 16; -fx-cursor: hand;"/></HBox>
+  <Separator/>
+  <Label text="Create Auction Session" style="-fx-font-family: &quot;Bodoni Moda 28pt SemiBold&quot;; -fx-font-size: 32px; -fx-text-fill: #142B50;"/>
+  <ScrollPane fitToWidth="true" VBox.vgrow="ALWAYS" styleClass="main-scroll-pane">
+    <content><VBox spacing="9">
+      <Label text="Cover Image *"/>
+      <StackPane style="-fx-background-color: #F5F2EB; -fx-border-color: #D6D2C9; -fx-border-style: dashed;" minHeight="180" prefHeight="180"><ImageView fx:id="preview" fitWidth="272" fitHeight="170" preserveRatio="true"/><Label fx:id="imageHint" text="JPG / PNG — Recommended 16:10"/></StackPane>
+      <HBox spacing="10"><Button text="CHOOSE IMAGE" onAction="#chooseImage" style="-fx-background-color: white; -fx-border-color: #142B50; -fx-text-fill: #142B50; -fx-padding: 10 16; -fx-cursor: hand;"/><Button text="REMOVE" onAction="#removeImage" style="-fx-background-color: white; -fx-border-color: #142B50; -fx-text-fill: #142B50; -fx-padding: 10 16; -fx-cursor: hand;"/></HBox>
+      <Label text="Category *"/><ComboBox fx:id="category" promptText="Select category" maxWidth="Infinity" prefHeight="38" styleClass="sell-combo-box"/>
+      <Label text="Session Name *"/><TextField fx:id="sessionName" promptText="Enter session name" prefHeight="38" styleClass="profile-text-field"/>
+      <Label text="Location *"/><ComboBox fx:id="location" promptText="Select location" maxWidth="Infinity" prefHeight="38" styleClass="sell-combo-box"/>
+      <HBox spacing="12"><VBox spacing="6" HBox.hgrow="ALWAYS"><Label text="Start Date *"/><DatePicker fx:id="startDate" editable="false" maxWidth="Infinity" prefHeight="38" styleClass="sell-date-picker"/></VBox><VBox spacing="6" HBox.hgrow="ALWAYS"><Label text="Start Time *"/><ComboBox fx:id="startTime" promptText="HH:mm" maxWidth="Infinity" prefHeight="38" styleClass="sell-combo-box"/></VBox></HBox>
+      <HBox spacing="12"><VBox spacing="6" HBox.hgrow="ALWAYS"><Label text="End Date *"/><DatePicker fx:id="endDate" editable="false" maxWidth="Infinity" prefHeight="38" styleClass="sell-date-picker"/></VBox><VBox spacing="6" HBox.hgrow="ALWAYS"><Label text="End Time *"/><ComboBox fx:id="endTime" promptText="HH:mm" maxWidth="Infinity" prefHeight="38" styleClass="sell-combo-box"/></VBox></HBox>
+      <Label text="GMT+7 | Maximum 15 lots per session" style="-fx-text-fill: #888888; -fx-font-size: 12px;"/>
+    </VBox></content>
+  </ScrollPane>
+  <Label fx:id="message" wrapText="true" styleClass="error-label"/>
+  <Separator/><HBox alignment="CENTER_RIGHT" spacing="12"><Button text="CANCEL" onAction="#close" style="-fx-background-color: white; -fx-border-color: #142B50; -fx-text-fill: #142B50; -fx-padding: 10 16; -fx-cursor: hand;"/><Button text="CREATE SESSION" onAction="#validateForm" style="-fx-background-color: #142B50; -fx-text-fill: white; -fx-padding: 10 24; -fx-cursor: hand;"/></HBox>
+</VBox>
